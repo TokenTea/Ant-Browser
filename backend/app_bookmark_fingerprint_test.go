@@ -69,6 +69,27 @@ func (emptyBookmarkDAO) List() ([]config.BrowserBookmark, error) {
 }
 func (emptyBookmarkDAO) ReplaceAll([]config.BrowserBookmark) error { return nil }
 
+// 本仓库不强制保留指纹检测书签（见 1.10.0 书签策略），删除后的书签不得被重新补回。
+func TestBookmarkSaveDoesNotRestoreDeletedBookmark(t *testing.T) {
+	app := NewApp(t.TempDir())
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+
+	if err := app.BookmarkSave([]BrowserBookmark{
+		{Name: "Ping0", URL: "https://ping0.cc/"},
+		{Name: "Google", URL: "https://www.google.com/"},
+	}); err != nil {
+		t.Fatalf("initial BookmarkSave() error = %v", err)
+	}
+	if err := app.BookmarkSave([]BrowserBookmark{{Name: "Google", URL: "https://www.google.com/"}}); err != nil {
+		t.Fatalf("updated BookmarkSave() error = %v", err)
+	}
+
+	list := app.BookmarkList()
+	if len(list) != 1 || list[0].URL != "https://www.google.com/" {
+		t.Fatalf("bookmarks after deletion = %#v, want Google only", list)
+	}
+}
 func TestResolveFingerprintCheckStartURLs(t *testing.T) {
 	app := NewApp(t.TempDir())
 	app.browserMgr = browser.NewManager(nil, app.appRoot)

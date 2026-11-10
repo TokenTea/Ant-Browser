@@ -1,4 +1,4 @@
-﻿# OS
+# OS
 .DS_Store
 Thumbs.db
 
@@ -27,6 +27,7 @@ pnpm-debug.log*
 /bin/
 build/bin/*
 !build/bin/README.md
+build/windows/
 build/dist/
 chrome/*
 !chrome/README.md
@@ -58,7 +59,8 @@ publish/staging/
 publish/output/
 
 # Internal docs / scratch files
-docs/
+docs/*
+!docs/feature-difference-approval.md
 DEPLOYMENT_GUIDE.md
 plan.md
 pic/
@@ -78,6 +80,7 @@ profiles.yaml
 # Frontend deps/cache
 frontend/node_modules/
 frontend/dist/
+frontend/dist_stub/
 frontend/.vite/
 
 # Python cache
@@ -91,6 +94,9 @@ __pycache__/
 coverage/
 *.out
 tmp-debug-port*/
+
+# Manual acceptance test scripts (local only)
+backend/manual_*_test.go
 
 # Env files
 .env
@@ -142,3 +148,5 @@ accounts.yml
 *.backup
 *.old
 *.orig
+# Runtime lock
+app-instance.lock

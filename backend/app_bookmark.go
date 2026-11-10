@@ -59,6 +59,14 @@ func (a *App) BookmarkSave(items []BrowserBookmark) error {
 			log.Error("书签保存到数据库失败", logger.F("error", err.Error()))
 			return err
 		}
+		if deletionDAO, ok := a.browserMgr.BookmarkDAO.(browser.BookmarkDeletionDAO); ok {
+			deletedURLs, err := deletionDAO.DeletedURLs()
+			if err != nil {
+				log.Error("读取书签删除标记失败", logger.F("error", err.Error()))
+				return err
+			}
+			a.config.Browser.DeletedBookmarkURLs = deletedURLs
+		}
 		// 同步写入配置文件，使 SQLite 与显式配置保持一致；后续启动不会恢复旧列表。
 		a.config.Browser.DefaultBookmarks = append([]BrowserBookmark{}, valid...)
 		if err := a.config.Save(a.resolveAppPath("config.yaml")); err != nil {
@@ -70,6 +78,8 @@ func (a *App) BookmarkSave(items []BrowserBookmark) error {
 	}
 
 	// 降级：写入 config.yaml
+	previous := a.BookmarkList()
+	a.config.Browser.DeletedBookmarkURLs = updateDeletedBookmarkURLs(a.config.Browser.DeletedBookmarkURLs, previous, valid)
 	a.config.Browser.DefaultBookmarks = valid
 	if err := a.config.Save(a.resolveAppPath("config.yaml")); err != nil {
 		log.Error("书签保存失败", logger.F("error", err.Error()))
@@ -77,6 +87,21 @@ func (a *App) BookmarkSave(items []BrowserBookmark) error {
 	}
 	log.Info("书签已保存到 config.yaml", logger.F("count", len(valid)))
 	return nil
+}
+
+func updateDeletedBookmarkURLs(existing []string, previous, current []BrowserBookmark) []string {
+	return filterBookmarkDeletionsByActiveURLs(
+		mergeBookmarkDeletionURLs(existing, bookmarkURLs(previous)),
+		activeBookmarkURLSet(current),
+	)
+}
+
+func bookmarkURLs(bookmarks []BrowserBookmark) []string {
+	urls := make([]string, 0, len(bookmarks))
+	for _, bookmark := range bookmarks {
+		urls = append(urls, bookmark.URL)
+	}
+	return urls
 }
 
 // BookmarkReset 恢复默认书签
@@ -93,7 +118,7 @@ func mergeBookmarksByURL(items []BrowserBookmark, required []BrowserBookmark) []
 		if name == "" || url == "" {
 			return
 		}
-		key := strings.ToLower(url)
+		key := bookmarkURLKey(url)
 		if _, ok := seen[key]; ok {
 			return
 		}

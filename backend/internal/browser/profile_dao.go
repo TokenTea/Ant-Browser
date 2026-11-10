@@ -35,6 +35,7 @@ func (d *SQLiteProfileDAO) List() ([]*Profile, error) {
 	rows, err := d.db.Query(`
 		SELECT profile_id, profile_name, user_data_dir, core_id,
 		       fingerprint_args, proxy_id, proxy_config,
+		       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
 		       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 		       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 		       COALESCE(memory_limit_mb, 0),
@@ -63,6 +64,7 @@ func (d *SQLiteProfileDAO) ListDeleted() ([]*Profile, error) {
 	rows, err := d.db.Query(`
 		SELECT profile_id, profile_name, user_data_dir, core_id,
 		       fingerprint_args, proxy_id, proxy_config,
+		       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
 		       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 		       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 		       COALESCE(memory_limit_mb, 0),
@@ -91,6 +93,7 @@ func (d *SQLiteProfileDAO) GetById(profileId string) (*Profile, error) {
 	row := d.db.QueryRow(`
 		SELECT profile_id, profile_name, user_data_dir, core_id,
 		       fingerprint_args, proxy_id, proxy_config,
+		       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
 		       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 		       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 		       COALESCE(memory_limit_mb, 0),
@@ -123,9 +126,9 @@ func (d *SQLiteProfileDAO) Upsert(profile *Profile) error {
 	_, err := d.db.Exec(`
 		INSERT INTO browser_profiles
 		  (profile_id, profile_name, user_data_dir, core_id, fingerprint_args,
-		   proxy_id, proxy_config, proxy_bind_source_id, proxy_bind_source_url, proxy_bind_name, proxy_bind_updated_at,
+		   proxy_id, proxy_config, proxy_mode, proxy_group_name, proxy_bind_source_id, proxy_bind_source_url, proxy_bind_name, proxy_bind_updated_at,
 		   memory_limit_mb, launch_args, tags, keywords, group_id, remote_debug_enabled, created_at, updated_at, restore_last_session, deleted_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(profile_id) DO UPDATE SET
 		  profile_name     = excluded.profile_name,
 		  user_data_dir    = excluded.user_data_dir,
@@ -133,6 +136,8 @@ func (d *SQLiteProfileDAO) Upsert(profile *Profile) error {
 		  fingerprint_args = excluded.fingerprint_args,
 		  proxy_id         = excluded.proxy_id,
 		  proxy_config     = excluded.proxy_config,
+		  proxy_mode       = excluded.proxy_mode,
+		  proxy_group_name = excluded.proxy_group_name,
 		  proxy_bind_source_id = excluded.proxy_bind_source_id,
 		  proxy_bind_source_url = excluded.proxy_bind_source_url,
 		  proxy_bind_name = excluded.proxy_bind_name,
@@ -148,6 +153,7 @@ func (d *SQLiteProfileDAO) Upsert(profile *Profile) error {
 		  updated_at       = excluded.updated_at`,
 		profile.ProfileId, profile.ProfileName, profile.UserDataDir, profile.CoreId,
 		string(fingerprintArgs), profile.ProxyId, profile.ProxyConfig,
+		NormalizeProxyMode(profile.ProxyMode), NormalizeProxyGroupName(profile.ProxyGroupName),
 		profile.ProxyBindSourceID, profile.ProxyBindSourceURL, profile.ProxyBindName, profile.ProxyBindUpdatedAt,
 		normalizeMemoryLimitMB(profile.MemoryLimitMB), string(launchArgs), string(tags), string(keywords), profile.GroupId, profile.RemoteDebugEnabled,
 		profile.CreatedAt, profile.UpdatedAt, NormalizeRestoreLastSessionMode(profile.RestoreLastSession), profile.DeletedAt,
@@ -188,6 +194,7 @@ func (d *SQLiteProfileDAO) ListExpiredDeleted(expiredBefore string) ([]*Profile,
 	rows, err := d.db.Query(`
 		SELECT profile_id, profile_name, user_data_dir, core_id,
 		       fingerprint_args, proxy_id, proxy_config,
+		       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
 		       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 		       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 		       COALESCE(memory_limit_mb, 0),
@@ -247,6 +254,7 @@ func (d *SQLiteProfileDAO) ListByGroup(groupId string, includeChildren bool, chi
 		rows, err = d.db.Query(fmt.Sprintf(`
 			SELECT profile_id, profile_name, user_data_dir, core_id,
 			       fingerprint_args, proxy_id, proxy_config,
+			       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
 			       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 			       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 			       COALESCE(memory_limit_mb, 0),
@@ -257,9 +265,10 @@ func (d *SQLiteProfileDAO) ListByGroup(groupId string, includeChildren bool, chi
 	} else {
 		// 仅查询指定分组
 		rows, err = d.db.Query(`
-			SELECT profile_id, profile_name, user_data_dir, core_id,
-			       fingerprint_args, proxy_id, proxy_config,
-			       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
+		SELECT profile_id, profile_name, user_data_dir, core_id,
+		       fingerprint_args, proxy_id, proxy_config,
+		       COALESCE(proxy_mode, ''), COALESCE(proxy_group_name, ''),
+		       COALESCE(proxy_bind_source_id, ''), COALESCE(proxy_bind_source_url, ''),
 			       COALESCE(proxy_bind_name, ''), COALESCE(proxy_bind_updated_at, ''),
 			       COALESCE(memory_limit_mb, 0),
 			       launch_args,
@@ -319,6 +328,7 @@ func scanProfile(s scanner) (*Profile, error) {
 	err := s.Scan(
 		&p.ProfileId, &p.ProfileName, &p.UserDataDir, &p.CoreId,
 		&fingerprintArgsJSON, &p.ProxyId, &p.ProxyConfig,
+		&p.ProxyMode, &p.ProxyGroupName,
 		&p.ProxyBindSourceID, &p.ProxyBindSourceURL, &p.ProxyBindName, &p.ProxyBindUpdatedAt,
 		&p.MemoryLimitMB, &launchArgsJSON, &tagsJSON, &keywordsJSON, &p.GroupId, &p.RemoteDebugEnabled,
 		&p.CreatedAt, &p.UpdatedAt, &p.RestoreLastSession, &p.DeletedAt,
@@ -343,6 +353,8 @@ func scanProfile(s scanner) (*Profile, error) {
 		p.Keywords = []string{}
 	}
 	p.RestoreLastSession = NormalizeRestoreLastSessionMode(p.RestoreLastSession)
+	p.ProxyMode = NormalizeProxyMode(p.ProxyMode)
+	p.ProxyGroupName = NormalizeProxyGroupName(p.ProxyGroupName)
 	p.MemoryLimitMB = normalizeMemoryLimitMB(p.MemoryLimitMB)
 	return &p, nil
 }

@@ -1,12 +1,12 @@
-﻿# Ant Browser
+# Ant Browser
 
 > 面向多账号隔离、代理绑定和本地环境管理的桌面浏览器工具（Windows / Linux / macOS unsigned）。
 
-[![Release](https://img.shields.io/github/v/release/black-ant/Ant-Browser?sort=semver)](https://github.com/black-ant/Ant-Browser/releases)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/black-ant/Ant-Browser/releases)
-[![Issues](https://img.shields.io/github/issues/black-ant/Ant-Browser)](https://github.com/black-ant/Ant-Browser/issues)
+[![Release](https://img.shields.io/github/v/release/TokenTea/Ant-Browser?sort=semver)](https://github.com/TokenTea/Ant-Browser/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/TokenTea/Ant-Browser/releases)
+[![Issues](https://img.shields.io/github/issues/TokenTea/Ant-Browser)](https://github.com/TokenTea/Ant-Browser/issues)
 
-当前版本：`1.9.1` · 2026-09-23
+当前版本：`1.10.0` · 2026-11-10
 
 ## 推荐内核项目
 
@@ -54,6 +54,14 @@ Ant Browser 适合以下场景：
 - 在本地保存配置和运行数据，便于自主控制
 
 ## 近期更新
+
+### 1.10.0 · 2026-11-10
+
+- 上游合并：并入 black-ant/Ant-Browser 1.9.1，新增代理虚拟分组、实例动态代理、订阅定时刷新与节点对齐、插件加载机制重构、启动期数据库自愈和手动更新检查。
+- 本地保留：实例级远程调试开关、地区与硬件指纹画像、代理定位备用地区、运行中实例禁止修改配置。
+- 书签策略：默认书签不强制追加指纹检测与检测站点，并合并删除标记，备份导入后已删除书签不会复活。
+- 数据升级：迁移链重排（远程调试字段调整为 v34），启动期按实际表结构自愈，兼容本地 1.9.1 数据库。
+- 更新与发布：GitHub Release 更新检查、项目链接和发布流水线指向 TokenTea/Ant-Browser。
 
 ### 1.9.1 · 2026-09-23
 
@@ -435,4 +443,4 @@ Windows 升级或卸载旧版本时，安装器会先将旧安装目录中的 `b
 
 ## License
 
-当前仓库暂未附带独立的 `LICENSE` 文件，后续会补充。
+本项目源代码使用 [PolyForm Noncommercial License 1.0.0](LICENSE)。该许可仅授予非商业用途，商业使用不在许可范围内。第三方依赖和运行时文件按各自许可证执行。

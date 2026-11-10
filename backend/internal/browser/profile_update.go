@@ -22,7 +22,7 @@ func (m *Manager) Update(profileId string, input ProfileInput) (*Profile, error)
 	if profile.Running {
 		return nil, fmt.Errorf("实例正在运行，请先停止后再修改配置")
 	}
-	resolvedProxy, err := m.resolveProfileProxyInput(input.ProxyId, input.ProxyConfig)
+	resolvedProxy, err := m.resolveProfileProxyInput(input)
 	if err != nil {
 		log.Error("代理绑定失败", logger.F("profile_id", profileId), logger.F("proxy_id", strings.TrimSpace(input.ProxyId)), logger.F("error", err.Error()))
 		return nil, err
@@ -32,23 +32,25 @@ func (m *Manager) Update(profileId string, input ProfileInput) (*Profile, error)
 	profile.UserDataDir = input.UserDataDir
 	profile.CoreId = normalizeProfileCoreID(input.CoreId)
 	profile.RestoreLastSession = NormalizeRestoreLastSessionMode(input.RestoreLastSession)
-	profile.FingerprintArgs = input.FingerprintArgs
+	profile.FingerprintArgs = upgradeLegacyMinimalFingerprintArgs(input.FingerprintArgs)
+	profile.ProxyMode = resolvedProxy.ProxyMode
+	profile.ProxyGroupName = resolvedProxy.ProxyGroupName
 	if resolvedProxy.HasSelectedProxy {
 		_ = BindProfileToProxy(profile, resolvedProxy.SelectedProxy, true)
 	} else if resolvedProxy.FallbackToDirect {
-		_ = m.bindProfileToDirectProxy(profile)
+		// 空代理输入既不保留（用户以为改了）也不自动改直连（暴露真实 IP）：直接报错。
+		// 调用方必须显式传入代理池节点 ID，或显式传入直连 ID。
+		log.Error("更新实例时未提供代理绑定",
+			logger.F("profile_id", profileId),
+			logger.F("current_proxy_id", profile.ProxyId),
+		)
+		return nil, fmt.Errorf("实例未提供代理绑定：请显式选择代理池节点或直连后再保存（不支持清空代理）")
 	} else {
 		profile.ProxyId = resolvedProxy.ProxyId
 		profile.ProxyConfig = resolvedProxy.ProxyConfig
 		_ = ClearProfileProxyBinding(profile)
 	}
 	profile.MemoryLimitMB = normalizeMemoryLimitMB(input.MemoryLimitMB)
-	if resolvedProxy.UsedConfigFallback {
-		log.Warn("代理ID未命中，已改为使用输入的代理配置",
-			logger.F("profile_id", profileId),
-			logger.F("proxy_id", strings.TrimSpace(input.ProxyId)),
-		)
-	}
 	profile.LaunchArgs = input.LaunchArgs
 	profile.Tags = input.Tags
 	profile.Keywords = append([]string{}, input.Keywords...)
