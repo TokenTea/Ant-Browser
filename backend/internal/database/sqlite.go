@@ -399,12 +399,19 @@ var migrations = []migration{
 		},
 	},
 	{
-		// 本地分支曾把远程调试开关放在 v18；上游主线占用了 18-23 并推进到 33。
-		// 这里重排到链尾：已装本地 1.9.1 的库会补跑 19-34，重复列由迁移器忽略。
+		// 本仓库 1.10.0 已把远程调试开关写入 v34；上游同号版本是代理绑定失效原因，
+		// 合并时把上游那条顺延到 v35，避免已发布库的版本号语义被改写。
 		version: 34,
 		desc:    "实例表添加远程调试开关字段",
 		stmts: []string{
 			`ALTER TABLE browser_profiles ADD COLUMN remote_debug_enabled INTEGER NOT NULL DEFAULT 0`,
+		},
+	},
+	{
+		version: 35,
+		desc:    "实例表持久化代理绑定失效原因",
+		stmts: []string{
+			`ALTER TABLE browser_profiles ADD COLUMN proxy_bind_error TEXT NOT NULL DEFAULT ''`,
 		},
 	},
 	// ── 新版本在此追加，格式：

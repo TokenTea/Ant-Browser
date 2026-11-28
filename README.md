@@ -6,7 +6,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/TokenTea/Ant-Browser/releases)
 [![Issues](https://img.shields.io/github/issues/TokenTea/Ant-Browser)](https://github.com/TokenTea/Ant-Browser/issues)
 
-当前版本：`1.10.0` · 2026-11-10
+当前版本：`1.11.0` · 2026-11-28
 
 ## 推荐内核项目
 
@@ -54,6 +54,13 @@ Ant Browser 适合以下场景：
 - 在本地保存配置和运行数据，便于自主控制
 
 ## 近期更新
+
+### 1.11.0 · 2026-11-28
+
+- 上游合并：并入 black-ant/Ant-Browser 1.9.7，新增应用内检查更新、按版本下载与退出后安装，指纹内核能力表，代理引用自愈与异常节点清理，桥接 DNS 闭环。
+- 实例保护：运行中实例不能删除，被实例引用的内核不能删除；实例配置改为单条写入和批量事务保存。
+- 数据迁移：上游代理绑定失效原因字段顺延为 v35，本地远程调试字段保持 v34，兼容已有 1.10.0 数据库。
+- 本地保留：远程调试开关（默认关闭）、地区画像与代理定位、不强制追加检测书签、更新检查仍指向 TokenTea。
 
 ### 1.10.0 · 2026-11-10
 
