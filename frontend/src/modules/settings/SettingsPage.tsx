@@ -7,19 +7,24 @@ import {
   automationProbeSystemNode,
   automationRuntimeSelfCheck,
   defaultAutomationState,
+  defaultDefaultBrowserStatus,
+  enableDefaultBrowser,
   fetchAutomationState,
+  fetchDefaultBrowserStatus,
   fetchLaunchServerSettings,
   fetchSettings,
   installAutomationRuntime,
   resetSettings,
+  restoreDefaultBrowser,
   saveAutomationRuntimeSettings,
   saveAutomationScriptPackageSettings,
   saveAutomationSettings,
   saveLaunchServerSettings,
   saveSettings,
 } from './api'
-import type { AutomationNodeSource, AutomationRuntimeCheck, AutomationState, AutomationSystemNodeProbe } from './api'
+import type { AutomationNodeSource, AutomationRuntimeCheck, AutomationState, AutomationSystemNodeProbe, DefaultBrowserStatus } from './api'
 import { AutomationSettingsCard } from './components/AutomationSettingsCard'
+import { DefaultBrowserSettingsCard } from './components/DefaultBrowserSettingsCard'
 import { useSettingsProgressEffects } from './hooks/useSettingsProgressEffects'
 import { SettingsAdvancedCard, SettingsBasicFeatureCards } from './components/SettingsGeneralCards'
 import { defaultSettings } from './types'
@@ -43,12 +48,31 @@ export function SettingsPage() {
   const [launchServerBaseUrl, setLaunchServerBaseUrl] = useState('')
   const [launchServerReady, setLaunchServerReady] = useState(false)
   const [launchServerSaving, setLaunchServerSaving] = useState(false)
+  const [defaultBrowserStatus, setDefaultBrowserStatus] = useState<DefaultBrowserStatus>(defaultDefaultBrowserStatus)
+  const [defaultBrowserBusy, setDefaultBrowserBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [hasChanges, setHasChanges] = useState(false)
 
   useEffect(() => {
     void loadSettings()
+  }, [])
+
+  useEffect(() => {
+    const syncDefaultBrowserStatus = () => {
+      if (document.visibilityState !== 'visible') return
+      fetchDefaultBrowserStatus()
+        .then(setDefaultBrowserStatus)
+        .catch((error) => {
+          console.warn('Auto refresh default browser status failed:', error)
+        })
+    }
+    window.addEventListener('focus', syncDefaultBrowserStatus)
+    document.addEventListener('visibilitychange', syncDefaultBrowserStatus)
+    return () => {
+      window.removeEventListener('focus', syncDefaultBrowserStatus)
+      document.removeEventListener('visibilitychange', syncDefaultBrowserStatus)
+    }
   }, [])
 
   useSettingsProgressEffects({
@@ -66,16 +90,18 @@ export function SettingsPage() {
   const loadSettings = async () => {
     setLoading(true)
     try {
-      const [data, automation, launchServer] = await Promise.all([
+      const [data, automation, launchServer, defaultBrowser] = await Promise.all([
         fetchSettings(),
         fetchAutomationState(),
         fetchLaunchServerSettings(),
+        fetchDefaultBrowserStatus(),
       ])
       setSettings(data)
       setAutomationState(automation)
       setLaunchServerPortDraft(String(launchServer.preferredPort || launchServer.port || 19876))
       setLaunchServerBaseUrl(launchServer.baseUrl)
       setLaunchServerReady(launchServer.ready)
+      setDefaultBrowserStatus(defaultBrowser)
       setHasChanges(false)
     } catch (error: any) {
       toast.error(error?.message || '系统设置加载失败')
@@ -269,6 +295,59 @@ export function SettingsPage() {
     }
   }
 
+  const getErrorMessage = (error: unknown, fallback: string) =>
+    error instanceof Error && error.message ? error.message : String(error || fallback)
+
+  const handleDefaultBrowserRefresh = async () => {
+    setDefaultBrowserBusy(true)
+    try {
+      const next = await fetchDefaultBrowserStatus()
+      setDefaultBrowserStatus(next)
+    } catch (error) {
+      toast.error(getErrorMessage(error, '刷新默认浏览器状态失败'))
+    } finally {
+      setDefaultBrowserBusy(false)
+    }
+  }
+
+  const handleDefaultBrowserEnable = async () => {
+    setDefaultBrowserBusy(true)
+    try {
+      const next = await enableDefaultBrowser()
+      setDefaultBrowserStatus(next)
+      if (!next.isDefaultHttp || !next.isDefaultHttps) {
+        toast.success('已自动注册并打开系统默认应用页，请点击「设为默认值」')
+      } else {
+        toast.success('已更新默认浏览器注册状态')
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error, '设为默认浏览器失败'))
+    } finally {
+      setDefaultBrowserBusy(false)
+    }
+  }
+
+  const handleDefaultBrowserRestore = async () => {
+    setDefaultBrowserBusy(true)
+    try {
+      const next = await restoreDefaultBrowser()
+      setDefaultBrowserStatus(next)
+      if (next.isDefaultHttp || next.isDefaultHttps) {
+        toast.success(
+          next.previousBrowserName
+            ? `已清理注册并打开 ${next.previousBrowserName} 设置页，请点击「设为默认值」完成还原`
+            : '已清理注册并打开 Windows 默认应用设置页，请切换回原浏览器',
+        )
+      } else {
+        toast.success('已取消默认浏览器注册并还原')
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error, '还原默认浏览器失败'))
+    } finally {
+      setDefaultBrowserBusy(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -299,6 +378,13 @@ export function SettingsPage() {
         <ThemeSwitcher />
       </Card>
       <SettingsBasicFeatureCards settings={settings} onChange={handleChange} />
+      <DefaultBrowserSettingsCard
+        status={defaultBrowserStatus}
+        busy={defaultBrowserBusy}
+        onEnable={() => { void handleDefaultBrowserEnable() }}
+        onRestore={() => { void handleDefaultBrowserRestore() }}
+        onRefresh={() => { void handleDefaultBrowserRefresh() }}
+      />
       <AutomationSettingsCard
         automationState={automationState}
         automationProgress={automationProgress}

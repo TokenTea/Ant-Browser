@@ -198,20 +198,22 @@ func main() {
 		lifecycle.Log(appRoot, "runtime_layout.error", map[string]interface{}{"error": err.Error()})
 	}
 	lifecycle.Log(appRoot, "process.start", map[string]interface{}{"dev": isDevMode})
+	initialExternalURL := parseExternalURLFromArgs(os.Args[1:])
+
 	// 绑定生成模式（-tags bindings）只跑 wails.Run 产出前端绑定，不能抢单实例锁，
 	// 否则本机已有实例运行时生成程序会直接退出，导致绑定静默停留在旧版本。
 	var singleInstance *singleinstance.Guard
 	if !bindingsGenerationMode {
 		var primaryInstance bool
 		var acquireErr error
-		singleInstance, primaryInstance, acquireErr = singleinstance.Acquire(appRoot)
+		singleInstance, primaryInstance, acquireErr = singleinstance.AcquireWithPayload(appRoot, initialExternalURL)
 		if acquireErr != nil {
 			log.Printf("单实例检查失败: %v", acquireErr)
 			lifecycle.Log(appRoot, "single_instance.error", map[string]interface{}{"error": acquireErr.Error()})
 		}
 		lifecycle.Log(appRoot, "single_instance.checked", map[string]interface{}{"primary": primaryInstance})
 		if !primaryInstance {
-			lifecycle.Log(appRoot, "process.exit.non_primary", nil)
+			lifecycle.Log(appRoot, "process.exit.non_primary", map[string]interface{}{"has_open_url": initialExternalURL != ""})
 			if startupDebugEnabled {
 				log.Printf("检测到已有应用实例，已请求唤醒并退出当前进程")
 			}
@@ -251,12 +253,18 @@ func main() {
 
 	// 创建应用实例
 	app := NewApp(appRoot, buildVersion)
+	if initialExternalURL != "" && app.EnqueueExternalURL(initialExternalURL) {
+		lifecycle.Log(appRoot, "external_url.initial", map[string]interface{}{"url": initialExternalURL})
+	}
 
 	var wailsCtx context.Context
 	startupReached := make(chan struct{})
 	if singleInstance != nil {
 		go func() {
 			for activation := range singleInstance.Activations() {
+				if activation.OpenURL != "" && app.EnqueueExternalURL(activation.OpenURL) {
+					lifecycle.Log(appRoot, "external_url.forwarded", map[string]interface{}{"url": activation.OpenURL})
+				}
 				if wailsCtx == nil {
 					select {
 					case <-startupReached:

@@ -27,7 +27,13 @@ type Guard struct {
 }
 
 type ActivationRequest struct {
-	done chan struct{}
+	OpenURL string
+	done    chan struct{}
+}
+
+type singleInstanceMessage struct {
+	Action  string `json:"action"`
+	OpenURL string `json:"openUrl,omitempty"`
 }
 
 func (r ActivationRequest) Complete() {
@@ -44,6 +50,10 @@ func (g *Guard) Activations() <-chan ActivationRequest {
 }
 
 func Acquire(appRoot string) (*Guard, bool, error) {
+	return AcquireWithPayload(appRoot, "")
+}
+
+func AcquireWithPayload(appRoot string, openURL string) (*Guard, bool, error) {
 	stateRoot := singleInstanceStateRoot(appRoot)
 	if err := os.MkdirAll(stateRoot, 0o755); err != nil {
 		return nil, false, fmt.Errorf("准备单实例状态目录失败: %w", err)
@@ -79,7 +89,7 @@ func Acquire(appRoot string) (*Guard, bool, error) {
 		}
 
 		_ = listener.Close()
-		if signalExistingSingleInstance(lockPath) {
+		if signalExistingSingleInstance(lockPath, openURL) {
 			return nil, false, nil
 		}
 		return nil, false, fmt.Errorf("单实例锁被占用且无法唤醒已有应用")
@@ -104,7 +114,47 @@ func writeSingleInstanceLockInfo(file *os.File, info singleInstanceLockInfo) err
 	return file.Sync()
 }
 
-func signalExistingSingleInstance(lockPath string) bool {
+func buildSingleInstanceMessagePayload(openURL string) ([]byte, error) {
+	trimmedURL := strings.TrimSpace(openURL)
+	if trimmedURL == "" {
+		return []byte("activate\n"), nil
+	}
+	raw, err := json.Marshal(singleInstanceMessage{
+		Action:  "activate",
+		OpenURL: trimmedURL,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append(raw, '\n'), nil
+}
+
+func parseSingleInstanceMessageLine(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", false
+	}
+	if trimmed == "activate" {
+		return "", true
+	}
+	if !strings.HasPrefix(trimmed, "{") {
+		return "", false
+	}
+	var msg singleInstanceMessage
+	if err := json.Unmarshal([]byte(trimmed), &msg); err != nil {
+		return "", false
+	}
+	if strings.TrimSpace(msg.Action) != "activate" {
+		return "", false
+	}
+	return strings.TrimSpace(msg.OpenURL), true
+}
+
+func signalExistingSingleInstance(lockPath string, openURL string) bool {
+	payload, payloadErr := buildSingleInstanceMessagePayload(openURL)
+	if payloadErr != nil {
+		payload = []byte("activate\n")
+	}
 	for attempt := 0; attempt < 5; attempt++ {
 		info, err := readSingleInstanceLock(lockPath)
 		if err == nil && strings.TrimSpace(info.Addr) != "" {
@@ -112,7 +162,7 @@ func signalExistingSingleInstance(lockPath string) bool {
 			conn, dialErr := net.DialTimeout("tcp", info.Addr, 350*time.Millisecond)
 			if dialErr == nil {
 				_ = conn.SetDeadline(time.Now().Add(1200 * time.Millisecond))
-				_, _ = conn.Write([]byte("activate\n"))
+				_, _ = conn.Write(payload)
 				_, _ = bufio.NewReader(conn).ReadString('\n')
 				_ = conn.Close()
 				ActivateExistingWindow(info.PID)
@@ -147,16 +197,23 @@ func (g *Guard) serve() {
 	}
 }
 
+const maxSingleInstanceMessageBytes = 8192
+
 func (g *Guard) handleConn(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
-	message, _ := bufio.NewReader(conn).ReadString('\n')
-	if strings.TrimSpace(message) != "activate" {
+	reader := bufio.NewReaderSize(conn, maxSingleInstanceMessageBytes)
+	line, isPrefix, err := reader.ReadLine()
+	if err != nil || isPrefix {
+		return
+	}
+	openURL, ok := parseSingleInstanceMessageLine(string(line))
+	if !ok {
 		return
 	}
 	done := make(chan struct{})
 	select {
-	case g.activation <- ActivationRequest{done: done}:
+	case g.activation <- ActivationRequest{OpenURL: openURL, done: done}:
 		select {
 		case <-done:
 		case <-time.After(3 * time.Second):

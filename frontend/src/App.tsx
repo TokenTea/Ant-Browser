@@ -24,6 +24,10 @@ const QuickLaunchModal = lazyNamed(
   () => import("./modules/browser/components/QuickLaunchModal"),
   "QuickLaunchModal",
 );
+const ExternalUrlRouterModal = lazyNamed(
+  () => import("./modules/browser/components/ExternalUrlRouterModal"),
+  "ExternalUrlRouterModal",
+);
 
 function useWailsNotifications() {
   const addNotification = useNotificationStore((s) => s.addNotification);
@@ -384,6 +388,9 @@ function App() {
         </Layout>
         <ToastContainer />
         <CloseConfirmModal />
+        <Suspense fallback={null}>
+          <ExternalUrlRouterModal />
+        </Suspense>
         <Suspense fallback={null}>
           {quickLaunchOpen ? (
             <QuickLaunchModal

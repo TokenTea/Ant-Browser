@@ -76,6 +76,8 @@ type App struct {
 	profileWindowMarkers          map[string]*profileWindowMarker
 	browserProcessMonitors        map[string]*browserProcessMonitor
 	backupLocalConfigPathOverride string
+	externalURLMu                 sync.Mutex
+	pendingExternalURLs           []string
 	stopServicesOnce              sync.Once
 	finalizeOnce                  sync.Once
 }

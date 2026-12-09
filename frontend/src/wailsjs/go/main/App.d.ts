@@ -350,6 +350,8 @@ export function ClearDownloadedAppUpdate():Promise<void>;
 
 export function ClearPendingAppUpdate():Promise<void>;
 
+export function ConsumePendingExternalURLs():Promise<Array<string>>;
+
 export function CreateGroup(arg1:browser.GroupInput):Promise<browser.Group>;
 
 export function DeleteBrowserProxyVirtualGroup(arg1:string):Promise<void>;
@@ -363,6 +365,8 @@ export function DownloadAppUpdateWithChannel(arg1:string,arg2:string,arg3:string
 export function DownloadAppUpdateWithProxy(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function DownloadAppUpdateWithProxySelection(arg1:string,arg2:string,arg3:string,arg4:string):Promise<void>;
+
+export function EnableDefaultBrowser():Promise<backend.DefaultBrowserStatus>;
 
 export function FetchRemoteAuthorProfile(arg1:string,arg2:number):Promise<Record<string, any>>;
 
@@ -381,6 +385,8 @@ export function GetBackupFileInfo(arg1:string):Promise<Record<string, any>>;
 export function GetBrowserSettings():Promise<browser.Settings>;
 
 export function GetDashboardStats():Promise<Record<string, any>>;
+
+export function GetDefaultBrowserStatus():Promise<backend.DefaultBrowserStatus>;
 
 export function GetDownloadedAppUpdate():Promise<backend.AppDownloadedUpdate>;
 
@@ -402,6 +408,8 @@ export function InstallAutomationRuntime():Promise<Record<string, any>>;
 
 export function ListGroups():Promise<Array<browser.GroupWithCount>>;
 
+export function ListSystemBrowsers():Promise<Array<backend.SystemBrowserOption>>;
+
 export function MoveInstancesToGroup(arg1:Array<string>,arg2:string):Promise<void>;
 
 export function NotifyPendingAppUpdate():Promise<void>;
@@ -410,7 +418,13 @@ export function OpenBackupPath(arg1:string):Promise<void>;
 
 export function OpenCorePath(arg1:string):Promise<void>;
 
+export function OpenExternalURLInProfile(arg1:string,arg2:string):Promise<void>;
+
+export function OpenExternalURLInSystemBrowser(arg1:string,arg2:string):Promise<void>;
+
 export function OpenProjectRoot():Promise<void>;
+
+export function OpenSystemDefaultBrowserSettings():Promise<void>;
 
 export function OpenUpdatePackageLocation():Promise<void>;
 
@@ -422,9 +436,13 @@ export function QuitAppOnly():Promise<void>;
 
 export function ReconcileProxyReferences():Promise<backend.ProxyReferenceHealReport>;
 
+export function RegisterDefaultBrowser():Promise<backend.DefaultBrowserStatus>;
+
 export function ReloadConfig():Promise<void>;
 
 export function ResetManagedSettings():Promise<void>;
+
+export function RestoreDefaultBrowser():Promise<backend.DefaultBrowserStatus>;
 
 export function SaveAutomationRuntimeSettings(arg1:string,arg2:string):Promise<Record<string, any>>;
 
@@ -457,6 +475,8 @@ export function TestProxyConnectivity(arg1:string,arg2:string):Promise<backend.P
 export function TestProxyRealConnectivity(arg1:string):Promise<backend.ProxyTestResult>;
 
 export function TriggerGC():Promise<void>;
+
+export function UnregisterDefaultBrowser():Promise<backend.DefaultBrowserStatus>;
 
 export function UpdateGroup(arg1:string,arg2:browser.GroupInput):Promise<browser.Group>;
 

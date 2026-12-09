@@ -682,6 +682,10 @@ export function ClearPendingAppUpdate() {
   return window['go']['main']['App']['ClearPendingAppUpdate']();
 }
 
+export function ConsumePendingExternalURLs() {
+  return window['go']['main']['App']['ConsumePendingExternalURLs']();
+}
+
 export function CreateGroup(arg1) {
   return window['go']['main']['App']['CreateGroup'](arg1);
 }
@@ -708,6 +712,10 @@ export function DownloadAppUpdateWithProxy(arg1, arg2, arg3) {
 
 export function DownloadAppUpdateWithProxySelection(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['DownloadAppUpdateWithProxySelection'](arg1, arg2, arg3, arg4);
+}
+
+export function EnableDefaultBrowser() {
+  return window['go']['main']['App']['EnableDefaultBrowser']();
 }
 
 export function FetchRemoteAuthorProfile(arg1, arg2) {
@@ -744,6 +752,10 @@ export function GetBrowserSettings() {
 
 export function GetDashboardStats() {
   return window['go']['main']['App']['GetDashboardStats']();
+}
+
+export function GetDefaultBrowserStatus() {
+  return window['go']['main']['App']['GetDefaultBrowserStatus']();
 }
 
 export function GetDownloadedAppUpdate() {
@@ -786,6 +798,10 @@ export function ListGroups() {
   return window['go']['main']['App']['ListGroups']();
 }
 
+export function ListSystemBrowsers() {
+  return window['go']['main']['App']['ListSystemBrowsers']();
+}
+
 export function MoveInstancesToGroup(arg1, arg2) {
   return window['go']['main']['App']['MoveInstancesToGroup'](arg1, arg2);
 }
@@ -802,8 +818,20 @@ export function OpenCorePath(arg1) {
   return window['go']['main']['App']['OpenCorePath'](arg1);
 }
 
+export function OpenExternalURLInProfile(arg1, arg2) {
+  return window['go']['main']['App']['OpenExternalURLInProfile'](arg1, arg2);
+}
+
+export function OpenExternalURLInSystemBrowser(arg1, arg2) {
+  return window['go']['main']['App']['OpenExternalURLInSystemBrowser'](arg1, arg2);
+}
+
 export function OpenProjectRoot() {
   return window['go']['main']['App']['OpenProjectRoot']();
+}
+
+export function OpenSystemDefaultBrowserSettings() {
+  return window['go']['main']['App']['OpenSystemDefaultBrowserSettings']();
 }
 
 export function OpenUpdatePackageLocation() {
@@ -826,12 +854,20 @@ export function ReconcileProxyReferences() {
   return window['go']['main']['App']['ReconcileProxyReferences']();
 }
 
+export function RegisterDefaultBrowser() {
+  return window['go']['main']['App']['RegisterDefaultBrowser']();
+}
+
 export function ReloadConfig() {
   return window['go']['main']['App']['ReloadConfig']();
 }
 
 export function ResetManagedSettings() {
   return window['go']['main']['App']['ResetManagedSettings']();
+}
+
+export function RestoreDefaultBrowser() {
+  return window['go']['main']['App']['RestoreDefaultBrowser']();
 }
 
 export function SaveAutomationRuntimeSettings(arg1, arg2) {
@@ -896,6 +932,10 @@ export function TestProxyRealConnectivity(arg1) {
 
 export function TriggerGC() {
   return window['go']['main']['App']['TriggerGC']();
+}
+
+export function UnregisterDefaultBrowser() {
+  return window['go']['main']['App']['UnregisterDefaultBrowser']();
 }
 
 export function UpdateGroup(arg1, arg2) {

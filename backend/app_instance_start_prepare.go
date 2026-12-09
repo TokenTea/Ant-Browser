@@ -424,10 +424,27 @@ func buildBrowserLaunchArgs(userDataDir string, debugPort int, effectiveProxy st
 		args = append(args, "--no-proxy-server")
 	} else if effectiveProxy != "" {
 		args = append(args, fmt.Sprintf("--proxy-server=%s", effectiveProxy))
+		if !hasLaunchArgFlag(sanitizedProfileLaunchArgs, "--proxy-bypass-list") && !hasLaunchArgFlag(sanitizedExtraLaunchArgs, "--proxy-bypass-list") {
+			args = append(args, "--proxy-bypass-list=localhost;127.0.0.1;[::1];<local>")
+		}
 	}
 
 	args = append(args, normalizeNonEmptyStrings(fingerprintLaunchArgs)...)
 	args = append(args, sanitizedProfileLaunchArgs...)
 	args = append(args, sanitizedExtraLaunchArgs...)
 	return browser.BuildLaunchArgs(args, launchTargets)
+}
+
+func hasLaunchArgFlag(args []string, flag string) bool {
+	prefix := strings.ToLower(strings.TrimSpace(flag))
+	if prefix == "" {
+		return false
+	}
+	for _, arg := range args {
+		trimmed := strings.ToLower(strings.TrimSpace(arg))
+		if trimmed == prefix || strings.HasPrefix(trimmed, prefix+"=") {
+			return true
+		}
+	}
+	return false
 }

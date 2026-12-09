@@ -1773,6 +1773,50 @@ export namespace backend {
 	        this.filePath = source["filePath"];
 	    }
 	}
+	export class DefaultBrowserStatus {
+	    supported: boolean;
+	    registered: boolean;
+	    isDefaultHttp: boolean;
+	    isDefaultHttps: boolean;
+	    executablePath: string;
+	    registeredPath: string;
+	    needsRefresh: boolean;
+	    previousBrowserName: string;
+	    reason: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new DefaultBrowserStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.supported = source["supported"];
+	        this.registered = source["registered"];
+	        this.isDefaultHttp = source["isDefaultHttp"];
+	        this.isDefaultHttps = source["isDefaultHttps"];
+	        this.executablePath = source["executablePath"];
+	        this.registeredPath = source["registeredPath"];
+	        this.needsRefresh = source["needsRefresh"];
+	        this.previousBrowserName = source["previousBrowserName"];
+	        this.reason = source["reason"];
+	    }
+	}
+	export class SystemBrowserOption {
+	    id: string;
+	    name: string;
+	    command: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new SystemBrowserOption(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.command = source["command"];
+	    }
+	}
 	export class UpdatePendingInfo {
 	    version: string;
 	    installerPath: string;
