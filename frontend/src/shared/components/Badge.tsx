@@ -1,5 +1,5 @@
 import { ReactNode } from 'react'
-import clsx from 'clsx'
+import { cn } from '../utils/cn'
 
 type BadgeVariant = 'default' | 'success' | 'error' | 'warning' | 'info'
 type BadgeSize = 'sm' | 'md' | 'lg'
@@ -13,26 +13,26 @@ interface BadgeProps {
   className?: string
 }
 
-const variantStyles = {
-  default: 'bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]',
-  success: 'bg-[var(--color-success)]/15 text-[var(--color-success)]',
-  error: 'bg-[var(--color-error)]/15 text-[var(--color-error)]',
-  warning: 'bg-[var(--color-warning)]/15 text-[var(--color-warning)]',
-  info: 'bg-[var(--color-accent)]/15 text-[var(--color-accent)]',
+const variantStyles: Record<BadgeVariant, string> = {
+  default: 'bg-[#EEF0F4] text-[#344054]',
+  success: 'bg-[#ECFDF3] text-[#027A48]',
+  warning: 'bg-[#FFFAEB] text-[#B54708]',
+  error: 'bg-[#FEF3F2] text-[#B42318]',
+  info: 'bg-[#EFF8FF] text-[#175CD3]',
 }
 
-const sizeStyles = {
-  sm: 'px-1.5 py-0.5 text-xs',
-  md: 'px-2 py-1 text-xs',
-  lg: 'px-2.5 py-1 text-sm',
+const sizeStyles: Record<BadgeSize, string> = {
+  sm: 'px-2 py-0.5 text-[12px]',
+  md: 'px-2.5 py-0.5 text-[12px]',
+  lg: 'px-3 py-1 text-[13px]',
 }
 
-const dotStyles = {
-  default: 'bg-[var(--color-text-muted)]',
-  success: 'bg-[var(--color-success)]',
-  error: 'bg-[var(--color-error)]',
-  warning: 'bg-[var(--color-warning)]',
-  info: 'bg-[var(--color-accent)]',
+const dotStyles: Record<BadgeVariant, string> = {
+  default: 'bg-[#667085]',
+  success: 'bg-[#059669]',
+  error: 'bg-[#DC2626]',
+  warning: 'bg-[#D97706]',
+  info: 'bg-[#2563EB]',
 }
 
 export function Badge({
@@ -45,15 +45,15 @@ export function Badge({
 }: BadgeProps) {
   return (
     <span
-      className={clsx(
-        'inline-flex items-center gap-1.5 rounded-full font-medium',
+      className={cn(
+        'inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-[5px] font-medium leading-tight',
         variantStyles[variant],
         sizeStyles[size],
-        className
+        className,
       )}
     >
       {dot && (
-        <span className={clsx('rounded-full', dotClassName, dotStyles[variant])} />
+        <span className={cn('rounded-full shrink-0', dotClassName, dotStyles[variant])} />
       )}
       {children}
     </span>

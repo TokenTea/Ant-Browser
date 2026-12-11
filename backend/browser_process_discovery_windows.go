@@ -41,10 +41,7 @@ Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLin
   if ([string]::IsNullOrWhiteSpace($dir)) { return }
   try { $dir = [System.IO.Path]::GetFullPath($dir).TrimEnd('\') } catch {}
   if (-not $dir.Equals($target, [System.StringComparison]::OrdinalIgnoreCase)) { return }
-  $port = 0
-  $portMatch = [regex]::Match($cmd, '--remote-debugging-port=(\d+)')
-  if ($portMatch.Success) { [void][int]::TryParse($portMatch.Groups[1].Value, [ref]$port) }
-  $items += [pscustomobject]@{ pid = [int]$_.ProcessId; debugPort = [int]$port; commandLine = $cmd }
+  $items += [pscustomobject]@{ pid = [int]$_.ProcessId; commandLine = $cmd }
 }
 $items | ConvertTo-Json -Compress
 `
@@ -80,9 +77,6 @@ func terminateBrowserUserDataProcessOS(pid int, timeout time.Duration) error {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	if tryCloseBrowserViaCDPPID(pid, timeout) {
-		return nil
-	}
 
 	softKillCmd := exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T")
 	hideWindow(softKillCmd)
@@ -100,47 +94,6 @@ func terminateBrowserUserDataProcessOS(pid int, timeout time.Duration) error {
 		return fmt.Errorf("process still running")
 	}
 	return nil
-}
-
-func tryCloseBrowserViaCDPPID(pid int, timeout time.Duration) bool {
-	processes, err := findBrowserProcessByPID(pid)
-	if err != nil || len(processes) == 0 {
-		return false
-	}
-	debugPort := processes[0].DebugPort
-	if debugPort <= 0 {
-		debugPort = parseRemoteDebuggingPort(processes[0].CommandLine)
-	}
-	return tryCloseBrowserViaCDP(debugPort, timeout)
-}
-
-func findBrowserProcessByPID(pid int) ([]browserUserDataProcess, error) {
-	if pid <= 0 {
-		return nil, nil
-	}
-	psScript := `param([int]$PidValue)
-$ErrorActionPreference = 'SilentlyContinue'
-$p = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -eq $PidValue } | Select-Object -First 1
-if ($null -eq $p) { exit 0 }
-$cmd = [string]$p.CommandLine
-$port = 0
-$portMatch = [regex]::Match($cmd, '--remote-debugging-port=(\d+)')
-if ($portMatch.Success) { [void][int]::TryParse($portMatch.Groups[1].Value, [ref]$port) }
-[pscustomobject]@{ pid = [int]$p.ProcessId; debugPort = [int]$port; commandLine = $cmd } | ConvertTo-Json -Compress
-`
-	output, err := runPowerShellJSON(psScript, "-PidValue", strconv.Itoa(pid))
-	if err != nil {
-		return nil, err
-	}
-	output = bytes.TrimSpace(output)
-	if len(output) == 0 || bytes.Equal(output, []byte("null")) {
-		return nil, nil
-	}
-	var item browserUserDataProcess
-	if err := json.Unmarshal(output, &item); err != nil {
-		return nil, err
-	}
-	return []browserUserDataProcess{item}, nil
 }
 
 func runPowerShellJSON(script string, args ...string) ([]byte, error) {

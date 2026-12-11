@@ -514,10 +514,6 @@ func buildRefreshedProxyPool(
 		claimed[chosen] = true
 		plan.oldIndex = chosen
 		entry := pool[chosen]
-		if clashConfigType(entry.ProxyConfig) != clashConfigType(plan.config) {
-			// 协议变化时不得沿用 preferred_kernel：跨栈指定会被拒绝。
-			entry.PreferredKernel = ""
-		}
 		entry.ProxyName = plan.finalName
 		entry.ProxyConfig = plan.config
 		entry.SourceLastRefreshAt = refreshedAt
@@ -556,10 +552,6 @@ func buildRefreshedProxyPool(
 		plan := &plans[pick]
 		plan.oldIndex = oi
 		entry := pool[oi]
-		if clashConfigType(entry.ProxyConfig) != clashConfigType(plan.config) {
-			// 协议变化时不得沿用 preferred_kernel：跨栈指定会被拒绝。
-			entry.PreferredKernel = ""
-		}
 		entry.ProxyName = plan.finalName
 		entry.ProxyConfig = plan.config
 		entry.SourceLastRefreshAt = refreshedAt
@@ -597,8 +589,6 @@ func buildRefreshedProxyPool(
 		plan := &plans[pick]
 		plan.oldIndex = oi
 		entry := pool[oi]
-		// 新节点协议可能与旧节点不同，跨栈内核指定必须清空回 auto。
-		entry.PreferredKernel = ""
 		entry.ProxyName = plan.finalName
 		entry.ProxyConfig = plan.config
 		entry.SourceLastRefreshAt = refreshedAt

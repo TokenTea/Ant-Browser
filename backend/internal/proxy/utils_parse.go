@@ -2,93 +2,36 @@ package proxy
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net"
-	"net/url"
 	"strconv"
 	"strings"
-
-	"gopkg.in/yaml.v3"
 )
 
-// proxyEndpoint 从代理配置中提取 server:port，用于 TCP ping
+// proxyEndpoint extracts host:port from any supported single-node config for TCP reachability probing.
 func proxyEndpoint(src string) (string, error) {
 	src = strings.TrimSpace(src)
-	l := strings.ToLower(src)
-
-	if strings.HasPrefix(l, "socks5://") || strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://") {
-		parsed, err := url.Parse(src)
-		if err != nil {
-			return "", err
-		}
-		if parsed.Host == "" {
-			return "", fmt.Errorf("缺少代理地址")
-		}
-		return parsed.Host, nil
+	if src == "" {
+		return "", fmt.Errorf("代理配置为空")
 	}
-
-	if strings.HasPrefix(l, "vmess://") {
-		raw := strings.TrimPrefix(src, "vmess://")
-		decoded, err := decodeBase64String(strings.TrimSpace(raw))
-		if err == nil {
-			var v struct {
-				Add  string      `json:"add"`
-				Port interface{} `json:"port"`
-			}
-			if jsonErr := json.Unmarshal(decoded, &v); jsonErr == nil && v.Add != "" {
-				return fmt.Sprintf("%s:%v", v.Add, v.Port), nil
-			}
+	if strings.EqualFold(src, "direct://") {
+		return "", fmt.Errorf("直连模式无上游代理端口")
+	}
+	mapping, err := proxyConfigToMapping(src)
+	if err != nil {
+		return "", err
+	}
+	server := getMapString(mapping, "server")
+	port := getMapInt(mapping, "port")
+	if port <= 0 {
+		if ports := getMapString(mapping, "ports"); ports != "" {
+			port = parsePortRangeStart(ports)
 		}
 	}
-
-	if strings.HasPrefix(l, "vless://") {
-		rest := src[len("vless://"):]
-		if at := strings.LastIndex(rest, "@"); at >= 0 {
-			hostport := strings.SplitN(rest[at+1:], "?", 2)[0]
-			hostport = strings.SplitN(hostport, "#", 2)[0]
-			host, port, err := splitHostPortLenient(hostport)
-			if err != nil {
-				return "", err
-			}
-			return net.JoinHostPort(host, strconv.Itoa(port)), nil
-		}
+	if server == "" || port <= 0 {
+		return "", fmt.Errorf("无法解析代理地址与端口")
 	}
-
-	if strings.HasPrefix(l, "ss://") {
-		outbound, err := buildOutboundSS(src)
-		if err != nil {
-			return "", err
-		}
-		settings, ok := outbound["settings"].(map[string]interface{})
-		if !ok {
-			return "", fmt.Errorf("ss 节点缺少 settings")
-		}
-		serverConfig, err := firstShadowsocksServer(settings)
-		if err != nil {
-			return "", err
-		}
-		server := getMapString(serverConfig, "address")
-		port := getMapInt(serverConfig, "port")
-		if server == "" || port == 0 {
-			return "", fmt.Errorf("ss 节点信息不完整")
-		}
-		return net.JoinHostPort(server, strconv.Itoa(port)), nil
-	}
-
-	var payload interface{}
-	if err := yaml.Unmarshal([]byte(src), &payload); err == nil {
-		node := pickClashNode(payload)
-		if node != nil {
-			server := getMapString(node, "server")
-			port := getMapInt(node, "port")
-			if server != "" && port > 0 {
-				return fmt.Sprintf("%s:%d", server, port), nil
-			}
-		}
-	}
-
-	return "", fmt.Errorf("无法解析代理地址")
+	return net.JoinHostPort(server, strconv.Itoa(port)), nil
 }
 
 func splitHostPortLenient(hostport string) (string, int, error) {
@@ -190,10 +133,36 @@ func getMapBool(m map[string]interface{}, key string) bool {
 	return false
 }
 
+func firstNonEmptyMapString(m map[string]interface{}, keys ...string) string {
+	for _, key := range keys {
+		if value := getMapString(m, key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func parsePortRangeStart(portRange string) int {
+	portRange = strings.TrimSpace(portRange)
+	if portRange == "" {
+		return 0
+	}
+	head := portRange
+	if idx := strings.IndexAny(portRange, "-~"); idx > 0 {
+		head = portRange[:idx]
+	}
+	port, err := strconv.Atoi(strings.TrimSpace(head))
+	if err != nil || port <= 0 {
+		return 0
+	}
+	return port
+}
+
 func decodeBase64String(raw string) ([]byte, error) {
 	if raw == "" {
 		return nil, fmt.Errorf("base64 内容为空")
 	}
+	raw = strings.NewReplacer("\r", "", "\n", "", " ", "").Replace(raw)
 	if data, err := base64.StdEncoding.DecodeString(raw); err == nil {
 		return data, nil
 	}
@@ -207,9 +176,4 @@ func decodeBase64String(raw string) ([]byte, error) {
 		return data, nil
 	}
 	return nil, fmt.Errorf("base64 解析失败")
-}
-
-func isUnsupportedProtocol(src string) bool {
-	l := strings.ToLower(strings.TrimSpace(src))
-	return strings.HasPrefix(l, "hysteria://") || strings.HasPrefix(l, "hysteria2://")
 }

@@ -16,13 +16,13 @@ func TestRecoverBrowserRuntimeStatesRestoresActiveProfile(t *testing.T) {
 
 	originalDetector := detectBrowserRuntimeForStartup
 	detectBrowserRuntimeForStartup = func(string) (browserRuntimeDetection, bool) {
-		return browserRuntimeDetection{DebugPort: 9222, DebugReady: true}, true
+		return browserRuntimeDetection{PID: 4321}, true
 	}
 	t.Cleanup(func() { detectBrowserRuntimeForStartup = originalDetector })
 
 	app.recoverBrowserRuntimeStates()
 
-	if !profile.Running || !profile.DebugReady || profile.DebugPort != 9222 {
+	if !profile.Running || profile.Pid != 4321 {
 		t.Fatalf("recovered profile runtime = %+v", profile)
 	}
 	gate := app.launchGate()

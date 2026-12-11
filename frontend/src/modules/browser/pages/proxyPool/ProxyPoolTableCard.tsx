@@ -1,12 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { MoreHorizontal, Pencil, Wifi } from 'lucide-react'
-
-import { Button, Card, Input, Table } from '../../../../shared/components'
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  Select,
+  Table,
+} from '../../../../shared/components'
 import type { SortOrder, TableColumn } from '../../../../shared/components/Table'
 import type { ProxyIPHealthResult } from '../../types'
-
 import { BUILTIN_PROXY_IDS, isSelectableProxyDisplay, sourceHostLabel, type ProxyDisplayInfo } from './helpers'
-import { BrowserEditSelect } from '../../components/BrowserEditSelect'
 
 interface ProxyPoolTableCardProps {
   allFilteredSelected: boolean
@@ -18,7 +28,6 @@ interface ProxyPoolTableCardProps {
   filterAvailableOnly: boolean
   globalCustomDns: string
   groups: string[]
-  virtualGroupOptions: Array<{ value: string; label: string }>
   ipHealthMap: Record<string, ProxyIPHealthResult>
   loading: boolean
   onCheckOneIPHealth: (record: ProxyDisplayInfo) => void
@@ -31,8 +40,6 @@ interface ProxyPoolTableCardProps {
   onFilterAvailableOnlyChange: (checked: boolean) => void
   onOpenBatchDelete: () => void
   onOpenIPHealthDetail: (proxyId: string) => void
-  onOpenVirtualGroupMembers: (record: ProxyDisplayInfo) => void
-  onManageVirtualGroup: () => void
   onRefreshSingleSource: (sourceId: string) => void
   onSort: (next: { column: string; order: SortOrder }) => void
   onTestOne: (record: ProxyDisplayInfo) => void
@@ -60,7 +67,6 @@ export function ProxyPoolTableCard({
   filterAvailableOnly,
   globalCustomDns,
   groups,
-  virtualGroupOptions,
   ipHealthMap,
   loading,
   onCheckOneIPHealth,
@@ -73,8 +79,6 @@ export function ProxyPoolTableCard({
   onFilterAvailableOnlyChange,
   onOpenBatchDelete,
   onOpenIPHealthDetail,
-  onOpenVirtualGroupMembers,
-  onManageVirtualGroup,
   onRefreshSingleSource,
   onSort,
   onTestOne,
@@ -91,75 +95,47 @@ export function ProxyPoolTableCard({
   latencyEngineMap,
   latencyErrorMap,
 }: ProxyPoolTableCardProps) {
-  const hasActiveFilters = filterProtocol !== 'all' || !!filterKeyword || filterGroup !== 'all' || filterAvailableOnly
-  const [openMoreProxyId, setOpenMoreProxyId] = useState<string | null>(null)
-  const [moreMenuPlacement, setMoreMenuPlacement] = useState<'up' | 'down'>('down')
-
-  useEffect(() => {
-    const closeMoreMenu = () => {
-      setOpenMoreProxyId(null)
-      setMoreMenuPlacement('down')
-    }
-    document.addEventListener('click', closeMoreMenu)
-    return () => document.removeEventListener('click', closeMoreMenu)
-  }, [])
-
-  const resolveMoreMenuPlacement = (button: HTMLElement, menuHeight: number) => {
-    const buttonRect = button.getBoundingClientRect()
-    const scrollParent = button.closest('.overflow-auto')
-    const scrollParentRect = scrollParent?.getBoundingClientRect()
-    const boundaryTop = Math.max(0, scrollParentRect?.top ?? 0)
-    const boundaryBottom = Math.min(window.innerHeight, scrollParentRect?.bottom ?? window.innerHeight)
-    const availableAbove = buttonRect.top - boundaryTop
-    const availableBelow = boundaryBottom - buttonRect.bottom
-    return availableBelow < menuHeight && availableAbove > availableBelow ? 'up' : 'down'
-  }
+  const hasActiveFilters =
+    filterProtocol !== 'all' || !!filterKeyword || filterGroup !== 'all' || filterAvailableOnly
 
   const renderLatency = (record: ProxyDisplayInfo) => {
-    if (record.isVirtual) return '\u6309\u6210\u5458\u8282\u70b9'
+    const engine = latencyEngineMap[record.proxyId]
+    const engineSuffix = engine ? `（${engine}）` : ''
     if (record.proxyConfig === 'direct://') {
-      return <span className="text-[var(--color-text-muted)] text-xs">不适用</span>
+      return <span className="text-[#667085] text-[13px]">不适用</span>
     }
     const value = latencyMap[record.proxyId]
-    // 状态列不允许空白/含糊占位：没有结果时明确显示“未测速”。
-    if (value === undefined) return <span className="text-[var(--color-text-muted)] text-xs">未测速</span>
-    if (value === -1) return <span className="text-[var(--color-text-muted)] text-xs animate-pulse">测试中...</span>
+    if (value === undefined) return <span className="text-[#667085] text-[13px]">未测速</span>
+    if (value === -1) return <span className="text-[#667085] text-[13px] animate-pulse">测试中...</span>
     const error = latencyErrorMap[record.proxyId] || ''
-    if (value === -2) return <span className="text-red-500 text-xs" title={error || '测速超时'}>超时</span>
-    if (value === -3) return <span className="text-gray-400 text-xs" title={error || '协议不支持'}>不支持</span>
-    if (value === -4) return <span className="text-red-500 text-xs" title={error || '测速失败'}>失败</span>
-    const color = value < 200 ? 'text-green-500' : value < 500 ? 'text-yellow-500' : 'text-red-500'
-    return <span className={`text-xs font-medium ${color}`}>{value} ms</span>
-  }
-
-  const renderLatencyEngine = (record: ProxyDisplayInfo) => {
-    if (record.isVirtual) return '\u865a\u62df\u5206\u7ec4'
-    if (record.proxyConfig === 'direct://') {
-      return <span className="text-[var(--color-text-muted)] text-xs">不适用</span>
-    }
-    const value = latencyMap[record.proxyId]
-    if (value === undefined) return <span className="text-[var(--color-text-muted)] text-xs">-</span>
-    if (value === -1) return <span className="text-[var(--color-text-muted)] text-xs animate-pulse">-</span>
-    return latencyEngineMap[record.proxyId]
-      ? <span className="text-xs text-[var(--color-text-secondary)] whitespace-nowrap">{latencyEngineMap[record.proxyId]}</span>
-      : <span className="text-[var(--color-text-muted)] text-xs">-</span>
+    if (value === -2) return <span className="text-[#DC2626] text-[13px]" title={(error || '测速超时') + engineSuffix}>超时</span>
+    if (value === -3) return <span className="text-[#667085] text-[13px]" title={(error || '协议不支持') + engineSuffix}>不支持</span>
+    if (value === -4) return <span className="text-[#DC2626] text-[13px]" title={(error || '测速失败') + engineSuffix}>失败</span>
+    const color = value < 200 ? 'text-[#059669]' : value < 500 ? 'text-[#D97706]' : 'text-[#DC2626]'
+    return (
+      <span
+        className={`font-mono-data text-[13px] font-medium ${color}`}
+        title={engine ? `测速方式：${engine}` : undefined}
+      >
+        {value} ms
+      </span>
+    )
   }
 
   const renderIPHealth = (record: ProxyDisplayInfo) => {
-    if (record.isVirtual) return '\u6309\u6210\u5458\u8282\u70b9'
     if (record.proxyConfig === 'direct://') {
-      return <span className="text-[var(--color-text-muted)] text-xs">不适用</span>
+      return <span className="text-[#667085] text-[13px]">不适用</span>
     }
     if (checkingIPHealthIds.has(record.proxyId)) {
-      return <span className="text-[var(--color-text-muted)] text-xs animate-pulse">检测中...</span>
+      return <span className="text-[#667085] text-[13px] animate-pulse">检测中...</span>
     }
 
     const result = ipHealthMap[record.proxyId]
-    if (!result) return <span className="text-[var(--color-text-muted)] text-xs">未检测</span>
+    if (!result) return <span className="text-[#667085] text-[13px]">未检测</span>
     if (!result.ok) {
       return (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-red-500 truncate max-w-[120px]" title={result.error || '检测失败'}>失败</span>
+          <span className="text-[13px] text-[#DC2626] truncate max-w-[120px]" title={result.error || '检测失败'}>失败</span>
           <Button size="sm" variant="ghost" onClick={(event) => { event.stopPropagation(); onOpenIPHealthDetail(record.proxyId) }}>原始</Button>
         </div>
       )
@@ -169,8 +145,8 @@ export function ProxyPoolTableCard({
     return (
       <div className="flex items-center gap-2 min-w-0">
         <div className="min-w-0">
-          <div className="text-xs text-[var(--color-text-primary)] truncate">{result.ip || '-'}</div>
-          <div className="text-[11px] text-[var(--color-text-muted)] truncate">
+          <div className="font-mono-data text-[13px] text-[#101828] truncate">{result.ip || '-'}</div>
+          <div className="font-mono-data text-[12px] text-[#667085] truncate">
             {`fraud ${result.fraudScore} | ${result.isResidential ? '住宅' : '机房'}${location ? ` | ${location}` : ''}`}
           </div>
         </div>
@@ -183,242 +159,165 @@ export function ProxyPoolTableCard({
     {
       key: 'checkbox',
       title: '',
-      width: '40px',
+      width: '44px',
       render: (_, record) => (
-        <input
-          type="checkbox"
+        <Checkbox
+          aria-label={`选择节点 ${record.proxyName || record.proxyId}`}
           checked={selectedIds.has(record.proxyId)}
           disabled={!isSelectableProxyDisplay(record)}
           onChange={() => onToggleOne(record.proxyId)}
           onClick={event => event.stopPropagation()}
-          className="w-4 h-4 rounded border-[var(--color-border-default)] accent-[var(--color-accent)] cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
         />
       ),
     },
     {
       key: 'proxyName',
-      title: '代理名称',
-      width: '180px',
+      title: '节点名称',
       sortable: true,
       render: (value, record) => (
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="truncate" title={value}>{value}</span>
-          {record.sourceMissing && (
-            <span
-              className="shrink-0 px-1.5 py-0.5 text-[11px] rounded bg-red-500/10 text-red-500 whitespace-nowrap"
-              title={[
-                '订阅中已无此节点（名称/国家都未匹配，或导入时被取消勾选加入忽略名单）',
-                '节点保留、实例绑定不变，订阅里重新出现时自动恢复',
-                record.sourceMissingSince ? `异常自 ${record.sourceMissingSince}` : '',
-              ].filter(Boolean).join('；')}
-            >
-              异常
-            </span>
+        <div className="flex flex-wrap items-center gap-1.5 min-w-[180px]">
+          <span className="font-medium text-[#101828] truncate max-w-[260px]" title={value}>{value}</span>
+          {record.type && record.type !== '-' && (
+            <Badge variant="default" size="sm">{record.type.toUpperCase()}</Badge>
           )}
+          {record.sourceMissing && (
+            <Badge variant="error" size="sm">异常</Badge>
+          )}
+          {globalCustomDns.trim() ? (
+            <Badge variant="info" size="sm">自定义DNS</Badge>
+          ) : record.dnsServers?.trim() ? (
+            <Badge variant="default" size="sm">节点DNS</Badge>
+          ) : null}
         </div>
       ),
     },
     {
-      key: 'groupName',
-      title: '分组',
-      width: '100px',
+      key: 'server',
+      title: '服务器地址',
+      width: '210px',
       sortable: true,
-      render: (value) => value ? <span className="px-1.5 py-0.5 text-xs rounded bg-[var(--color-accent)]/10 text-[var(--color-accent)]">{value}</span> : '-',
+      render: (_, record) => {
+        if (!record.server) return <span className="text-[#667085]">-</span>
+        const address = record.port > 0 ? `${record.server}:${record.port}` : record.server
+        return <span className="font-mono-data text-[13px] text-[#475467]">{address}</span>
+      },
     },
     {
-      key: 'source',
-      title: '来源',
-      width: '180px',
-      render: (_, record) => {
-        if (!record.sourceUrl) return '-'
-        const host = sourceHostLabel(record.sourceUrl)
-        // 显示行级订阅配置的真值：自动更新开关与间隔都来自该行自身，
-        // 与后端调度器（app_proxy_source_refresh_scheduler.go）的判定口径一致。
+      key: 'groupName',
+      title: '分组 / 来源',
+      width: '160px',
+      sortable: true,
+      render: (value, record) => {
+        const hasGroup = Boolean(value)
+        const hasSource = Boolean(record.sourceUrl)
+        if (!hasGroup && !hasSource) return <span className="text-[#667085]">-</span>
+        const host = hasSource ? sourceHostLabel(record.sourceUrl) : ''
         const intervalM = record.sourceRefreshIntervalM > 0 ? record.sourceRefreshIntervalM : 60
         return (
-          <div className="text-xs leading-5">
-            <div className="text-[var(--color-text-primary)] truncate" title={record.sourceUrl}>{host}</div>
-            <div className="text-[var(--color-text-muted)]">
-              {record.sourceAutoRefresh ? `自动刷新 ${intervalM} 分钟` : '手动刷新'}
-            </div>
+          <div className="flex flex-col gap-1 min-w-0">
+            {hasGroup && <Badge variant="info" size="sm" className="self-start">{value}</Badge>}
+            {hasSource && (
+              <span
+                className="text-[12px] text-[#667085] truncate"
+                title={`${record.sourceUrl} · ${record.sourceAutoRefresh ? `自动刷新 ${intervalM} 分钟` : '手动刷新'}`}
+              >
+                {host}
+              </span>
+            )}
           </div>
         )
       },
     },
     {
-      key: 'dns',
-      title: 'DNS',
-      width: '90px',
-      render: (_, record) => {
-        if (globalCustomDns.trim()) {
-          return (
-            <span className="px-1.5 py-0.5 text-xs rounded bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-              title="全局自定义桥接 DNS，覆盖所有节点">
-              自定义
-            </span>
-          )
-        }
-        if (record.dnsServers?.trim()) {
-          return (
-            <span className="px-1.5 py-0.5 text-xs rounded bg-[var(--color-bg-subtle)] text-[var(--color-text-secondary)]"
-              title="节点 DNS 来自订阅或手动填写；订阅刷新会同步">
-              节点
-            </span>
-          )
-        }
-        return <span className="text-[var(--color-text-muted)]" title="未配置 DNS，桥接回退系统/公共 DNS">-</span>
-      },
-    },
-    {
-      key: 'type',
-      title: '类型',
-      width: '90px',
-      sortable: true,
-      render: value => value === 'virtual' ? '\u865a\u62df' : value || '-',
-    },
-    { key: 'server', title: '服务器', width: '180px', sortable: true },
-    { key: 'port', title: '端口', width: '80px', sortable: true, render: (value) => value || '-' },
-    {
       key: 'latency',
-      title: '延迟',
-      width: '90px',
+      title: '连接延迟',
+      width: '116px',
       sortable: true,
       render: (_, record) => renderLatency(record),
     },
     {
-      key: 'latencyEngine',
-      title: '测速类型',
-      width: '90px',
-      render: (_, record) => renderLatencyEngine(record),
-    },
-    {
       key: 'ipHealth',
-      title: (
-        <div className="leading-tight">
-          <div>IP健康</div>
-          <div className="mt-0.5 text-[10px] font-normal text-[var(--color-text-muted)]">
-            仅供参考
-          </div>
-        </div>
-      ),
-      width: '280px',
+      title: '出口 IP 健康',
+      width: '220px',
       render: (_, record) => renderIPHealth(record),
     },
     {
       key: 'actions',
       title: '操作',
-      width: '132px',
+      width: '124px',
+      align: 'right',
       render: (_, record) => {
-        if (record.isVirtual) return <Button size='sm' variant='secondary' onClick={event => { event.stopPropagation(); onManageVirtualGroup() }}>管理</Button>
         const isBuiltin = BUILTIN_PROXY_IDS.has(record.proxyId)
         const sourceId = record.sourceId || ''
         const hasSource = !!sourceId && !!record.sourceUrl
-        const moreOpen = openMoreProxyId === record.proxyId
-        const closeMore = () => setOpenMoreProxyId(null)
         return (
-          <div className="flex items-center gap-1">
+          <div className="inline-flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
             <Button
-              size="sm"
+              size="icon-sm"
               variant="ghost"
-              className="px-2"
               title="测速"
-              onClick={(event) => { event.stopPropagation(); closeMore(); onTestOne(record) }}
+              onClick={() => onTestOne(record)}
               loading={latencyMap[record.proxyId] === -1}
               disabled={record.proxyConfig === 'direct://'}
             >
-              {latencyMap[record.proxyId] !== -1 && <Wifi className="w-3.5 h-3.5" />}
+              {latencyMap[record.proxyId] !== -1 && <Wifi className="w-4 h-4" />}
             </Button>
             <Button
-              size="sm"
+              size="icon-sm"
               variant="ghost"
-              className="px-2"
               disabled={isBuiltin}
               title={isBuiltin ? '内置代理不可编辑' : '编辑'}
-              onClick={(event) => {
-                event.stopPropagation()
-                closeMore()
-                if (!isBuiltin) onEdit(record)
-              }}
+              onClick={() => { if (!isBuiltin) onEdit(record) }}
             >
-              <Pencil className="w-3.5 h-3.5" />
+              <Pencil className="w-4 h-4" />
             </Button>
-            <div className="relative" onClick={(event) => event.stopPropagation()}>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="px-2"
-                title="更多"
-                aria-expanded={moreOpen}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  if (moreOpen) {
-                    closeMore()
-                    return
-                  }
-                  setMoreMenuPlacement(resolveMoreMenuPlacement(event.currentTarget, hasSource ? 132 : 96))
-                  setOpenMoreProxyId(record.proxyId)
-                }}
-              >
-                <MoreHorizontal className="w-3.5 h-3.5" />
-              </Button>
-              {moreOpen && (
-                <div className={`absolute right-0 z-30 w-28 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-1 shadow-lg ${moreMenuPlacement === 'up' ? 'bottom-9' : 'top-9'}`}>
-                  {hasSource && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="w-full justify-start"
-                      onClick={(event) => { event.stopPropagation(); closeMore(); onRefreshSingleSource(sourceId) }}
-                      loading={refreshingSourceIds.has(sourceId)}
-                    >
-                      刷新订阅
-                    </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="w-full justify-start"
-                    onClick={(event) => { event.stopPropagation(); closeMore(); onCheckOneIPHealth(record) }}
-                    loading={checkingIPHealthIds.has(record.proxyId)}
-                    disabled={record.proxyConfig === 'direct://'}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon-sm" variant="ghost" title="更多">
+                  <MoreHorizontal className="w-4 h-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-36">
+                {hasSource && (
+                  <DropdownMenuItem
+                    disabled={refreshingSourceIds.has(sourceId)}
+                    onSelect={() => onRefreshSingleSource(sourceId)}
                   >
-                    IP健康
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    className="w-full justify-start"
-                    disabled={isBuiltin}
-                    title={isBuiltin ? '内置代理不可删除' : undefined}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      closeMore()
-                      if (!isBuiltin) onDelete(record.proxyId)
-                    }}
-                  >
-                    删除
-                  </Button>
-                </div>
-              )}
-            </div>
+                    刷新订阅
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  disabled={record.proxyConfig === 'direct://' || checkingIPHealthIds.has(record.proxyId)}
+                  onSelect={() => onCheckOneIPHealth(record)}
+                >
+                  IP健康
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  danger
+                  disabled={isBuiltin}
+                  onSelect={() => { if (!isBuiltin) onDelete(record.proxyId) }}
+                >
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )
       },
     },
   ], [
     checkingIPHealthIds,
+    globalCustomDns,
     ipHealthMap,
     latencyMap,
     latencyEngineMap,
+    latencyErrorMap,
     onCheckOneIPHealth,
     onDelete,
     onEdit,
     onOpenIPHealthDetail,
-    onOpenVirtualGroupMembers,
-    onManageVirtualGroup,
     onRefreshSingleSource,
-    openMoreProxyId,
-    moreMenuPlacement,
     onTestOne,
     onToggleOne,
     refreshingSourceIds,
@@ -427,83 +326,69 @@ export function ProxyPoolTableCard({
 
   return (
     <Card className="w-full min-w-0 max-w-full">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-4 min-w-0">
+      <div className="flex flex-wrap items-center gap-3 mb-5 min-w-0">
         <Input
           value={filterKeyword}
           onChange={event => onFilterKeywordChange(event.target.value)}
           placeholder="搜索名称或服务器..."
-          style={{ width: '220px' }}
+          className="w-[220px]"
         />
-        <div className="w-40 shrink-0">
-          <BrowserEditSelect
-            label="代理协议筛选"
-            value={filterProtocol}
-            onChange={onFilterProtocolChange}
-            options={protocolOptions.map(protocol => ({
-              value: protocol,
-              label: protocol === 'all' ? '全部协议' : protocol.toUpperCase(),
-            }))}
-          />
-        </div>
-        <div className="w-48 shrink-0">
-          <BrowserEditSelect
-            label="代理分组筛选"
-            value={filterGroup}
-            onChange={onFilterGroupChange}
-            options={[
-              { value: 'all', label: '全部分组' },
-              ...groups.map(group => ({ value: group, label: group })),
-              ...virtualGroupOptions,
-            ]}
-          />
-        </div>
+        <Select
+          aria-label="代理协议筛选"
+          value={filterProtocol}
+          onValueChange={onFilterProtocolChange}
+          className="w-[136px]"
+          options={protocolOptions.map(protocol => ({
+            value: protocol,
+            label: protocol === 'all' ? '全部协议' : protocol.toUpperCase(),
+          }))}
+        />
+        <Select
+          aria-label="代理分组筛选"
+          value={filterGroup}
+          onValueChange={onFilterGroupChange}
+          className="w-[148px]"
+          options={[
+            { value: 'all', label: '全部分组' },
+            ...groups.map(group => ({ value: group, label: group })),
+          ]}
+        />
         {hasActiveFilters && (
-          <Button size="sm" variant="ghost" onClick={onClearFilters}>清除筛选</Button>
+          <Button size="md" variant="ghost" onClick={onClearFilters}>清除筛选</Button>
         )}
-        <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-secondary)] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={filterAvailableOnly}
-            onChange={event => onFilterAvailableOnlyChange(event.target.checked)}
-            className="w-4 h-4 rounded border-[var(--color-border-default)] accent-[var(--color-accent)] cursor-pointer"
-          />
-          只展示可用
-        </label>
-        <div className="flex-1" />
-        {data.some(isSelectableProxyDisplay) && (
-          <label className="flex items-center gap-1.5 text-sm text-[var(--color-text-muted)] cursor-pointer select-none">
-            <input
-              type="checkbox"
+        <Checkbox
+          checked={filterAvailableOnly}
+          onChange={onFilterAvailableOnlyChange}
+          label="只展示可用"
+        />
+        <div className="ml-auto flex items-center gap-3 shrink-0">
+          {data.some(isSelectableProxyDisplay) && (
+            <Checkbox
               checked={allFilteredSelected}
-              ref={(element) => {
-                if (element) {
-                  element.indeterminate = someFilteredSelected && !allFilteredSelected
-                }
-              }}
-              onChange={onToggleAll}
-              className="w-4 h-4 rounded border-[var(--color-border-default)] accent-[var(--color-accent)] cursor-pointer"
+              indeterminate={someFilteredSelected && !allFilteredSelected}
+              onChange={() => onToggleAll()}
+              label="全选"
+              className="text-[#667085]"
             />
-            全选
-          </label>
-        )}
-        {selectedCount > 0 && (
-          <Button size="sm" variant="danger" onClick={onOpenBatchDelete}>
-            删除所选 ({selectedCount})
-          </Button>
-        )}
+          )}
+          {selectedCount > 0 && (
+            <Button size="md" variant="danger" onClick={onOpenBatchDelete}>
+              删除所选 ({selectedCount})
+            </Button>
+          )}
+        </div>
       </div>
       <Table
         columns={columns}
         data={data}
         rowKey="proxyId"
         loading={loading}
-        emptyText="暂无代理配置，点击上方按钮添加或导入"
+        tableMinWidth={900}
+        maxHeight="none"
+        emptyText="暂无节点配置，点击上方「导入代理」添加"
         sortColumn={sortColumn}
         sortOrder={sortOrder}
         onSort={onSort}
-        onRowClick={record => {
-          if (record.isVirtual) onOpenVirtualGroupMembers(record)
-        }}
       />
     </Card>
   )

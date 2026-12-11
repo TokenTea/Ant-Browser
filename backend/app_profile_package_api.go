@@ -21,28 +21,23 @@ import (
 const profilePackageFormat = "ant-chrome-profile-package"
 
 type ProfilePackageManifest struct {
-	Format                      string   `json:"format"`
-	Version                     int      `json:"version"`
-	ExportedAt                  string   `json:"exportedAt"`
-	ProfileCount                int      `json:"profileCount"`
-	ProfileNames                []string `json:"profileNames,omitempty"`
-	DatabaseVersion             int      `json:"databaseVersion,omitempty"`
-	PortableSessionVersion      int      `json:"portableSessionVersion,omitempty"`
-	PortableSessionProfileCount int      `json:"portableSessionProfileCount,omitempty"`
+	Format          string   `json:"format"`
+	Version         int      `json:"version"`
+	ExportedAt      string   `json:"exportedAt"`
+	ProfileCount    int      `json:"profileCount"`
+	ProfileNames    []string `json:"profileNames,omitempty"`
+	DatabaseVersion int      `json:"databaseVersion,omitempty"`
 }
 
 type ProfilePackageExportResult struct {
-	Cancelled                   bool   `json:"cancelled"`
-	ZipPath                     string `json:"zipPath"`
-	ProfileCount                int    `json:"profileCount"`
-	FileCount                   int    `json:"fileCount"`
-	PortableSessionProfileCount int    `json:"portableSessionProfileCount,omitempty"`
-	PortableSessionWarning      string `json:"portableSessionWarning,omitempty"`
-	Message                     string `json:"message"`
+	Cancelled    bool   `json:"cancelled"`
+	ZipPath      string `json:"zipPath"`
+	ProfileCount int    `json:"profileCount"`
+	FileCount    int    `json:"fileCount"`
+	Message      string `json:"message"`
 }
 
 type ProfilePackageExportOptions struct {
-	PortableSessionPassword string `json:"portableSessionPassword,omitempty"`
 }
 
 type ProfilePackageImportResult struct {
@@ -57,10 +52,9 @@ type ProfilePackageImportResult struct {
 }
 
 type ProfilePackageImportOptions struct {
-	Actions                 []ProfilePackageImportAction `json:"actions,omitempty"`
-	ConflictMode            string                       `json:"conflictMode"`
-	ConfirmConflict         bool                         `json:"confirmConflict"`
-	PortableSessionPassword string                       `json:"portableSessionPassword,omitempty"`
+	Actions         []ProfilePackageImportAction `json:"actions,omitempty"`
+	ConflictMode    string                       `json:"conflictMode"`
+	ConfirmConflict bool                         `json:"confirmConflict"`
 }
 
 type ProfilePackageImportAction struct {
@@ -103,16 +97,14 @@ type ProfilePackageImportPreviewProfile struct {
 }
 
 type ProfilePackageImportPreview struct {
-	Profiles                    []ProfilePackageImportPreviewProfile `json:"profiles"`
-	Cancelled                   bool                                 `json:"cancelled"`
-	ZipPath                     string                               `json:"zipPath"`
-	ProfileCount                int                                  `json:"profileCount"`
-	ConflictCount               int                                  `json:"conflictCount"`
-	CanOverwrite                bool                                 `json:"canOverwrite"`
-	Conflicts                   []ProfilePackageImportConflict       `json:"conflicts"`
-	PortableSessionAvailable    bool                                 `json:"portableSessionAvailable"`
-	PortableSessionProfileCount int                                  `json:"portableSessionProfileCount"`
-	Message                     string                               `json:"message"`
+	Profiles      []ProfilePackageImportPreviewProfile `json:"profiles"`
+	Cancelled     bool                                 `json:"cancelled"`
+	ZipPath       string                               `json:"zipPath"`
+	ProfileCount  int                                  `json:"profileCount"`
+	ConflictCount int                                  `json:"conflictCount"`
+	CanOverwrite  bool                                 `json:"canOverwrite"`
+	Conflicts     []ProfilePackageImportConflict       `json:"conflicts"`
+	Message       string                               `json:"message"`
 }
 
 const (
@@ -135,10 +127,9 @@ type preparedProfilePackageImport struct {
 }
 
 type profilePackageContents struct {
-	Reader                 *zip.ReadCloser
-	Profiles               []browser.Profile
-	DatabaseSnapshot       *ProfilePackageDatabase
-	PortableSessionEntries map[string]*zip.File
+	Reader           *zip.ReadCloser
+	Profiles         []browser.Profile
+	DatabaseSnapshot *ProfilePackageDatabase
 }
 
 type profilePackageConflictMatch struct {
@@ -170,7 +161,7 @@ func (a *App) BrowserProfilePackageExportWithOptions(profileIds []string, option
 	return a.browserProfilePackageExportWithOptions(profileIds, options)
 }
 
-func (a *App) browserProfilePackageExportWithOptions(profileIds []string, options ProfilePackageExportOptions) (ProfilePackageExportResult, error) {
+func (a *App) browserProfilePackageExportWithOptions(profileIds []string, _ ProfilePackageExportOptions) (ProfilePackageExportResult, error) {
 	a.maintenanceMu.Lock()
 	defer a.maintenanceMu.Unlock()
 
@@ -196,28 +187,16 @@ func (a *App) browserProfilePackageExportWithOptions(profileIds []string, option
 		return ProfilePackageExportResult{Cancelled: true, Message: "已取消导出"}, nil
 	}
 
-	portableSessionPassword := options.PortableSessionPassword
-	if portableSessionPassword != "" {
-		if err := validatePortableSessionPassword(portableSessionPassword); err != nil {
-			return ProfilePackageExportResult{}, err
-		}
-	}
-	fileCount, portableSessionProfileCount, err := a.writeProfilePackageWithPortableSessions(savePath, profiles, portableSessionPassword)
+	fileCount, err := a.writeProfilePackage(savePath, profiles)
 	if err != nil {
 		return ProfilePackageExportResult{}, err
 	}
-	portableSessionWarning := ""
-	if portableSessionPassword == "" {
-		portableSessionWarning = "未迁移跨电脑登录态；如需保留登录 Cookie，请使用登录态迁移密码导出。"
-	}
 	return ProfilePackageExportResult{
-		Cancelled:                   false,
-		ZipPath:                     savePath,
-		ProfileCount:                len(profiles),
-		FileCount:                   fileCount,
-		PortableSessionProfileCount: portableSessionProfileCount,
-		PortableSessionWarning:      portableSessionWarning,
-		Message:                     "导出完成",
+		Cancelled:    false,
+		ZipPath:      savePath,
+		ProfileCount: len(profiles),
+		FileCount:    fileCount,
+		Message:      "导出完成",
 	}, nil
 }
 
@@ -278,7 +257,7 @@ func (a *App) BrowserProfilePackagePrepareImportFromPath(zipPath string) (Profil
 func (a *App) BrowserProfilePackageImportWithOptions(zipPath string, options ProfilePackageImportOptions) (ProfilePackageImportResult, error) {
 	a.maintenanceMu.Lock()
 	defer a.maintenanceMu.Unlock()
-	return a.importProfilePackageFromPathWithModeAndPortableSession(zipPath, options.ConflictMode, options.ConfirmConflict, options.Actions, options.PortableSessionPassword)
+	return a.importProfilePackageFromPathWithModeAndActions(zipPath, options.ConflictMode, options.ConfirmConflict, options.Actions)
 }
 
 func (a *App) collectProfilesForPackage(profileIds []string) ([]browser.Profile, error) {
@@ -302,8 +281,6 @@ func (a *App) collectProfilesForPackage(profileIds []string) ([]browser.Profile,
 		copyProfile := *profile
 		copyProfile.LaunchCode = ""
 		copyProfile.Running = false
-		copyProfile.DebugPort = 0
-		copyProfile.DebugReady = false
 		copyProfile.Pid = 0
 		copyProfile.RuntimeWarning = ""
 		copyProfile.LastError = ""
@@ -319,50 +296,31 @@ func (a *App) collectProfilesForPackage(profileIds []string) ([]browser.Profile,
 }
 
 func (a *App) writeProfilePackage(zipPath string, profiles []browser.Profile) (int, error) {
-	fileCount, _, err := a.writeProfilePackageWithPortableSessions(zipPath, profiles, "")
-	return fileCount, err
-}
-
-func (a *App) writeProfilePackageWithPortableSessions(zipPath string, profiles []browser.Profile, portableSessionPassword string) (int, int, error) {
 	databaseSnapshot, err := a.collectProfilePackageDatabase(profiles)
 	if err != nil {
-		return 0, 0, err
-	}
-	var portableSessions map[string][]CookieInfo
-	if portableSessionPassword != "" {
-		portableSessions, err = a.collectPortableProfileSessions(profiles)
-		if err != nil {
-			return 0, 0, err
-		}
+		return 0, err
 	}
 	if err := os.MkdirAll(filepath.Dir(zipPath), 0o755); err != nil {
-		return 0, 0, fmt.Errorf("创建导出目录失败: %w", err)
+		return 0, fmt.Errorf("创建导出目录失败: %w", err)
 	}
 	tmpPath := zipPath + ".tmp"
 	_ = os.Remove(tmpPath)
 	out, err := os.Create(tmpPath)
 	if err != nil {
-		return 0, 0, fmt.Errorf("创建导出文件失败: %w", err)
+		return 0, fmt.Errorf("创建导出文件失败: %w", err)
 	}
 	zipWriter := zip.NewWriter(out)
 	fileCount := 0
-	portableSessionProfileCount := 0
 	var manifest ProfilePackageManifest
 
 	writeErr := func() error {
 		manifest = ProfilePackageManifest{
-			Format:                      profilePackageFormat,
-			Version:                     profilePackageVersion,
-			ExportedAt:                  time.Now().Format(time.RFC3339),
-			ProfileCount:                len(profiles),
-			ProfileNames:                profilePackageProfileNames(profiles),
-			DatabaseVersion:             databaseSnapshot.Version,
-			PortableSessionVersion:      0,
-			PortableSessionProfileCount: 0,
-		}
-		if portableSessionPassword != "" {
-			manifest.PortableSessionVersion = portableSessionVersion
-			manifest.PortableSessionProfileCount = len(portableSessions)
+			Format:          profilePackageFormat,
+			Version:         profilePackageVersion,
+			ExportedAt:      time.Now().Format(time.RFC3339),
+			ProfileCount:    len(profiles),
+			ProfileNames:    profilePackageProfileNames(profiles),
+			DatabaseVersion: databaseSnapshot.Version,
 		}
 		if err := writeProfilePackageJSON(zipWriter, "manifest.json", manifest); err != nil {
 			return err
@@ -416,26 +374,6 @@ func (a *App) writeProfilePackageWithPortableSessions(zipPath string, profiles [
 			}
 			fileCount += added
 		}
-		for _, profile := range profiles {
-			profileID := strings.TrimSpace(profile.ProfileId)
-			cookies, exists := portableSessions[profileID]
-			if !exists {
-				continue
-			}
-			encrypted, err := encryptPortableProfileSession(profileID, cookies, portableSessionPassword)
-			if err != nil {
-				return err
-			}
-			writer, err := zipWriter.Create(portableSessionArchivePath(profileID))
-			if err != nil {
-				return err
-			}
-			if _, err := writer.Write(encrypted); err != nil {
-				return err
-			}
-			fileCount++
-			portableSessionProfileCount++
-		}
 		return nil
 	}()
 
@@ -443,22 +381,22 @@ func (a *App) writeProfilePackageWithPortableSessions(zipPath string, profiles [
 	closeFileErr := out.Close()
 	if writeErr != nil {
 		_ = os.Remove(tmpPath)
-		return 0, 0, writeErr
+		return 0, writeErr
 	}
 	if closeZipErr != nil {
 		_ = os.Remove(tmpPath)
-		return 0, 0, closeZipErr
+		return 0, closeZipErr
 	}
 	if closeFileErr != nil {
 		_ = os.Remove(tmpPath)
-		return 0, 0, closeFileErr
+		return 0, closeFileErr
 	}
 	if err := os.Rename(tmpPath, zipPath); err != nil {
 		_ = os.Remove(tmpPath)
-		return 0, 0, fmt.Errorf("保存导出文件失败: %w", err)
+		return 0, fmt.Errorf("保存导出文件失败: %w", err)
 	}
 	_, _ = backupWriteProfileMetadata(zipPath, manifest, fileCount, a.appName(), a.appVersion())
-	return fileCount, portableSessionProfileCount, nil
+	return fileCount, nil
 }
 
 func (a *App) importProfilePackageFromPath(zipPath string) (ProfilePackageImportResult, error) {
@@ -503,27 +441,6 @@ func openProfilePackageContents(zipPath string) (*profilePackageContents, error)
 		return nil, fmt.Errorf("实例包为空")
 	}
 	contents.Profiles = profiles
-	portableEntries := make(map[string]*zip.File)
-	portablePrefix := portableSessionDir + "/"
-	for _, file := range reader.File {
-		name := filepath.ToSlash(strings.TrimSpace(file.Name))
-		if !strings.HasPrefix(name, portablePrefix) || file.FileInfo().IsDir() {
-			continue
-		}
-		relative := strings.TrimPrefix(name, portablePrefix)
-		if relative == "" || strings.Contains(relative, "/") || !strings.HasSuffix(relative, ".json") {
-			return nil, fmt.Errorf("实例包包含非法登录态迁移文件: %s", name)
-		}
-		profileID := strings.TrimSuffix(relative, ".json")
-		if profileID == "" {
-			return nil, fmt.Errorf("实例包包含空的登录态迁移实例 ID")
-		}
-		if _, exists := portableEntries[profileID]; exists {
-			return nil, fmt.Errorf("实例包包含重复的登录态迁移文件: %s", profileID)
-		}
-		portableEntries[profileID] = file
-	}
-	contents.PortableSessionEntries = portableEntries
 	completed = true
 	return contents, nil
 }
@@ -547,16 +464,14 @@ func (a *App) prepareProfilePackageImportFromPath(zipPath string) (ProfilePackag
 		return ProfilePackageImportPreview{}, err
 	}
 	return ProfilePackageImportPreview{
-		Cancelled:                   false,
-		ZipPath:                     zipPath,
-		ProfileCount:                len(contents.Profiles),
-		ConflictCount:               len(conflicts),
-		CanOverwrite:                canOverwrite,
-		Profiles:                    profiles,
-		Conflicts:                   conflicts,
-		PortableSessionAvailable:    len(contents.PortableSessionEntries) > 0,
-		PortableSessionProfileCount: len(contents.PortableSessionEntries),
-		Message:                     profilePackageImportPreviewMessage(profiles, conflicts),
+		Cancelled:     false,
+		ZipPath:       zipPath,
+		ProfileCount:  len(contents.Profiles),
+		ConflictCount: len(conflicts),
+		CanOverwrite:  canOverwrite,
+		Profiles:      profiles,
+		Conflicts:     conflicts,
+		Message:       profilePackageImportPreviewMessage(profiles, conflicts),
 	}, nil
 }
 
@@ -678,10 +593,6 @@ func (a *App) importProfilePackageFromPathWithModeAndConfirmation(zipPath string
 }
 
 func (a *App) importProfilePackageFromPathWithModeAndActions(zipPath string, mode string, confirmConflict bool, actions []ProfilePackageImportAction) (ProfilePackageImportResult, error) {
-	return a.importProfilePackageFromPathWithModeAndPortableSession(zipPath, mode, confirmConflict, actions, "")
-}
-
-func (a *App) importProfilePackageFromPathWithModeAndPortableSession(zipPath string, mode string, confirmConflict bool, actions []ProfilePackageImportAction, portableSessionPassword string) (ProfilePackageImportResult, error) {
 	mode = normalizeProfilePackageImportMode(mode)
 	if mode == "" {
 		return ProfilePackageImportResult{}, fmt.Errorf("不支持的实例导入冲突处理方式")
@@ -696,38 +607,6 @@ func (a *App) importProfilePackageFromPathWithModeAndPortableSession(zipPath str
 	}
 	if a.browserMgr == nil {
 		return ProfilePackageImportResult{}, fmt.Errorf("浏览器管理器未初始化")
-	}
-	portableSessions := make(map[string][]CookieInfo, len(contents.PortableSessionEntries))
-	portableSessionWarnings := make([]string, 0)
-	if len(contents.PortableSessionEntries) > 0 {
-		if portableSessionPassword == "" {
-			return ProfilePackageImportResult{}, fmt.Errorf("该实例包包含密码保护的跨电脑登录态，请输入导出时设置的迁移密码")
-		}
-		for _, source := range contents.Profiles {
-			sourceID := strings.TrimSpace(source.ProfileId)
-			if sourceID == "" {
-				portableSessionWarnings = append(portableSessionWarnings, fmt.Sprintf("实例「%s」没有可匹配的登录态迁移文件", source.ProfileName))
-				continue
-			}
-			file, exists := contents.PortableSessionEntries[sourceID]
-			if !exists {
-				portableSessionWarnings = append(portableSessionWarnings, fmt.Sprintf("实例「%s」没有可迁移登录态", source.ProfileName))
-				continue
-			}
-			reader, openErr := file.Open()
-			if openErr != nil {
-				return ProfilePackageImportResult{}, fmt.Errorf("读取实例「%s」登录态迁移文件失败: %w", source.ProfileName, openErr)
-			}
-			cookies, readErr := readPortableProfileSessionFile(reader, file.UncompressedSize64, sourceID, portableSessionPassword)
-			closeErr := reader.Close()
-			if readErr != nil {
-				return ProfilePackageImportResult{}, fmt.Errorf("实例「%s」登录态迁移失败: %w", source.ProfileName, readErr)
-			}
-			if closeErr != nil {
-				return ProfilePackageImportResult{}, fmt.Errorf("关闭实例「%s」登录态迁移文件失败: %w", source.ProfileName, closeErr)
-			}
-			portableSessions[sourceID] = cookies
-		}
 	}
 	a.browserMgr.InitData()
 	existing, err := a.loadExistingProfilePackageProfiles()
@@ -775,7 +654,7 @@ func (a *App) importProfilePackageFromPathWithModeAndPortableSession(zipPath str
 	}
 	now := time.Now().Format(time.RFC3339)
 	mappings := make(map[string]string, len(contents.Profiles))
-	warnings := append([]string{}, portableSessionWarnings...)
+	warnings := []string{}
 	if contents.DatabaseSnapshot != nil {
 		warnings = append(warnings, contents.DatabaseSnapshot.Warnings...)
 	}
@@ -915,8 +794,6 @@ func (a *App) importProfilePackageFromPathWithModeAndPortableSession(zipPath str
 		finalNameKeys[finalNameKey] = struct{}{}
 		profile.ProfileId = newID
 		profile.Running = false
-		profile.DebugPort = 0
-		profile.DebugReady = false
 		profile.Pid = 0
 		profile.RuntimeWarning = ""
 		profile.LastError = ""
@@ -1020,9 +897,6 @@ func (a *App) importProfilePackageFromPathWithModeAndPortableSession(zipPath str
 		if err := a.browserMgr.SaveProfiles(); err != nil {
 			return ProfilePackageImportResult{}, err
 		}
-	}
-	if len(portableSessions) > 0 {
-		a.restorePortableProfileSessions(prepared, portableSessions, &warnings)
 	}
 	finalizeProfilePackageDirectorySwaps(swaps)
 	committed = true
@@ -1165,7 +1039,7 @@ func profilePackageProfileIsRunning(a *App, profile browser.Profile) bool {
 		return true
 	}
 	if a == nil || a.browserMgr == nil {
-		return profile.Running || profile.Pid > 0 || profile.DebugPort > 0 || profile.WindowMarkerCode != ""
+		return profile.Running || profile.Pid > 0 || profile.WindowMarkerCode != ""
 	}
 	a.browserMgr.Mutex.Lock()
 	trackedProcess := a.browserMgr.BrowserProcesses[profile.ProfileId]

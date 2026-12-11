@@ -1,75 +1,9 @@
 // Settings 模块 API
-import type { AppSettings } from './types'
+import type { AppSettings, LogLevel } from './types'
 import { defaultSettings } from './types'
 
 // 本地存储 key
 const SETTINGS_KEY = 'app_settings'
-
-const getBindings = async () => {
-  try {
-    return await import('../../wailsjs/go/main/App')
-  } catch {
-    return null
-  }
-}
-
-export interface AutomationSettings {
-  enabled: boolean
-  installPolicy: string
-  runtimeVersion: string
-  headlessDefault: boolean
-  keepRuntimeOnDisable: boolean
-  allowTypeScriptBuild: boolean
-  artifactsDir: string
-  nodeSource: string
-  systemNodePath: string
-  nodeVersion: string
-  playwrightVersion: string
-}
-
-export interface AutomationRuntimeStatus {
-  installed: boolean
-  ready: boolean
-  installing: boolean
-  lastError: string
-  runtimeDir: string
-  nodePath: string
-  nodeSource: string
-  nodeResolution: string
-  systemNodeDetected: boolean
-  systemNodePath: string
-  systemNodeError: string
-  nodeVersion: string
-  playwrightVersion: string
-}
-
-export interface AutomationState {
-  settings: AutomationSettings
-  status: AutomationRuntimeStatus
-}
-
-export type AutomationNodeSource = 'auto' | 'system' | 'bundled'
-
-export interface AutomationRuntimeCheck {
-  ok: boolean
-  nodeSource: string
-  nodeVersion: string
-  playwrightVersion: string
-}
-
-export interface AutomationSystemNodeProbe {
-  ok: boolean
-  path: string
-  version: string
-}
-
-export interface LaunchServerSettings {
-  host: string
-  port: number
-  preferredPort: number
-  baseUrl: string
-  ready: boolean
-}
 
 export interface DefaultBrowserStatus {
   supported: boolean
@@ -101,232 +35,72 @@ export const defaultDefaultBrowserStatus: DefaultBrowserStatus = {
   reason: '',
 }
 
-export const defaultAutomationState: AutomationState = {
-  settings: {
-    enabled: false,
-    installPolicy: 'on_demand',
-    runtimeVersion: 'node-22.15.1-playwright-core-1.59.0',
-    headlessDefault: false,
-    keepRuntimeOnDisable: true,
-    allowTypeScriptBuild: false,
-    artifactsDir: 'data/automation/artifacts',
-    nodeSource: 'auto',
-    systemNodePath: '',
-    nodeVersion: '22.15.1',
-    playwrightVersion: '1.59.0',
-  },
-  status: {
-    installed: false,
-    ready: false,
-    installing: false,
-    lastError: '',
-    runtimeDir: '',
-    nodePath: '',
-    nodeSource: 'auto',
-    nodeResolution: '',
-    systemNodeDetected: false,
-    systemNodePath: '',
-    systemNodeError: '',
-    nodeVersion: '22.15.1',
-    playwrightVersion: '1.59.0',
-  },
+async function getTypedBindings() {
+  try {
+    return await import('../../wailsjs/go/main/App')
+  } catch (error) {
+    console.warn('Wails bindings unavailable:', error)
+    return null
+  }
+}
+
+function normalizeLogLevel(value: unknown): LogLevel {
+  const normalized = String(value || '').trim().toLowerCase()
+  if (normalized === 'debug' || normalized === 'warn' || normalized === 'error') {
+    return normalized
+  }
+  return 'info'
 }
 
 // 获取设置
 export async function fetchSettings(): Promise<AppSettings> {
+  let enableNotifications = defaultSettings.enableNotifications
   try {
     const stored = localStorage.getItem(SETTINGS_KEY)
     if (stored) {
-      return { ...defaultSettings, ...JSON.parse(stored) }
+      const parsed = JSON.parse(stored) as { enableNotifications?: unknown }
+      enableNotifications = parsed.enableNotifications !== false
     }
   } catch (error) {
     console.error('Failed to load settings:', error)
   }
-  return defaultSettings
+
+  let logLevel: LogLevel = defaultSettings.logLevel
+  const bindings = await getTypedBindings()
+  if (bindings?.GetLogLevel) {
+    try {
+      logLevel = normalizeLogLevel(await bindings.GetLogLevel())
+    } catch (error) {
+      console.warn('Failed to fetch log level from backend:', error)
+    }
+  }
+
+  return { enableNotifications, logLevel }
 }
 
 // 保存设置
 export async function saveSettings(settings: AppSettings): Promise<boolean> {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings))
-    return true
-  } catch (error) {
-    console.error('Failed to save settings:', error)
-    return false
+  localStorage.setItem(
+    SETTINGS_KEY,
+    JSON.stringify({ enableNotifications: settings.enableNotifications }),
+  )
+  const bindings = await getTypedBindings()
+  if (!bindings?.SetLogLevel) {
+    throw new Error('当前环境不支持保存日志级别')
   }
+  await bindings.SetLogLevel(normalizeLogLevel(settings.logLevel))
+  return true
 }
 
 // 重置设置
 export async function resetSettings(): Promise<AppSettings> {
-  const bindings: any = await getBindings()
+  const bindings = await getTypedBindings()
   if (!bindings?.ResetManagedSettings) {
     throw new Error('当前环境不支持重置所有设置')
   }
   await bindings.ResetManagedSettings()
   localStorage.removeItem(SETTINGS_KEY)
-  return defaultSettings
-}
-
-
-export async function fetchAutomationState(): Promise<AutomationState> {
-  const bindings: any = await getBindings()
-  if (!bindings?.GetAutomationState) {
-    return defaultAutomationState
-  }
-  const raw = (await bindings.GetAutomationState()) || {}
-  return {
-    settings: {
-      ...defaultAutomationState.settings,
-      ...(raw.settings || {}),
-    },
-    status: {
-      ...defaultAutomationState.status,
-      ...(raw.status || {}),
-    },
-  }
-}
-
-export async function saveAutomationSettings(enabled: boolean, headlessDefault: boolean): Promise<AutomationState> {
-  const bindings: any = await getBindings()
-  if (!bindings?.SaveAutomationSettings) {
-    return {
-      ...defaultAutomationState,
-      settings: {
-        ...defaultAutomationState.settings,
-        enabled,
-        headlessDefault,
-      },
-    }
-  }
-  const raw = (await bindings.SaveAutomationSettings(enabled, headlessDefault)) || {}
-  return {
-    settings: {
-      ...defaultAutomationState.settings,
-      ...(raw.settings || {}),
-    },
-    status: {
-      ...defaultAutomationState.status,
-      ...(raw.status || {}),
-    },
-  }
-}
-
-export async function saveAutomationRuntimeSettings(
-  nodeSource: AutomationNodeSource | string,
-  systemNodePath: string
-): Promise<AutomationState> {
-  const bindings: any = await getBindings()
-  if (!bindings?.SaveAutomationRuntimeSettings) {
-    return {
-      ...defaultAutomationState,
-      settings: {
-        ...defaultAutomationState.settings,
-        nodeSource: String(nodeSource || defaultAutomationState.settings.nodeSource),
-        systemNodePath: String(systemNodePath || '').trim(),
-      },
-    }
-  }
-  const raw = (await bindings.SaveAutomationRuntimeSettings(nodeSource, systemNodePath)) || {}
-  return {
-    settings: {
-      ...defaultAutomationState.settings,
-      ...(raw.settings || {}),
-    },
-    status: {
-      ...defaultAutomationState.status,
-      ...(raw.status || {}),
-    },
-  }
-}
-
-export async function saveAutomationScriptPackageSettings(
-  allowTypeScriptBuild: boolean
-): Promise<AutomationState> {
-  const bindings: any = await getBindings()
-  if (!bindings?.SaveAutomationScriptPackageSettings) {
-    return {
-      ...defaultAutomationState,
-      settings: {
-        ...defaultAutomationState.settings,
-        allowTypeScriptBuild,
-      },
-    }
-  }
-  const raw = (await bindings.SaveAutomationScriptPackageSettings(allowTypeScriptBuild)) || {}
-  return {
-    settings: {
-      ...defaultAutomationState.settings,
-      ...(raw.settings || {}),
-    },
-    status: {
-      ...defaultAutomationState.status,
-      ...(raw.status || {}),
-    },
-  }
-}
-
-export async function installAutomationRuntime(): Promise<AutomationState> {
-  const bindings: any = await getBindings()
-  if (!bindings?.InstallAutomationRuntime) {
-    return defaultAutomationState
-  }
-  const raw = (await bindings.InstallAutomationRuntime()) || {}
-  return {
-    settings: {
-      ...defaultAutomationState.settings,
-      ...(raw.settings || {}),
-    },
-    status: {
-      ...defaultAutomationState.status,
-      ...(raw.status || {}),
-    },
-  }
-}
-
-export async function automationProbeSystemNode(systemNodePath: string): Promise<AutomationSystemNodeProbe> {
-  const bindings: any = await getBindings()
-  if (!bindings?.AutomationProbeSystemNode) {
-    return { ok: false, path: '', version: '' }
-  }
-  return (await bindings.AutomationProbeSystemNode(systemNodePath)) || { ok: false, path: '', version: '' }
-}
-
-export async function automationRuntimeSelfCheck(): Promise<AutomationRuntimeCheck> {
-  const bindings: any = await getBindings()
-  if (!bindings?.AutomationRuntimeSelfCheck) {
-    return { ok: false, nodeSource: '', nodeVersion: '', playwrightVersion: '' }
-  }
-  return (await bindings.AutomationRuntimeSelfCheck()) || { ok: false, nodeSource: '', nodeVersion: '', playwrightVersion: '' }
-}
-
-function normalizeLaunchServerSettings(payload: any): LaunchServerSettings {
-  const host = String(payload?.host || '127.0.0.1')
-  const port = Number(payload?.port) || 0
-  const preferredPort = Number(payload?.preferredPort) || port || 19876
-  const effectivePort = port > 0 ? port : preferredPort
-  return {
-    host,
-    port: effectivePort,
-    preferredPort,
-    baseUrl: String(payload?.baseUrl || (effectivePort > 0 ? `http://${host}:${effectivePort}` : '')),
-    ready: !!payload?.ready && port > 0,
-  }
-}
-
-export async function fetchLaunchServerSettings(): Promise<LaunchServerSettings> {
-  const bindings: any = await getBindings()
-  if (!bindings?.GetLaunchServerInfo) {
-    return normalizeLaunchServerSettings(null)
-  }
-  return normalizeLaunchServerSettings(await bindings.GetLaunchServerInfo())
-}
-
-export async function saveLaunchServerSettings(port: number): Promise<LaunchServerSettings> {
-  const bindings: any = await getBindings()
-  if (!bindings?.SaveLaunchServerSettings) {
-    return normalizeLaunchServerSettings({ port, preferredPort: port, ready: false })
-  }
-  return normalizeLaunchServerSettings(await bindings.SaveLaunchServerSettings(port))
+  return fetchSettings()
 }
 
 function normalizeDefaultBrowserStatus(raw?: Partial<DefaultBrowserStatus> | null): DefaultBrowserStatus {
@@ -341,15 +115,6 @@ function normalizeDefaultBrowserStatus(raw?: Partial<DefaultBrowserStatus> | nul
     needsRefresh: Boolean(raw.needsRefresh),
     previousBrowserName: String(raw.previousBrowserName || ''),
     reason: String(raw.reason || ''),
-  }
-}
-
-async function getTypedBindings() {
-  try {
-    return await import('../../wailsjs/go/main/App')
-  } catch (error) {
-    console.warn('Wails bindings unavailable:', error)
-    return null
   }
 }
 

@@ -5,10 +5,10 @@ database:
 app:
     name: Ant Browser
     window:
-        width: 1750
-        height: 1000
+        width: 1440
+        height: 900
         min_width: 1200
-        min_height: 700
+        min_height: 720
 runtime:
     max_memory_mb: 0
     gc_percent: 100
@@ -55,7 +55,7 @@ browser:
           core_name: 默认内核
           core_path: chrome
           is_default: true
-    default_connector_type: xray
+    mihomo_binary_path: bin/mihomo.exe
 proxy_check:
     speed_interval_minutes: 30
     bridge_start_timeout_ms: 15000
@@ -64,32 +64,8 @@ proxy_check:
     speed_target_id: ""
     ip_health_target_id: ""
     targets: []
-    virtual_group_health_enabled: true
-    virtual_group_probe_interval_minutes: 5
-    degrade_failure_threshold: 2
-    restore_success_threshold: 2
-    runtime_failover_enabled: true
-    runtime_failover_cooldown_minutes: 10
-    runtime_failover_max_attempts: 3
 proxy_source_refresh:
     enabled: true
-launch_server:
-    # 19876 被安装版（/opt/ant-browser）常驻占用，19877 被本地 Node 服务占用；
-    # 项目版测试固定用 19900，避免启动服务绑定失败。
-    port: 19900
-    auth:
-        enabled: false
-        api_key: ""
-        header: X-Ant-Api-Key
-automation:
-    enabled: true
-    install_policy: on_demand
-    runtime_version: node-22.15.1-playwright-core-1.59.0
-    keep_runtime_on_disable: true
-    artifacts_dir: data/automation/artifacts
-    node_source: auto
-    node_version: 22.15.1
-    playwright_core_version: 1.59.0
 backup:
     channels:
         openlist:

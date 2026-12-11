@@ -132,7 +132,7 @@ func (a *App) updateDownloadHTTPClientFor(proxyConfig string, proxyID string) (*
 }
 
 func (a *App) updateHTTPClientForSelection(timeout time.Duration, proxyConfig string, proxyID string) (*http.Client, error) {
-	client, _, err := a.unifiedProxyCoreHTTPClientForProxyID(timeout, strings.TrimSpace(proxyConfig), strings.TrimSpace(proxyID))
+	client, err := a.buildHTTPClient(timeout, strings.TrimSpace(proxyConfig), strings.TrimSpace(proxyID))
 	if err != nil {
 		return nil, err
 	}

@@ -98,7 +98,7 @@ export function BackupChannelConfigModal({
       open={open}
       onClose={onClose}
       title="配置备份渠道"
-      width="440px"
+      size="sm"
       closable={busyChannel === null}
       footer={<Button variant="secondary" onClick={onClose} disabled={busyChannel !== null}>取消</Button>}
     >
@@ -138,7 +138,6 @@ export function BackupChannelConfigModal({
                   type="button"
                   size="sm"
                   variant="primary"
-                  className="!border-black !bg-black !text-white hover:!bg-black/80"
                   onClick={() => {
                     if (isLocal) {
                       void handleLocalConfigure()

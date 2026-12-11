@@ -11,25 +11,28 @@ export interface NavSection {
 
 export const navigationConfig: NavSection[] = [
   {
-    title: '指纹浏览器',
+    title: '工作区',
     items: [
       { name: '实例列表', path: '/browser/list', icon: 'Monitor' },
-      { name: '自动化脚本', path: '/browser/automation', icon: 'Bot' },
-      { name: '内核管理', path: '/browser/cores', icon: 'Cpu' },
-      { name: '插件包管理', path: '/browser/extensions', icon: 'Puzzle' },
-      { name: '代理池配置', path: '/browser/proxy-pool', icon: 'Globe' },
-      { name: '默认书签', path: '/browser/bookmarks', icon: 'Bookmark' },
-      { name: '标签管理', path: '/browser/tags', icon: 'Tag' },
-    ]
+      { name: '代理池', path: '/browser/proxy-pool', icon: 'Globe' },
+    ],
   },
   {
-    title: '系统维护',
+    title: '环境与资源',
+    items: [
+      { name: '内核管理', path: '/browser/cores', icon: 'Cpu' },
+      { name: '扩展插件', path: '/browser/extensions', icon: 'Puzzle' },
+      { name: '默认书签', path: '/browser/bookmarks', icon: 'Bookmark' },
+      { name: '标签管理', path: '/browser/tags', icon: 'Tag' },
+      { name: '备份与恢复', path: '/system/backup', icon: 'Archive' },
+    ],
+  },
+  {
+    title: '系统',
     items: [
       { name: '系统设置', path: '/settings', icon: 'Settings' },
-      { name: '备份与恢复', path: '/system/backup', icon: 'Archive' },
-      { name: '文档中心', path: '/system/docs', icon: 'BookOpen' },
-      { name: '日志查看', path: '/browser/logs', icon: 'FileText' },
-      { name: '通知', path: '/notifications', icon: 'Bell' },
-    ]
+      { name: '运行日志', path: '/browser/logs', icon: 'FileText' },
+      { name: '通知中心', path: '/notifications', icon: 'Bell' },
+    ],
   },
 ]

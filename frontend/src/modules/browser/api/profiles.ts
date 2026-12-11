@@ -4,7 +4,6 @@ import type {
   BrowserProfile,
   BrowserFingerprintCapabilityReport,
   BrowserFingerprintCapabilityTable,
-  BrowserFingerprintCheckResult,
   BrowserProfileCopyOptions,
   BrowserProfileInput,
   BrowserProfilePackageExportResult,
@@ -74,74 +73,6 @@ export async function fetchBrowserFingerprintCapabilityTable(
   }
 }
 
-export async function checkBrowserProfileFingerprint(profileId: string): Promise<BrowserFingerprintCheckResult> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProfileFingerprintCheck) {
-    return await bindings.BrowserProfileFingerprintCheck(profileId)
-  }
-  ensureMockFallbackAllowed()
-  const profile = getMockProfiles().find(item => item.profileId === profileId)
-  if (!profile?.running || !profile?.debugReady) {
-    throw new Error('实例未处于可自测状态，请先启动实例并等待调试端口就绪')
-  }
-  return {
-    profileId,
-    expected: {
-      language: '',
-      acceptLanguage: '',
-      timezone: '',
-      hardwareConcurrency: '',
-      deviceMemory: '',
-      colorDepth: '',
-      touchPoints: '',
-      windowSize: '',
-      brand: '',
-      brandVersion: '',
-      platform: '',
-      platformVersion: '',
-      seed: '',
-      disableSpoofing: '',
-      webrtcPolicy: '',
-      doNotTrack: '',
-      mediaDevices: '',
-      canvasNoise: '',
-      audioNoise: '',
-      clientRectsNoise: '',
-      fontList: '',
-      webglVendor: '',
-      webglRenderer: '',
-    },
-    runtime: {
-      language: navigator.language || '',
-      languages: Array.from(navigator.languages || []),
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
-      hardwareConcurrency: navigator.hardwareConcurrency || 0,
-      deviceMemory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory || 0,
-      maxTouchPoints: navigator.maxTouchPoints || 0,
-      doNotTrack: navigator.doNotTrack || '',
-      mediaDeviceCount: 0,
-      platform: navigator.platform || '',
-      userAgent: navigator.userAgent || '',
-      userAgentData: '',
-      webdriver: navigator.webdriver === true,
-      screenWidth: window.screen.width || 0,
-      screenHeight: window.screen.height || 0,
-      colorDepth: window.screen.colorDepth || 0,
-      innerWidth: window.innerWidth || 0,
-      innerHeight: window.innerHeight || 0,
-      outerWidth: window.outerWidth || 0,
-      outerHeight: window.outerHeight || 0,
-      devicePixelRatio: window.devicePixelRatio || 0,
-      webglVendor: '',
-      webglRenderer: '',
-      canvasHash: '',
-      audioHash: '',
-      clientRectsHash: '',
-      plugins: Array.from(navigator.plugins || []).map(plugin => plugin.name || ''),
-    },
-  }
-}
-
 export async function fetchBrowserProfileTrash(): Promise<BrowserProfile[]> {
   const bindings: any = await getBindings()
   if (bindings?.BrowserProfileTrashList) {
@@ -172,15 +103,12 @@ export async function fetchAllTags(): Promise<string[]> {
   return Array.from(tags).sort()
 }
 
-export async function exportBrowserProfilePackage(profileIds: string[], portableSessionPassword = ''): Promise<BrowserProfilePackageExportResult> {
+export async function exportBrowserProfilePackage(profileIds: string[]): Promise<BrowserProfilePackageExportResult> {
   const bindings: any = await getBindings()
   if (bindings?.BrowserProfilePackageExportWithOptions) {
-    return await bindings.BrowserProfilePackageExportWithOptions(profileIds, { portableSessionPassword })
+    return await bindings.BrowserProfilePackageExportWithOptions(profileIds, {})
   }
   if (bindings?.BrowserProfilePackageExport) {
-    if (portableSessionPassword) {
-      throw new Error('当前版本不支持跨电脑登录态迁移，请更新应用后重试')
-    }
     return await bindings.BrowserProfilePackageExport(profileIds)
   }
   return {
@@ -227,11 +155,10 @@ export async function importBrowserProfilePackageWithOptions(
   conflictMode: 'new' | 'overwrite' | 'rename',
   confirmConflict = false,
   actions: BrowserProfilePackageImportAction[] = [],
-  portableSessionPassword = '',
 ): Promise<BrowserProfilePackageImportResult> {
   const bindings: any = await getBindings()
   if (bindings?.BrowserProfilePackageImportWithOptions) {
-    return await bindings.BrowserProfilePackageImportWithOptions(zipPath, { conflictMode, confirmConflict, actions, portableSessionPassword })
+    return await bindings.BrowserProfilePackageImportWithOptions(zipPath, { conflictMode, confirmConflict, actions })
   }
   return {
     cancelled: true,
@@ -252,10 +179,7 @@ export async function createBrowserProfile(input: BrowserProfileInput): Promise<
     profileId: `mock-${Date.now()}`,
     ...input,
     keywords: input.keywords || [],
-    remoteDebugEnabled: input.remoteDebugEnabled === true,
     running: false,
-    debugPort: 0,
-    debugReady: false,
     pid: 0,
     runtimeWarning: '',
     proxyBindError: '',
@@ -384,7 +308,6 @@ export async function copyBrowserProfile(
     ),
     launchCode,
     running: false,
-    debugReady: false,
     runtimeWarning: '',
     proxyBindError: '',
     createdAt: nowISOString(),

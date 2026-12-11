@@ -125,7 +125,7 @@ export function ProxySourceAbnormalModal({
       render: (_, row) => (
         <div className='min-w-0'>
           <div className='truncate text-xs text-[var(--color-text-primary)]' title={row.oldName}>{row.oldName}</div>
-          <div className='truncate text-[11px] text-[var(--color-text-muted)]'>{row.oldEndpoint || '配置缺少端点信息'}</div>
+          <div className='truncate text-[12px] text-[var(--color-text-muted)]'>{row.oldEndpoint || '配置缺少端点信息'}</div>
         </div>
       ),
     },
@@ -161,9 +161,9 @@ export function ProxySourceAbnormalModal({
       width: '96px',
       render: (_, row) => {
         if (row.sub) {
-          return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-amber-500/10 text-amber-600'>待合并</span>
+          return <span className='inline-block px-1.5 py-0.5 text-[12px] font-medium rounded bg-[#FFFAEB] text-[#B54708]'>待合并</span>
         }
-        return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-red-500/10 text-red-500'>保持异常</span>
+        return <span className='inline-block px-1.5 py-0.5 text-[12px] font-medium rounded bg-[#FEF3F2] text-[#B42318]'>保持异常</span>
       },
     },
   ]
@@ -202,7 +202,8 @@ export function ProxySourceAbnormalModal({
       open={open}
       onClose={onClose}
       title={`异常节点详情与对齐 — ${source.sourceUrl ? source.sourceUrl.replace(/^https?:\/\//, '').split('/')[0] : source.sourceId}`}
-      width="900px"
+      size="xl"
+      height="min(620px, 84vh)"
       footer={
         <>
           <Button
@@ -243,8 +244,8 @@ export function ProxySourceAbnormalModal({
         </div>
         {fetching && <p className='text-sm text-[var(--color-text-muted)]'>正在拉取订阅最新内容…</p>}
         {fetchError && (
-          <div className='flex items-center justify-between rounded-lg border border-[var(--color-error)] bg-red-500/5 px-3 py-2'>
-            <span className='text-sm text-red-500'>{fetchError}</span>
+          <div className='flex items-center justify-between rounded-lg border border-[var(--color-error)] bg-[#FEF3F2] px-3 py-2'>
+            <span className='text-sm text-[var(--color-error)]'>{fetchError}</span>
             <Button size='sm' variant='secondary' onClick={() => setRetryTick(tick => tick + 1)}>
               <RefreshCw className='h-3.5 w-3.5' />重试
             </Button>
@@ -257,8 +258,8 @@ export function ProxySourceAbnormalModal({
                 columns={alignColumns}
                 data={tableRows}
                 rowKey='key'
-                maxHeight='320px'
-                tableMinWidth='720px'
+                maxHeight='none'
+                tableMinWidth={720}
               />
             ) : (
               <p className='text-sm text-[var(--color-text-muted)]'>当前没有异常节点。</p>
@@ -266,7 +267,7 @@ export function ProxySourceAbnormalModal({
             {addedPreview.length > 0 && (
               <div className='space-y-1'>
                 <p className='text-xs font-medium text-[var(--color-text-primary)]'>订阅新增（{addedPreview.length}）— 没有历史对应，将作为新节点加入</p>
-                <div className='max-h-40 overflow-y-auto rounded border border-[var(--color-border-muted)] divide-y divide-[var(--color-border-muted)]'>
+                <div className='rounded border border-[var(--color-border-muted)] divide-y divide-[var(--color-border-muted)]'>
                   {addedPreview.map(node => (
                     <div key={node.poolName} className='flex items-center justify-between gap-3 px-2.5 py-1.5 text-xs'>
                       <span className='min-w-0 truncate text-[var(--color-text-primary)]'>{node.poolName}</span>
@@ -276,7 +277,7 @@ export function ProxySourceAbnormalModal({
                 </div>
               </div>
             )}
-            <p className='text-[11px] text-[var(--color-text-muted)]'>
+            <p className='text-[12px] text-[var(--color-text-muted)]'>
               左列为池内历史异常节点（固定不变）；右列通过下拉指定对应的订阅最新节点。应用 = 配对的旧节点沿用原 ID、名字与配置更新为新版（实例绑定不动）；未配对旧节点保持异常；确认前不会改动任何数据。已对齐的节点不会出现在此表。
             </p>
           </>

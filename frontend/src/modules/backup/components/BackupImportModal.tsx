@@ -25,7 +25,7 @@ interface BackupImportModalProps {
 
 function BackupProgressPanel({ progress, loadingLabel, logs = [], logsRef }: BackupProgressPanelProps) {
   return (
-    <div className="space-y-3 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-4 py-3 shadow-[var(--shadow-xs)]">
+    <div className="space-y-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] px-4 py-3">
       <div className="flex items-start justify-between gap-3">
         <NotificationMessage message={progress.message} context='backup' className="min-w-0 flex-1 text-[var(--color-text-secondary)]" />
         {progress.phase === 'error' && <span className="shrink-0 text-xs font-medium text-[var(--color-error)]">失败</span>}
@@ -66,7 +66,7 @@ function BackupProgressPanel({ progress, loadingLabel, logs = [], logsRef }: Bac
       )}
       {logsRef && (
         <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-muted)] px-3 py-2">
-          <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px]">
             <span className="font-medium text-[var(--color-text-secondary)]">过程记录</span>
             <span className="text-[var(--color-text-muted)]">{logs.length} 条</span>
           </div>
@@ -77,7 +77,7 @@ function BackupProgressPanel({ progress, loadingLabel, logs = [], logsRef }: Bac
             {logs.map(item => (
               <div key={item.id} className="min-w-0 rounded-md bg-[var(--color-bg-surface)] px-2 py-1">
                 <div className="flex min-w-0 items-start gap-2">
-                  <span className="shrink-0 pt-0.5 font-mono text-[10px] leading-5 text-[var(--color-text-muted)]">{item.time}</span>
+                  <span className="shrink-0 pt-0.5 font-mono-data text-[12px] leading-5 text-[var(--color-text-muted)]">{item.time}</span>
                   <NotificationMessage
                     message={item.text}
                     context='backup'
@@ -113,15 +113,14 @@ export function BackupImportModal({
         onClose()
       }}
       title="导入备份"
-      width="620px"
+      size="md"
+      minHeight="360px"
       closable={!importRunning}
       footer={(
         <>
-          {!importRunning && (
-            <Button variant="secondary" onClick={onClose}>
-              取消
-            </Button>
-          )}
+          <Button variant="secondary" onClick={onClose} disabled={importRunning}>
+            取消
+          </Button>
           <Button
             onClick={onImport}
             loading={actionLoading === 'import-merge'}

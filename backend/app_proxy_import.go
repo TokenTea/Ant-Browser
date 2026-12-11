@@ -1,7 +1,6 @@
 package backend
 
 import (
-	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/proxy"
 	"context"
 	"encoding/base64"
@@ -100,8 +99,7 @@ func (a *App) clashSubscriptionProxyClient(proxyID string) (*http.Client, error)
 	if !found {
 		return nil, fmt.Errorf("拉取代理不存在或配置为空")
 	}
-	connectorType := config.NormalizeBrowserConnectorType(a.config.Browser.DefaultConnectorType)
-	return proxy.BuildProxyHTTPClient("", proxyID, proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, connectorType, clashSubscriptionTimeout)
+	return proxy.BuildProxyHTTPClient("", proxyID, proxies, a.mihomoMgr, clashSubscriptionTimeout)
 }
 
 func fetchClashSubscriptionWithFallback(client *http.Client, targetURL string, timeout time.Duration) (string, interface{}, error) {

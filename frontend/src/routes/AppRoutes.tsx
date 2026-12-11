@@ -21,10 +21,6 @@ const NotificationsPage = lazyNamed(
   () => import("../modules/notifications/NotificationsPage"),
   "NotificationsPage",
 );
-const ChartsPage = lazyNamed(
-  () => import("../modules/charts/ChartsPage"),
-  "ChartsPage",
-);
 const BrowserListPage = lazyNamed(
   () => import("../modules/browser/pages/BrowserListPage"),
   "BrowserListPage",
@@ -49,10 +45,6 @@ const ProxyPoolPage = lazyNamed(
   () => import("../modules/browser/pages/ProxyPoolPage"),
   "ProxyPoolPage",
 );
-const ProxyVirtualGroupsPage = lazyNamed(
-  () => import("../modules/browser/pages/ProxyVirtualGroupsPage"),
-  "ProxyVirtualGroupsPage",
-);
 const ProxySourceAlignPage = lazyNamed(
   () => import("../modules/browser/pages/proxyPool/ProxySourceAlignPage"),
   "ProxySourceAlignPage",
@@ -69,28 +61,15 @@ const ExtensionManagementPage = lazyNamed(
   () => import("../modules/browser/pages/ExtensionManagementPage"),
   "ExtensionManagementPage",
 );
-const LaunchApiDocsPage = lazyNamed(
-  () => import("../modules/browser/pages/LaunchApiDocsPage"),
-  "LaunchApiDocsPage",
-);
 const TagManagementPage = lazyNamed(
   () => import("../modules/browser/pages/TagManagementPage"),
   "TagManagementPage",
-);
-const AutomationPage = lazyNamed(
-  () => import("../modules/browser/pages/AutomationPage"),
-  "AutomationPage",
-);
-const AutomationScriptDetailPage = lazyNamed(
-  () => import("../modules/browser/pages/AutomationScriptDetailPage"),
-  "AutomationScriptDetailPage",
 );
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/browser/list" replace />} />
-      <Route path="/charts" element={<ChartsPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/system/backup" element={<BackupPage />} />
       <Route path="/system/backup/s3" element={<S3ConfigPage />} />
@@ -100,32 +79,13 @@ export function AppRoutes() {
       <Route path="/browser/detail/:id" element={<BrowserDetailPage />} />
       <Route path="/browser/edit/:id" element={<BrowserEditPage />} />
       <Route path="/browser/copy/:id" element={<BrowserCopyPage />} />
-      <Route
-        path="/browser/monitor"
-        element={<Navigate to="/browser/list" replace />}
-      />
       <Route path="/browser/logs" element={<BrowserLogsPage />} />
       <Route path="/browser/proxy-pool" element={<ProxyPoolPage />} />
-      <Route path="/browser/proxy-virtual-groups" element={<ProxyVirtualGroupsPage />} />
       <Route path="/browser/proxy-align" element={<ProxySourceAlignPage />} />
       <Route path="/browser/cores" element={<CoreManagementPage />} />
       <Route path="/browser/extensions" element={<ExtensionManagementPage />} />
       <Route path="/browser/bookmarks" element={<BookmarkSettingsPage />} />
-      <Route path="/browser/automation" element={<AutomationPage />} />
-      <Route
-        path="/browser/automation/:scriptId"
-        element={<AutomationScriptDetailPage />}
-      />
-      <Route path="/system/docs" element={<LaunchApiDocsPage />} />
-      <Route
-        path="/browser/launch-api"
-        element={<Navigate to="/system/docs" replace />}
-      />
       <Route path="/browser/tags" element={<TagManagementPage />} />
-      <Route
-        path="/system/tutorial"
-        element={<Navigate to="/system/docs" replace />}
-      />
     </Routes>
   );
 }

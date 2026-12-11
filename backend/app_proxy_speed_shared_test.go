@@ -53,7 +53,6 @@ func TestProxySpeedResultIsCurrentFollowsTimeWindow(t *testing.T) {
 	fresh := BrowserProxy{
 		ProxyId: "proxy-1", ProxyConfig: "http://127.0.0.1:8080",
 		LastTestOk: true, LastLatencyMs: 40, LastTestedAt: time.Now().Format(time.RFC3339),
-		LastTestConnectorType: config.BrowserConnectorXray,
 	}
 	if !app.proxySpeedResultIsCurrent(fresh, []BrowserProxy{fresh}) {
 		t.Fatal("fresh speed result was not considered current")
@@ -104,12 +103,11 @@ func TestPersistProxySpeedResultWritesResult(t *testing.T) {
 	}
 
 	result := ProxyTestResult{
-		ProxyId:       initial.ProxyId,
-		Ok:            true,
-		LatencyMs:     25,
-		Engine:        "xray",
-		TestedAt:      time.Now().Format(time.RFC3339),
-		connectorType: config.BrowserConnectorXray,
+		ProxyId:   initial.ProxyId,
+		Ok:        true,
+		LatencyMs: 25,
+		Engine:    "mihomo",
+		TestedAt:  time.Now().Format(time.RFC3339),
 	}
 	if err := app.persistProxySpeedResult(result); err != nil {
 		t.Fatalf("persistProxySpeedResult returned error: %v", err)
@@ -127,36 +125,22 @@ func TestPersistProxySpeedResultWritesResult(t *testing.T) {
 		if !item.LastTestOk || item.LastLatencyMs != 25 || item.LastTestedAt == "" {
 			t.Fatalf("speed result was not persisted: %#v", item)
 		}
-		// 连接栈来源必须落库，否则读取侧无法区分结果属于哪个连接栈。
-		if item.LastTestConnectorType != config.BrowserConnectorXray {
-			t.Fatalf("connector type was not persisted: %#v", item)
-		}
 	}
 	if !found {
 		t.Fatal("persisted proxy row not found")
 	}
 }
 
-// 历史结果缺少连接栈来源时按当前栈兼容；明确标记了其它栈的结果仍不采信。
-func TestReadFreshProxySpeedResultAcceptsLegacyResultWithoutConnectorType(t *testing.T) {
+func TestReadFreshProxySpeedResultAcceptsFreshResult(t *testing.T) {
 	app := NewApp("")
 	app.config = config.DefaultConfig()
 	fresh := BrowserProxy{
 		ProxyId: "proxy-1", ProxyConfig: "http://127.0.0.1:8080",
 		LastTestOk: true, LastLatencyMs: 40,
-		LastTestedAt:          time.Now().Format(time.RFC3339),
-		LastTestConnectorType: "",
+		LastTestedAt: time.Now().Format(time.RFC3339),
 	}
-	if _, ok := app.readFreshProxySpeedResult("proxy-1", config.BrowserConnectorXray, []BrowserProxy{fresh}); !ok {
-		t.Fatal("legacy result without connector type was rejected")
-	}
-	fresh.LastTestConnectorType = config.BrowserConnectorMihomo
-	if _, ok := app.readFreshProxySpeedResult("proxy-1", config.BrowserConnectorXray, []BrowserProxy{fresh}); ok {
-		t.Fatal("other connector type result was treated as fresh")
-	}
-	fresh.LastTestConnectorType = config.BrowserConnectorXray
-	if _, ok := app.readFreshProxySpeedResult("proxy-1", config.BrowserConnectorXray, []BrowserProxy{fresh}); !ok {
-		t.Fatal("matching connector type result was not treated as fresh")
+	if _, ok := app.readFreshProxySpeedResult("proxy-1", []BrowserProxy{fresh}); !ok {
+		t.Fatal("fresh result was rejected")
 	}
 }
 
@@ -214,7 +198,7 @@ func TestTestSharedProxySpeedKeepsResultWhenPersistenceFails(t *testing.T) {
 		URLs:           []string{target.URL},
 		ExpectedStatus: []int{http.StatusNoContent},
 	}
-	result := app.testSharedProxySpeedWithOptions("proxy-1", true, []BrowserProxy{initial}, config.BrowserConnectorXray, speedConfig)
+	result := app.testSharedProxySpeedWithOptions("proxy-1", true, []BrowserProxy{initial}, speedConfig)
 	if !result.Ok {
 		t.Fatalf("persist failure flipped Ok to false: %#v", result)
 	}

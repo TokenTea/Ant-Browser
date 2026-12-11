@@ -1,25 +1,12 @@
 package config
 
 import (
-	"fmt"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 )
 
 var defaultBrowserStartURLs = []string{}
-
-const (
-	// BrowserConnectorXray 表示 Xray + sing-box 组合连接栈。
-	BrowserConnectorXray = "xray"
-	// BrowserConnectorMihomo 表示独立 Mihomo 连接栈。
-	BrowserConnectorMihomo = "mihomo"
-)
-
-const (
-	BrowserConnectorXrayStack   = BrowserConnectorXray
-	BrowserConnectorMihomoStack = BrowserConnectorMihomo
-)
 
 const (
 	DefaultProxySpeedIntervalMinutes      = 30
@@ -29,35 +16,6 @@ const (
 	MaxProxySpeedIntervalMinutes          = 24 * 60
 	MaxProxySpeedConcurrency              = 10
 )
-
-const (
-	// 虚拟分组健康状态默认参数。
-	DefaultVirtualGroupProbeIntervalMinutes = 5
-	DefaultDegradeFailureThreshold          = 2
-	DefaultRestoreSuccessThreshold          = 2
-	DefaultRuntimeFailoverCooldownMinutes   = 10
-	DefaultRuntimeFailoverMaxAttempts       = 3
-	MaxVirtualGroupHealthThreshold          = 5
-	MaxRuntimeFailoverCooldownMinutes       = 24 * 60
-	MaxRuntimeFailoverAttempts              = 10
-)
-
-// MaxVirtualGroupProbeIntervalMinutes 是虚拟分组成员核验间隔的硬上限。
-// 需求是"至少每 3 小时核验一次"，这里压到 2 小时，给调度轮询粒度留出余量，
-// 保证即使配置写满上限，实际核验间隔也不会突破 3 小时。
-const MaxVirtualGroupProbeIntervalMinutes = 120
-
-// NormalizeBrowserConnectorType 规范化连接栈配置。
-func NormalizeBrowserConnectorType(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case BrowserConnectorMihomo, "clash", "clash-meta":
-		return BrowserConnectorMihomo
-	case BrowserConnectorXray, "sing-box", "singbox", "sing_box", "":
-		return BrowserConnectorXray
-	default:
-		return BrowserConnectorXray
-	}
-}
 
 func DefaultBrowserStartURLs() []string {
 	return append([]string{}, defaultBrowserStartURLs...)
@@ -165,7 +123,13 @@ func normalizeConfig(config *Config) {
 	if config.Browser.ProxyWorkdirRetentionDays <= 0 {
 		config.Browser.ProxyWorkdirRetentionDays = defaultConfig.Browser.ProxyWorkdirRetentionDays
 	}
-	config.Browser.DefaultConnectorType = NormalizeBrowserConnectorType(config.Browser.DefaultConnectorType)
+	if strings.TrimSpace(config.Browser.MihomoBinaryPath) == "" {
+		if legacy := strings.TrimSpace(config.Browser.ClashBinaryPath); legacy != "" {
+			config.Browser.MihomoBinaryPath = legacy
+		} else {
+			config.Browser.MihomoBinaryPath = defaultConfig.Browser.MihomoBinaryPath
+		}
+	}
 	if config.Browser.DefaultBookmarks == nil {
 		config.Browser.DefaultBookmarks = []BrowserBookmark{}
 	}
@@ -199,41 +163,6 @@ func normalizeConfig(config *Config) {
 	} else if config.ProxyCheck.SpeedConcurrency > MaxProxySpeedConcurrency {
 		config.ProxyCheck.SpeedConcurrency = MaxProxySpeedConcurrency
 	}
-	if config.ProxyCheck.VirtualGroupHealthEnabled == nil {
-		config.ProxyCheck.VirtualGroupHealthEnabled = defaultConfig.ProxyCheck.VirtualGroupHealthEnabled
-	}
-	if config.ProxyCheck.RuntimeFailoverEnabled == nil {
-		config.ProxyCheck.RuntimeFailoverEnabled = defaultConfig.ProxyCheck.RuntimeFailoverEnabled
-	}
-	if config.ProxyCheck.VirtualGroupProbeIntervalMinutes <= 0 {
-		config.ProxyCheck.VirtualGroupProbeIntervalMinutes = defaultConfig.ProxyCheck.VirtualGroupProbeIntervalMinutes
-	} else if config.ProxyCheck.VirtualGroupProbeIntervalMinutes > MaxVirtualGroupProbeIntervalMinutes {
-		config.ProxyCheck.VirtualGroupProbeIntervalMinutes = MaxVirtualGroupProbeIntervalMinutes
-	}
-	config.ProxyCheck.DegradeFailureThreshold = clampInt(
-		config.ProxyCheck.DegradeFailureThreshold,
-		defaultConfig.ProxyCheck.DegradeFailureThreshold,
-		1,
-		MaxVirtualGroupHealthThreshold,
-	)
-	config.ProxyCheck.RestoreSuccessThreshold = clampInt(
-		config.ProxyCheck.RestoreSuccessThreshold,
-		defaultConfig.ProxyCheck.RestoreSuccessThreshold,
-		1,
-		MaxVirtualGroupHealthThreshold,
-	)
-	config.ProxyCheck.RuntimeFailoverCooldownMinutes = clampInt(
-		config.ProxyCheck.RuntimeFailoverCooldownMinutes,
-		defaultConfig.ProxyCheck.RuntimeFailoverCooldownMinutes,
-		1,
-		MaxRuntimeFailoverCooldownMinutes,
-	)
-	config.ProxyCheck.RuntimeFailoverMaxAttempts = clampInt(
-		config.ProxyCheck.RuntimeFailoverMaxAttempts,
-		defaultConfig.ProxyCheck.RuntimeFailoverMaxAttempts,
-		1,
-		MaxRuntimeFailoverAttempts,
-	)
 	if strings.TrimSpace(config.ProxyCheck.SpeedTargetID) == "" {
 		config.ProxyCheck.SpeedTargetID = defaultConfig.ProxyCheck.SpeedTargetID
 	}
@@ -264,14 +193,6 @@ func normalizeConfig(config *Config) {
 	}
 	config.Update.Proxy = strings.TrimSpace(config.Update.Proxy)
 	config.Browser.ProxySourceIgnoredNames = normalizeSourceIgnoredNames(config.Browser.ProxySourceIgnoredNames)
-
-	if config.LaunchServer.Port <= 0 {
-		config.LaunchServer.Port = defaultConfig.LaunchServer.Port
-	}
-	config.LaunchServer.Auth.APIKey = strings.TrimSpace(config.LaunchServer.Auth.APIKey)
-	if strings.TrimSpace(config.LaunchServer.Auth.Header) == "" {
-		config.LaunchServer.Auth.Header = defaultConfig.LaunchServer.Auth.Header
-	}
 
 	if strings.TrimSpace(config.Backup.Channels.OpenList.BaseURL) != "" {
 		config.Backup.Channels.OpenList.BaseURL = strings.TrimSpace(config.Backup.Channels.OpenList.BaseURL)
@@ -310,49 +231,6 @@ func normalizeConfig(config *Config) {
 	} else {
 		config.Backup.Schedule.DailyTime = strings.TrimSpace(config.Backup.Schedule.DailyTime)
 	}
-
-	automationUnset := !config.Automation.Enabled &&
-		!config.Automation.HeadlessDefault &&
-		!config.Automation.KeepRuntimeOnDisable &&
-		strings.TrimSpace(config.Automation.InstallPolicy) == "" &&
-		strings.TrimSpace(config.Automation.RuntimeVersion) == "" &&
-		strings.TrimSpace(config.Automation.ArtifactsDir) == "" &&
-		strings.TrimSpace(config.Automation.NodeSource) == "" &&
-		strings.TrimSpace(config.Automation.SystemNodePath) == "" &&
-		strings.TrimSpace(config.Automation.NodeVersion) == "" &&
-		strings.TrimSpace(config.Automation.PlaywrightCoreVersion) == ""
-	if automationUnset {
-		config.Automation = defaultConfig.Automation
-	} else {
-		if strings.TrimSpace(config.Automation.InstallPolicy) == "" {
-			config.Automation.InstallPolicy = defaultConfig.Automation.InstallPolicy
-		}
-		if strings.TrimSpace(config.Automation.NodeVersion) == "" {
-			config.Automation.NodeVersion = defaultConfig.Automation.NodeVersion
-		}
-		if strings.TrimSpace(config.Automation.PlaywrightCoreVersion) == "" {
-			config.Automation.PlaywrightCoreVersion = defaultConfig.Automation.PlaywrightCoreVersion
-		}
-		if strings.TrimSpace(config.Automation.ArtifactsDir) == "" {
-			config.Automation.ArtifactsDir = defaultConfig.Automation.ArtifactsDir
-		} else {
-			config.Automation.ArtifactsDir = strings.TrimSpace(config.Automation.ArtifactsDir)
-		}
-		config.Automation.NodeSource = normalizeAutomationNodeSource(config.Automation.NodeSource)
-		config.Automation.SystemNodePath = strings.TrimSpace(config.Automation.SystemNodePath)
-		if strings.TrimSpace(config.Automation.RuntimeVersion) == "" {
-			config.Automation.RuntimeVersion = DefaultAutomationRuntimeVersion(
-				config.Automation.NodeVersion,
-				config.Automation.PlaywrightCoreVersion,
-			)
-		}
-	}
-	if config.Automation.RunRetentionDays <= 0 {
-		config.Automation.RunRetentionDays = defaultConfig.Automation.RunRetentionDays
-	}
-	if config.Automation.ArtifactRetentionDays <= 0 {
-		config.Automation.ArtifactRetentionDays = defaultConfig.Automation.ArtifactRetentionDays
-	}
 }
 
 func cloneInterceptorConfig(src InterceptorConfig) InterceptorConfig {
@@ -390,10 +268,10 @@ func DefaultConfig() *Config {
 		App: AppConfig{
 			Name: "Ant Browser",
 			Window: WindowConfig{
-				Width:     1750,
-				Height:    1000,
+				Width:     1440,
+				Height:    900,
 				MinWidth:  1200,
-				MinHeight: 700,
+				MinHeight: 720,
 			},
 		},
 		Runtime: RuntimeConfig{
@@ -409,7 +287,7 @@ func DefaultConfig() *Config {
 			RestoreLastSession:        false,
 			StartReadyTimeoutMs:       3000,
 			StartStableWindowMs:       1200,
-			DefaultConnectorType:      BrowserConnectorXray,
+			MihomoBinaryPath:          "bin/mihomo.exe",
 			ProxyWorkdirRetentionDays: 3,
 		},
 		ProxySourceRefresh: ProxySourceRefreshConfig{
@@ -430,14 +308,6 @@ func DefaultConfig() *Config {
 			SpeedTargetID:        "",
 			IPHealthTargetID:     "",
 			Targets:              []ProxyCheckTarget{},
-
-			VirtualGroupHealthEnabled:        boolPtr(true),
-			VirtualGroupProbeIntervalMinutes: DefaultVirtualGroupProbeIntervalMinutes,
-			DegradeFailureThreshold:          DefaultDegradeFailureThreshold,
-			RestoreSuccessThreshold:          DefaultRestoreSuccessThreshold,
-			RuntimeFailoverEnabled:           boolPtr(true),
-			RuntimeFailoverCooldownMinutes:   DefaultRuntimeFailoverCooldownMinutes,
-			RuntimeFailoverMaxAttempts:       DefaultRuntimeFailoverMaxAttempts,
 		},
 		Logging: LoggingConfig{
 			Level:           "info",
@@ -460,29 +330,6 @@ func DefaultConfig() *Config {
 				LogResults:      true,
 				SensitiveFields: []string{"password", "token", "secret"},
 			},
-		},
-		LaunchServer: LaunchServerConfig{
-			Port: DefaultLaunchServerPort,
-			Auth: LaunchServerAuthConfig{
-				Enabled: false,
-				APIKey:  "",
-				Header:  DefaultLaunchServerAPIKeyHeader,
-			},
-		},
-		Automation: AutomationConfig{
-			Enabled:               false,
-			InstallPolicy:         DefaultAutomationInstallPolicy,
-			RuntimeVersion:        DefaultAutomationRuntimeVersion(DefaultAutomationNodeVersion, DefaultAutomationPWVersion),
-			HeadlessDefault:       false,
-			KeepRuntimeOnDisable:  true,
-			AllowTypeScriptBuild:  false,
-			ArtifactsDir:          "data/automation/artifacts",
-			NodeSource:            DefaultAutomationNodeSource,
-			SystemNodePath:        "",
-			NodeVersion:           DefaultAutomationNodeVersion,
-			PlaywrightCoreVersion: DefaultAutomationPWVersion,
-			RunRetentionDays:      7,
-			ArtifactRetentionDays: 7,
 		},
 		Backup: BackupConfig{
 			Channels: BackupChannelsConfig{
@@ -558,20 +405,6 @@ func containsFingerprintArg(args []string, expected string) bool {
 		}
 	}
 	return false
-}
-func DefaultAutomationRuntimeVersion(nodeVersion, playwrightVersion string) string {
-	return fmt.Sprintf("node-%s-playwright-core-%s", strings.TrimSpace(nodeVersion), strings.TrimSpace(playwrightVersion))
-}
-
-func normalizeAutomationNodeSource(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case AutomationNodeSourceSystem:
-		return AutomationNodeSourceSystem
-	case AutomationNodeSourceBundled:
-		return AutomationNodeSourceBundled
-	default:
-		return AutomationNodeSourceAuto
-	}
 }
 
 func boolPtr(value bool) *bool {

@@ -20,10 +20,7 @@
   tags: string[]
   keywords: string[]
   groupId?: string
-  remoteDebugEnabled: boolean
   running: boolean
-  debugPort: number
-  debugReady: boolean
   pid: number
   runtimeWarning: string
   lastError: string
@@ -51,68 +48,6 @@ export interface BrowserProfileInput {
   tags: string[]
   keywords: string[]
   groupId?: string
-  remoteDebugEnabled?: boolean
-}
-
-export interface BrowserFingerprintRuntimeInfo {
-  language: string
-  languages: string[]
-  timezone: string
-  hardwareConcurrency: number
-  deviceMemory: number
-  maxTouchPoints: number
-  doNotTrack: string
-  mediaDeviceCount: number
-  platform: string
-  userAgent: string
-  userAgentData: string
-  webdriver: boolean
-  screenWidth: number
-  screenHeight: number
-  colorDepth: number
-  innerWidth: number
-  innerHeight: number
-  outerWidth: number
-  outerHeight: number
-  devicePixelRatio: number
-  webglVendor: string
-  webglRenderer: string
-  canvasHash: string
-  audioHash: string
-  clientRectsHash: string
-  plugins: string[]
-}
-
-export interface BrowserFingerprintExpectedInfo {
-  language: string
-  acceptLanguage: string
-  timezone: string
-  hardwareConcurrency: string
-  deviceMemory: string
-  colorDepth: string
-  touchPoints: string
-  windowSize: string
-  brand: string
-  brandVersion: string
-  platform: string
-  platformVersion: string
-  seed: string
-  disableSpoofing: string
-  webrtcPolicy: string
-  doNotTrack: string
-  mediaDevices: string
-  canvasNoise: string
-  audioNoise: string
-  clientRectsNoise: string
-  fontList: string
-  webglVendor: string
-  webglRenderer: string
-}
-
-export interface BrowserFingerprintCheckResult {
-  profileId: string
-  runtime: BrowserFingerprintRuntimeInfo
-  expected: BrowserFingerprintExpectedInfo
 }
 
 export interface BrowserFingerprintCapabilityRow {
@@ -179,8 +114,6 @@ export interface BrowserProfilePackageExportResult {
   zipPath: string
   profileCount: number
   fileCount: number
-  portableSessionProfileCount?: number
-  portableSessionWarning?: string
   message: string
 }
 
@@ -244,8 +177,6 @@ export interface BrowserProfilePackageImportPreview {
   canOverwrite: boolean
   profiles: BrowserProfilePackageImportPreviewProfile[]
   conflicts: BrowserProfilePackageImportConflict[]
-  portableSessionAvailable?: boolean
-  portableSessionProfileCount?: number
   message: string
 }
 
@@ -265,13 +196,6 @@ export type BrowserProfileAutomationTarget =
 export interface BrowserProfileCopyOptions {
   mode: BrowserProfileCopyMode
   automationTargets: BrowserProfileAutomationTarget[]
-}
-
-export interface BrowserTab {
-  tabId: string
-  title: string
-  url: string
-  active: boolean
 }
 
 // 安全控制/订阅对齐：后端记录的对齐明细（刷新自动对齐与对齐工作台共用）
@@ -300,8 +224,6 @@ export interface BrowserSettings {
   startStableWindowMs: number
   /** 同时运行实例数上限；0 = 不限制，超出后启动请求排队等待空闲名额 */
   maxConcurrentInstances: number
-  // xray 表示 Xray + sing-box 组合连接栈；mihomo 表示独立 Mihomo 连接栈。
-  defaultConnectorType: 'xray' | 'mihomo' | string
   /** 全局自定义桥接 DNS；留空则使用节点/订阅 DNS。每行一个地址或整段 dns: YAML */
   bridgeCustomDns: string
 }
@@ -349,7 +271,6 @@ export interface BrowserProxy {
   proxyId: string
   proxyName: string
   proxyConfig: string
-  preferredKernel?: 'auto' | 'xray' | 'sing-box' | 'mihomo' | string
   dnsServers?: string
   groupName?: string
   sortOrder?: number
@@ -368,10 +289,9 @@ export interface BrowserProxy {
   sourceMissingSince?: string
   lastLatencyMs?: number
   lastTestOk?: boolean
-lastTestedAt?: string
+  lastTestedAt?: string
   speedTestFingerprint?: string
   lastTestEngine?: string
-  lastTestConnectorType?: string
   lastIPHealthJson?: string
 }
 
@@ -387,12 +307,11 @@ export interface ProxySourceRefreshResult {
   total: number
 }
 
-/** 清理异常节点时被跳过的行：仍被实例绑定或虚拟分组引用 */
+/** 清理异常节点时被跳过的行：仍被实例绑定或拉取引用 */
 export interface ProxyMissingCleanupSkip {
   proxyId: string
   proxyName: string
   sourceId: string
-  /** instance = 被实例绑定 / virtual_group = 被虚拟分组引用 */
   reason: string
   detail: string
 }
@@ -404,58 +323,6 @@ export interface ProxyMissingCleanupResult {
   deleted: number
   skipped: ProxyMissingCleanupSkip[]
   dryRun: boolean
-}
-
-export interface BrowserProxyVirtualGroup {
-  groupId: string
-  groupName: string
-  strategy: 'round_robin' | 'sticky' | string
-  /** 当前实际使用的成员（降级切换会改写它） */
-  selectedProxyId?: string
-  /** 用户偏好节点，降级切换不改写，恢复后用于回切 */
-  preferredProxyId?: string
-  memberProxyIds: string[]
-  memberGroupNames?: string[]
-  sortOrder?: number
-  createdAt?: string
-  updatedAt?: string
-}
-
-export type ProxyVirtualGroupMemberState = 'unknown' | 'healthy' | 'suspect' | 'degraded' | 'recovering'
-
-export interface ProxyVirtualGroupMemberHealth {
-  proxyId: string
-  proxyName?: string
-  groupName?: string
-  state: ProxyVirtualGroupMemberState | string
-  latencyMs: number
-  lastProbeAt?: string
-  lastError?: string
-  active?: boolean
-  preferred?: boolean
-}
-
-export interface ProxyVirtualGroupHealth {
-  groupId: string
-  groupName: string
-  strategy: string
-  activeProxyId?: string
-  preferredProxyId?: string
-  total: number
-  healthy: number
-  suspect: number
-  degraded: number
-  /** 全组成员均已降级，启动会被拒绝 */
-  allDegraded: boolean
-  members: ProxyVirtualGroupMemberHealth[]
-  updatedAt?: string
-}
-
-export interface ProxyVirtualGroupProbeResult {
-  groupId: string
-  tested: number
-  healthy: number
-  degraded: number
 }
 
 export interface ProxyIPHealthResult {
@@ -473,42 +340,6 @@ export interface ProxyIPHealthResult {
   asOrganization: string
   rawData: Record<string, any>
   updatedAt: string
-}
-
-
-export interface ProxyCoreDownloadProgress {
-  core: string
-  goos: string
-  goarch: string
-  phase: string
-  progress: number
-  message: string
-}
-
-export interface ProxyCoreStatusResult {
-  core: string
-  goos: string
-  goarch: string
-  installed: boolean
-  configured: boolean
-  active: boolean
-  binaryPath: string
-  source: string
-  message: string
-}
-
-export interface ProxyCoreDownloadInfoResult {
-  core: string
-  goos: string
-  goarch: string
-  version: string
-  repo: string
-  releaseUrl: string
-  downloadUrl: string
-  assetName: string
-  installDir: string
-  binaryName: string
-  message: string
 }
 
 export interface ProxyBridgeWarmupResult {

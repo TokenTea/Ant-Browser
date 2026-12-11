@@ -6,25 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
-
-	"github.com/metacubex/mihomo/adapter"
-	"github.com/metacubex/mihomo/common/utils"
-	C "github.com/metacubex/mihomo/constant"
 
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
 )
 
-// ─── Clash 标准测速 URL ───
-// 使用 HTTP 与 Clash 客户端保持一致
-
 const DefaultSpeedTestURL = "http://www.gstatic.com/generate_204"
 
-// SpeedTestConfig 测速参数
+// SpeedTestConfig configures proxy latency checks.
 type SpeedTestConfig struct {
 	TargetID       string
 	Timeout        time.Duration
@@ -38,190 +30,165 @@ var DefaultSpeedTestConfig = SpeedTestConfig{
 	TCPTimeout: 3 * time.Second,
 }
 
-// ─── 对外入口 ───
-
-// SpeedTest 按单个代理的内核决策执行轻量 HTTP 延迟测试。
+// SpeedTest tests a single proxy or multi-hop chain via Mihomo (or native HTTP/SOCKS5 for unauthenticated local proxies).
 func SpeedTest(
 	proxyId string,
 	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
+	mihomoMgr *MihomoManager,
 	cfg *SpeedTestConfig,
 ) TestResult {
-	return SpeedTestWithConnector(proxyId, proxies, xrayMgr, singboxMgr, nil, nil, config.BrowserConnectorXray, cfg)
+	res := BatchSpeedTest(context.Background(), []string{proxyId}, proxies, mihomoMgr, cfg, 1)
+	if item, ok := res[proxyId]; ok {
+		return item
+	}
+	if item, ok := res[strings.TrimSpace(proxyId)]; ok {
+		return item
+	}
+	return TestResult{ProxyId: proxyId, Ok: false, Engine: ProxyKernelMihomo, Error: "测速失败"}
 }
 
-// SpeedTestWithConnector 保留 connectorType 参数用于旧调用兼容。
-// 实际测速内核由 ResolveProxyKernel 按单个代理决定。
-func SpeedTestWithConnector(
-	proxyId string,
+// BatchSpeedTest tests multiple proxies/chains efficiently: all Mihomo-backed targets share one reload + concurrent /delay calls.
+func BatchSpeedTest(
+	ctx context.Context,
+	proxyIds []string,
 	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
+	mihomoMgr *MihomoManager,
 	cfg *SpeedTestConfig,
-) TestResult {
-	connectorType = config.NormalizeBrowserConnectorType(connectorType)
-	return lightHTTPDelayTestWithConnector(proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, cfg)
-}
-
-func lightHTTPDelayTestWithConnector(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
-	cfg *SpeedTestConfig,
-) TestResult {
-	log := logger.New("SpeedTest")
-
+	concurrency int,
+) map[string]TestResult {
+	results := make(map[string]TestResult, len(proxyIds))
+	if len(proxyIds) == 0 {
+		return results
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cfg == nil {
 		c := DefaultSpeedTestConfig
 		cfg = &c
 	}
-
-	src := resolveProxyConfig("", proxies, proxyId)
-	if src == "" {
-		return TestResult{ProxyId: proxyId, Ok: false, Engine: connectorType, Error: "代理配置为空"}
+	if concurrency <= 0 {
+		concurrency = config.DefaultProxySpeedConcurrency
 	}
-
-	if strings.ToLower(src) == "direct://" {
-		return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: 0, Engine: "direct"}
-	}
-
 	testURLs := speedTestTargetURLs(cfg)
 	if len(testURLs) == 0 {
-		return TestResult{ProxyId: proxyId, Ok: false, Engine: connectorType, Error: "测速目标 URL 为空"}
+		for _, id := range proxyIds {
+			results[id] = TestResult{ProxyId: id, Ok: false, Engine: ProxyKernelMihomo, Error: "测速目标 URL 为空"}
+		}
+		return results
 	}
-	engine := speedTestProbeEngine(src, proxies, proxyId, connectorType)
-	log.Info("开始代理测速",
-		logger.F("proxy_id", proxyId),
-		logger.F("engine", engine),
-		logger.F("timeout_ms", cfg.Timeout.Milliseconds()),
-		logger.F("tcp_timeout_ms", cfg.TCPTimeout.Milliseconds()),
-		logger.F("targets", strings.Join(testURLs, ",")),
-	)
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = DefaultSpeedTestConfig.Timeout
+	}
 
-	client, releaseClient, err := buildSpeedTestHTTPClient(src, proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, cfg)
+	nativeIDs := make([]string, 0)
+	mihomoIDs := make([]string, 0, len(proxyIds))
+
+	for _, rawID := range proxyIds {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			results[rawID] = TestResult{ProxyId: rawID, Ok: false, Engine: ProxyKernelMihomo, Error: "代理 ID 为空"}
+			continue
+		}
+		src := resolveProxyConfig("", proxies, id)
+		if src == "" {
+			results[id] = TestResult{ProxyId: id, Ok: false, Engine: ProxyKernelMihomo, Error: "代理配置为空"}
+			continue
+		}
+		if strings.EqualFold(src, "direct://") {
+			results[id] = TestResult{ProxyId: id, Ok: true, LatencyMs: 0, Engine: "direct"}
+			continue
+		}
+		if !RequiresBridge(src, proxies, id) {
+			nativeIDs = append(nativeIDs, id)
+			continue
+		}
+		mihomoIDs = append(mihomoIDs, id)
+	}
+
+	if len(mihomoIDs) > 0 {
+		if mihomoMgr == nil {
+			for _, id := range mihomoIDs {
+				results[id] = TestResult{ProxyId: id, Ok: false, Engine: ProxyKernelMihomo, Error: "Mihomo 管理器未初始化"}
+			}
+		} else {
+			mihomoResults := mihomoMgr.BatchTestDelay(ctx, mihomoIDs, proxies, testURLs[0], timeout, concurrency)
+			for id, item := range mihomoResults {
+				results[id] = item
+			}
+		}
+	}
+
+	if len(nativeIDs) > 0 {
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		jobs := make(chan string, len(nativeIDs))
+		workers := concurrency
+		if workers > len(nativeIDs) {
+			workers = len(nativeIDs)
+		}
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				for id := range jobs {
+					item := testNativeHTTPProxySpeed(ctx, id, proxies, cfg, timeout)
+					mu.Lock()
+					results[id] = item
+					mu.Unlock()
+				}
+			}()
+		}
+		for _, id := range nativeIDs {
+			jobs <- id
+		}
+		close(jobs)
+		wg.Wait()
+	}
+
+	return results
+}
+
+func testNativeHTTPProxySpeed(
+	ctx context.Context,
+	proxyId string,
+	proxies []config.BrowserProxy,
+	cfg *SpeedTestConfig,
+	timeout time.Duration,
+) TestResult {
+	log := logger.New("SpeedTest")
+	src := resolveProxyConfig("", proxies, proxyId)
+	client, err := buildNativeStandardHTTPClient(src, timeout)
 	if err != nil {
-		log.Warn("代理测速 HTTP 客户端创建失败",
-			logger.F("proxy_id", proxyId),
-			logger.F("error", err.Error()),
-		)
-		return TestResult{ProxyId: proxyId, Ok: false, Engine: engine, Error: err.Error()}
+		return TestResult{ProxyId: proxyId, Ok: false, Engine: ProxyKernelNative, Error: err.Error()}
 	}
-	defer releaseClient()
+	defer client.CloseIdleConnections()
 
+	testURLs := speedTestTargetURLs(cfg)
 	var lastErr error
 	var lastLatency int64
 	for _, testURL := range testURLs {
+		if ctx.Err() != nil {
+			return TestResult{ProxyId: proxyId, Ok: false, Engine: ProxyKernelNative, Error: ctx.Err().Error()}
+		}
 		latency, statusCode, err := doSpeedTestRequest(client, testURL)
 		lastLatency = latency
 		if err != nil {
 			lastErr = err
-			log.Warn("代理测速请求失败",
-				logger.F("proxy_id", proxyId),
-				logger.F("engine", engine),
-				logger.F("url", testURL),
-				logger.F("latency_ms", latency),
-				logger.F("error", err.Error()),
-			)
 			continue
 		}
 		if speedTestStatusOK(statusCode, cfg) {
-			log.Info("代理测速成功",
-				logger.F("proxy_id", proxyId),
-				logger.F("engine", engine),
-				logger.F("url", testURL),
-				logger.F("status", statusCode),
-				logger.F("latency_ms", latency),
-			)
-			return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: latency, Engine: engine}
+			log.Info("代理测速成功", logger.F("proxy_id", proxyId), logger.F("engine", "native"), logger.F("latency_ms", latency))
+			return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: latency, Engine: ProxyKernelNative}
 		}
 		lastErr = fmt.Errorf("HTTP %d", statusCode)
-		log.Warn("代理测速状态码不符合预期",
-			logger.F("proxy_id", proxyId),
-			logger.F("engine", engine),
-			logger.F("url", testURL),
-			logger.F("status", statusCode),
-			logger.F("latency_ms", latency),
-		)
 	}
-
+	errMsg := "测速失败"
 	if lastErr != nil {
-		errorMessage := lastErr.Error()
-		if runtimeError := speedTestRuntimeError(engine, src, proxies, proxyId, xrayMgr); runtimeError != "" {
-			errorMessage = runtimeError
-		}
-		log.Warn("代理测速失败",
-			logger.F("proxy_id", proxyId),
-			logger.F("engine", engine),
-			logger.F("latency_ms", lastLatency),
-			logger.F("error", errorMessage),
-		)
-		return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: lastLatency, Engine: engine, Error: errorMessage}
+		errMsg = lastErr.Error()
 	}
-	log.Warn("代理测速失败", logger.F("proxy_id", proxyId), logger.F("engine", engine), logger.F("error", "测速失败"))
-	return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: lastLatency, Engine: engine, Error: "测速失败"}
-}
-
-func buildSpeedTestHTTPClient(
-	src string,
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
-	cfg *SpeedTestConfig,
-) (*http.Client, func(), error) {
-	timeout := DefaultSpeedTestConfig.Timeout
-	prepareTimeout := DefaultSpeedTestConfig.TCPTimeout
-	if cfg != nil {
-		if cfg.Timeout > 0 {
-			timeout = cfg.Timeout
-		}
-		if cfg.TCPTimeout > 0 {
-			prepareTimeout = cfg.TCPTimeout
-		}
-	}
-	if prepareTimeout <= 0 {
-		prepareTimeout = timeout
-	}
-
-	type clientResult struct {
-		client  *http.Client
-		release func()
-		err     error
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), prepareTimeout)
-	defer cancel()
-	resultCh := make(chan clientResult, 1)
-	go func() {
-		client, release, err := buildProbeHTTPClientContext(ctx, src, proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, timeout)
-		resultCh <- clientResult{client: client, release: release, err: err}
-	}()
-
-	select {
-	case result := <-resultCh:
-		if result.err != nil && errors.Is(result.err, context.DeadlineExceeded) {
-			return nil, nil, fmt.Errorf("代理准备超时（%dms）", prepareTimeout.Milliseconds())
-		}
-		return result.client, result.release, result.err
-	case <-ctx.Done():
-		// 超时后桥接仍可能启动成功：必须有人释放它的引用，否则进程永远无法回收。
-		go func() {
-			if result := <-resultCh; result.release != nil {
-				result.release()
-			}
-		}()
-		return nil, nil, fmt.Errorf("代理准备超时（%dms）", prepareTimeout.Milliseconds())
-	}
+	return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: lastLatency, Engine: ProxyKernelNative, Error: errMsg}
 }
 
 func primarySpeedTestURL(cfg *SpeedTestConfig) string {
@@ -242,51 +209,6 @@ func speedTestTargetURLs(cfg *SpeedTestConfig) []string {
 	return []string{DefaultSpeedTestURL}
 }
 
-func speedTestProbeEngine(src string, proxies []config.BrowserProxy, proxyId string, connectorType string) string {
-	resolution, err := ResolveProxyKernelForConnector(src, proxies, proxyId, connectorType)
-	if err != nil {
-		if resolution.Kernel != "" {
-			return resolution.Kernel
-		}
-		return config.NormalizeBrowserConnectorType(connectorType)
-	}
-	if resolution.Kernel == ProxyKernelNative {
-		return "native"
-	}
-	return resolution.Kernel
-}
-
-func speedTestRuntimeError(engine string, src string, proxies []config.BrowserProxy, proxyId string, xrayMgr *XrayManager) string {
-	if engine != ProxyKernelXray || xrayMgr == nil {
-		return ""
-	}
-	dnsServers := BridgeDNSServers(xrayMgr.Config, src, proxies, proxyId)
-	key := ComputeBridgeKey(src, dnsServers, ProxyKernelXray)
-	return latestXrayErrorSummary(filepath.Join(xrayMgr.resolveWorkdir(key), "xray-error.log"))
-}
-
-func latestXrayErrorSummary(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line == "" || !strings.Contains(line, "[Error]") {
-			continue
-		}
-		if idx := strings.Index(line, "[Error]"); idx >= 0 {
-			line = strings.TrimSpace(line[idx+len("[Error]"):])
-		}
-		if len([]rune(line)) > 240 {
-			line = string([]rune(line)[:240]) + "..."
-		}
-		return "xray 转发失败: " + line
-	}
-	return ""
-}
-
 func doSpeedTestRequest(client *http.Client, testURL string) (int64, int, error) {
 	latency, statusCode, err := doSpeedTestProbe(client, http.MethodHead, testURL)
 	if err != nil {
@@ -295,7 +217,6 @@ func doSpeedTestRequest(client *http.Client, testURL string) (int64, int, error)
 	if statusCode == http.StatusMethodNotAllowed || statusCode == http.StatusNotImplemented {
 		return doSpeedTestProbe(client, http.MethodGet, testURL)
 	}
-	// 第一次请求负责建立连接（TCP/代理握手，数值偏大），报告第二次（热连接）请求的纯往返延迟。
 	secondLatency, secondStatusCode, secondErr := doSpeedTestProbe(client, http.MethodHead, testURL)
 	if secondErr == nil {
 		return secondLatency, secondStatusCode, nil
@@ -303,8 +224,6 @@ func doSpeedTestRequest(client *http.Client, testURL string) (int64, int, error)
 	return latency, statusCode, nil
 }
 
-// doSpeedTestProbe 带超时重试的探测请求：冷启动的桥接/内核可能恰好卡在超时边界，
-// 第一次请求负责建连，重试时连接通常已就绪，避免把"慢而非死"的节点误判为失败。
 func doSpeedTestProbe(client *http.Client, method string, testURL string) (int64, int, error) {
 	latency, statusCode, err := doSpeedTestRequestWithMethod(client, method, testURL)
 	if err == nil || !isSpeedTestTimeoutError(err) {
@@ -313,7 +232,6 @@ func doSpeedTestProbe(client *http.Client, method string, testURL string) (int64
 	return doSpeedTestRequestWithMethod(client, method, testURL)
 }
 
-// isSpeedTestTimeoutError 判断是否为超时类错误（客户端整体超时 / 上下文截止 / 底层 i/o 超时）。
 func isSpeedTestTimeoutError(err error) bool {
 	if err == nil {
 		return false
@@ -352,48 +270,4 @@ func speedTestStatusOK(statusCode int, cfg *SpeedTestConfig) bool {
 		return false
 	}
 	return isSpeedTestSuccessStatus(statusCode)
-}
-
-func mihomoURLTest(proxyId string, proxyInstance C.Proxy, testURL string, cfg *SpeedTestConfig) TestResult {
-	timeout := DefaultSpeedTestConfig.Timeout
-	if cfg != nil && cfg.Timeout > 0 {
-		timeout = cfg.Timeout
-	}
-
-	expectedStatus, err := speedTestExpectedStatus(cfg)
-	if err != nil {
-		return TestResult{ProxyId: proxyId, Ok: false, Engine: "mihomo", Error: err.Error()}
-	}
-
-	adapter.UnifiedDelay.Store(true)
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	delay, err := proxyInstance.URLTest(ctx, testURL, expectedStatus)
-	latency := int64(delay)
-	if ctx.Err() != nil {
-		return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: latency, Engine: "mihomo", Error: "测速超时"}
-	}
-	if err != nil || delay == 0 {
-		if err != nil {
-			return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: latency, Engine: "mihomo", Error: err.Error()}
-		}
-		return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: latency, Engine: "mihomo", Error: "mihomo 延迟测试无结果"}
-	}
-
-	return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: latency, Engine: "mihomo"}
-}
-
-func speedTestExpectedStatus(cfg *SpeedTestConfig) (utils.IntRanges[uint16], error) {
-	if cfg == nil || len(cfg.ExpectedStatus) == 0 {
-		return nil, nil
-	}
-	items := make([]string, 0, len(cfg.ExpectedStatus))
-	for _, status := range cfg.ExpectedStatus {
-		if status <= 0 || status > 65535 {
-			return nil, fmt.Errorf("无效测速状态码: %d", status)
-		}
-		items = append(items, strconv.Itoa(status))
-	}
-	return utils.NewUnsignedRangesFromList[uint16](items)
 }

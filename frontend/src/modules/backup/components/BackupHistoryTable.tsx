@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Cloud, Database, Download, ExternalLink, RefreshCw } from 'lucide-react'
 
-import { Button, Card, ConfirmModal, Table, toast } from '../../../shared/components'
+import { Button, Card, ConfirmModal, Table, Tabs, TabsList, TabsTrigger, toast } from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components'
 import { BrowserOpenURL } from '../../../wailsjs/runtime/runtime'
 import {
@@ -24,7 +24,6 @@ import {
 import type { S3BackupFile, S3Connection } from '../channels/s3/api'
 import { normalizeBackupPackageInfo, type BackupPackageInfo } from '../packageInfo'
 import { ProfilePackageConflictModal } from './ProfilePackageConflictModal'
-import { ProfilePackagePasswordModal } from './ProfilePackagePasswordModal'
 import { importBrowserProfilePackageWithOptions } from '../../browser/api/profiles'
 import type { BrowserProfilePackageImportAction, BrowserProfilePackageImportPreview } from '../../browser/types'
 
@@ -283,9 +282,6 @@ export function BackupHistoryTable({
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
   const [profileImportItem, setProfileImportItem] = useState<BackupHistoryItem | null>(null)
   const [profileImportBusy, setProfileImportBusy] = useState(false)
-  const [pendingProfileImport, setPendingProfileImport] = useState<{ item: BackupHistoryItem; preview: BrowserProfilePackageImportPreview; actions: BrowserProfilePackageImportAction[] } | null>(null)
-  const [portableSessionPasswordMode, setPortableSessionPasswordMode] = useState<'import' | null>(null)
-  const [portableSessionPasswordError, setPortableSessionPasswordError] = useState('')
   const [openingLocationId, setOpeningLocationId] = useState('')
   const [error, setError] = useState('')
   const [localDirectory, setLocalDirectory] = useState('')
@@ -298,8 +294,8 @@ export function BackupHistoryTable({
   const localItemsRef = useRef<BackupHistoryItem[]>([])
 
   useEffect(() => {
-    onBusyChange?.(busy === 'restore-merge' || busy === 'download' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || portableSessionPasswordMode !== null || pendingProfileImport !== null)
-  }, [busy, onBusyChange, pendingProfileImport, pendingRestoreItem, portableSessionPasswordMode, profileImportBusy, profileImportPreview, restoreConfirming])
+    onBusyChange?.(busy === 'restore-merge' || busy === 'download' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy)
+  }, [busy, onBusyChange, pendingRestoreItem, profileImportBusy, profileImportPreview, restoreConfirming])
 
   const mergeHistoryItems = (
     openListFiles: OpenListBackupFile[],
@@ -668,7 +664,6 @@ export function BackupHistoryTable({
     item: BackupHistoryItem,
     preview: BrowserProfilePackageImportPreview,
     actions: BrowserProfilePackageImportAction[],
-    portableSessionPassword = '',
   ) => {
     setProfileImportPreview(null)
     setProfileImportItem(null)
@@ -677,18 +672,12 @@ export function BackupHistoryTable({
     setRestoringItemId(item.id)
     setError('')
     try {
-      const result = await importBrowserProfilePackageWithOptions(preview.zipPath, 'new', true, actions, portableSessionPassword)
+      const result = await importBrowserProfilePackageWithOptions(preview.zipPath, 'new', true, actions)
       if (!result.cancelled) {
-        setPortableSessionPasswordMode(null)
-        setPendingProfileImport(null)
-        setPortableSessionPasswordError('')
         showProfileImportResult(item, result)
       }
     } catch (importError) {
       const message = errorMessage(importError, `${sourceLabel(item.source)}实例恢复失败`)
-      if (portableSessionPassword) {
-        setPortableSessionPasswordError(message)
-      }
       setError(message)
       toast.error(message)
     } finally {
@@ -696,23 +685,6 @@ export function BackupHistoryTable({
       setBusy('none')
       setRestoringItemId('')
     }
-  }
-
-  const closePortableSessionPasswordModal = () => {
-    if (profileImportBusy) return
-    setPortableSessionPasswordMode(null)
-    setPortableSessionPasswordError('')
-    setPendingProfileImport(null)
-  }
-
-  const confirmPortableSessionPassword = (password: string) => {
-    if (!pendingProfileImport) return
-    void executeProfileImport(
-      pendingProfileImport.item,
-      pendingProfileImport.preview,
-      pendingProfileImport.actions,
-      password,
-    )
   }
 
   const handleRestore = async (item: BackupHistoryItem) => {
@@ -876,12 +848,11 @@ export function BackupHistoryTable({
     {
       key: 'name',
       title: '备份文件',
-      width: 280,
       render: value => {
         const name = String(value || '').trim()
         return (
           <span
-            className="block max-w-[280px] truncate text-[var(--color-text-primary)]"
+            className="block max-w-[240px] truncate text-[var(--color-text-primary)]"
             title={name || undefined}
           >
             {name || '-'}
@@ -891,22 +862,22 @@ export function BackupHistoryTable({
     },
     {
       key: 'packageType',
-      title: '备份类型',
-      width: 180,
+      title: '类型',
+      width: '120px',
       render: (_value, item) => renderBackupPackageType(item),
     },
     {
       key: 'profileNames',
-      title: '备份内容',
-      width: 240,
+      title: '内容',
+      width: '180px',
       render: (_value, item) => renderBackupPackageContent(item),
     },
     {
       key: 'source',
       title: '来源',
-      width: 120,
+      width: '96px',
       render: value => (
-        <span className="inline-flex items-center gap-1.5 text-[var(--color-text-secondary)]">
+        <span className="inline-flex items-center gap-1.5 text-[13px] text-[var(--color-text-secondary)] whitespace-nowrap">
           {value === 'openlist'
             ? <Cloud className="h-4 w-4" />
             : value === 's3'
@@ -919,20 +890,20 @@ export function BackupHistoryTable({
     {
       key: 'modifiedAt',
       title: '备份时间',
-      width: 190,
-      render: value => formatModifiedAt(String(value || '')),
+      width: '156px',
+      render: value => <span className="font-mono-data text-[13px] text-[#475467] whitespace-nowrap">{formatModifiedAt(String(value || ''))}</span>,
     },
     {
       key: 'size',
       title: '大小',
-      width: 110,
+      width: '96px',
       align: 'right',
-      render: value => formatSize(Number(value) || 0),
+      render: value => <span className="font-mono-data text-[13px] text-[#475467] whitespace-nowrap">{formatSize(Number(value) || 0)}</span>,
     },
     {
       key: 'location',
       title: '位置',
-      width: 280,
+      width: '190px',
       render: (value, item) => {
         const location = String(value || '').trim()
         if (!location) return '—'
@@ -940,18 +911,18 @@ export function BackupHistoryTable({
           return <span className="text-[var(--color-error)]" title={item.metadataError}>同名 JSON，ZIP 缺失</span>
         }
         if (item.source === 's3') {
-          return <span className="block max-w-[320px] truncate text-[var(--color-text-secondary)]" title={location}>{location}</span>
+          return <span className="block max-w-[200px] truncate text-[13px] text-[var(--color-text-secondary)]" title={location}>{location}</span>
         }
         return (
           <button
             type="button"
-            className="group inline-flex max-w-full min-w-0 items-center gap-1 text-left text-[var(--color-accent)] hover:underline disabled:cursor-wait disabled:opacity-60"
+            className="group inline-flex max-w-full min-w-0 items-center gap-1 text-left text-[13px] text-[var(--color-accent)] hover:underline disabled:cursor-wait disabled:opacity-60"
             title={`打开备份地址：${location}`}
-             aria-label={`打开${sourceLabel(item.source)}备份地址`}
+            aria-label={`打开${sourceLabel(item.source)}备份地址`}
             onClick={() => { void handleOpenLocation(item) }}
             disabled={openingLocationId === item.id}
           >
-            <span className="block max-w-[290px] truncate">{location}</span>
+            <span className="block max-w-[170px] truncate">{location}</span>
             <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70 group-hover:opacity-100" />
           </button>
         )
@@ -960,15 +931,14 @@ export function BackupHistoryTable({
     {
       key: 'actions',
       title: '操作',
-      width: 220,
+      width: '176px',
       align: 'right',
       render: (_value, item) => (
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="inline-flex items-center justify-end gap-2">
           {item.source !== 'local' && (
             <Button
               size="sm"
               variant="primary"
-              className="!border-[var(--color-accent)] !bg-[var(--color-accent)] !text-[var(--color-text-inverse)] hover:!bg-[var(--color-accent-hover)] disabled:!opacity-60"
               onClick={() => requestDownload(item)}
               loading={downloadingItemId === item.id}
               disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy}
@@ -981,10 +951,9 @@ export function BackupHistoryTable({
           <Button
             size="sm"
             variant="secondary"
-            className="!border-[var(--color-border-strong)] !bg-[var(--color-bg-muted)] !text-[var(--color-text-primary)] hover:!bg-[var(--color-border-default)] disabled:!opacity-60"
             onClick={() => requestRestore(item)}
             loading={restoringItemId === item.id}
-              disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || downloadingItemId !== '' || item.metadataOrphan === true}
+            disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || downloadingItemId !== '' || item.metadataOrphan === true}
           >
             合并恢复
           </Button>
@@ -995,41 +964,29 @@ export function BackupHistoryTable({
 
   return (
     <Card padding="none">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-default)] px-4 py-2.5">
-        <div
-          className="min-w-[240px] flex-1"
-          role="tablist"
-          aria-label="备份来源"
-        >
-          <div className="grid grid-cols-3 gap-0.5 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)] p-0.5">
-          {filterItems.map(filterItem => (
-            <button
-              key={filterItem.key}
-              type="button"
-              role="tab"
-              aria-selected={filter === filterItem.key}
-              onClick={() => handleFilterChange(filterItem.key)}
-              disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocationId !== ''}
-              className={`flex h-8 min-w-0 items-center justify-center whitespace-nowrap rounded-lg px-3 text-sm font-medium transition-colors duration-200 disabled:cursor-wait disabled:opacity-60 ${
-                filter === filterItem.key
-                  ? '!bg-[#0f172a] !text-white shadow-sm [-webkit-text-fill-color:#ffffff]'
-                  : 'bg-transparent text-[var(--color-text-primary)] hover:bg-[var(--color-bg-surface)] hover:text-[var(--color-text-primary)]'
-              }`}
-            >
-              {filterItem.label}
-            </button>
-          ))}
-          </div>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border-muted)] px-5 py-3">
+        <Tabs value={filter} onValueChange={(value) => handleFilterChange(value as BackupHistoryFilter)}>
+          <TabsList size="sm" aria-label="备份来源">
+            {filterItems.map(filterItem => (
+              <TabsTrigger
+                key={filterItem.key}
+                value={filterItem.key}
+                disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocationId !== ''}
+              >
+                {filterItem.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
         <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
           {actions}
-          <Button size="sm" variant="secondary" className="!border-[var(--color-border-default)] !bg-[var(--color-bg-muted)] !text-[var(--color-text-primary)] hover:!border-[var(--color-border-strong)] hover:!bg-[var(--color-border-default)]" onClick={handleRefresh} loading={busy === 'list'} disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocationId !== ''}>
-            <RefreshCw className="h-4 w-4" />
+          <Button size="sm" variant="secondary" onClick={handleRefresh} loading={busy === 'list'} disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocationId !== ''}>
+            <RefreshCw className="h-3.5 w-3.5" />
             刷新
           </Button>
         </div>
       </div>
-      <div className="space-y-3 p-4">
+      <div className="space-y-3 p-5">
         {error && <p role="alert" className="text-sm text-[var(--color-error)]">{error}</p>}
         <Table
           columns={tableColumns}
@@ -1042,7 +999,7 @@ export function BackupHistoryTable({
               ? (activeConnection ? '暂无 OpenList 备份' : '请先配置 OpenList')
               : (activeS3Connection ? '暂无 S3 备份' : '请先配置 S3')}
           className="w-full"
-          tableMinWidth={1620}
+          tableMinWidth={1020}
           maxHeight="none"
          />
       </div>
@@ -1077,25 +1034,9 @@ export function BackupHistoryTable({
         }}
         onConfirm={(actions) => {
           if (profileImportItem && profileImportPreview) {
-            if (profileImportPreview.portableSessionAvailable) {
-              setPendingProfileImport({ item: profileImportItem, preview: profileImportPreview, actions })
-              setPortableSessionPasswordError('')
-              setProfileImportPreview(null)
-              setProfileImportItem(null)
-              setPortableSessionPasswordMode('import')
-              return
-            }
             void executeProfileImport(profileImportItem, profileImportPreview, actions)
           }
         }}
-      />
-      <ProfilePackagePasswordModal
-        open={portableSessionPasswordMode !== null}
-        mode="import"
-        busy={profileImportBusy}
-        error={portableSessionPasswordError}
-        onClose={closePortableSessionPasswordModal}
-        onConfirm={confirmPortableSessionPassword}
       />
     </Card>
   )

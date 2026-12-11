@@ -15,32 +15,11 @@ type directProxyBridgeSpec struct {
 	Password string
 }
 
+// RequiresLocalProxyBridgeForBrowser returns true for http/https/socks5 proxies with credentials,
+// because Chromium --proxy-server silently drops embedded username/password credentials.
 func RequiresLocalProxyBridgeForBrowser(src string) bool {
 	spec, err := parseDirectProxyBridgeSpec(src)
 	return err == nil && spec != nil
-}
-
-func buildDirectProxyBridgeOutbound(src string) (map[string]interface{}, bool, error) {
-	spec, err := parseDirectProxyBridgeSpec(src)
-	if err != nil {
-		return nil, false, err
-	}
-	if spec == nil {
-		return nil, false, nil
-	}
-
-	if spec.Scheme == "socks5" || spec.Scheme == "http" || spec.Scheme == "https" {
-		return chainSocks5Outbound(chainSocks5Hop{
-			Protocol: spec.Scheme,
-			Server:   spec.Server,
-			Port:     spec.Port,
-			Username: spec.Username,
-			Password: spec.Password,
-			TLS:      spec.Scheme == "https",
-		}, "proxy-out", ""), true, nil
-	}
-
-	return nil, false, nil
 }
 
 func parseDirectProxyBridgeSpec(src string) (*directProxyBridgeSpec, error) {
@@ -49,11 +28,18 @@ func parseDirectProxyBridgeSpec(src string) (*directProxyBridgeSpec, error) {
 		return nil, nil
 	}
 	lowerRaw := strings.ToLower(raw)
-	if !strings.HasPrefix(lowerRaw, "http://") && !strings.HasPrefix(lowerRaw, "https://") && !strings.HasPrefix(lowerRaw, "socks5://") {
+	if !strings.HasPrefix(lowerRaw, "http://") &&
+		!strings.HasPrefix(lowerRaw, "https://") &&
+		!strings.HasPrefix(lowerRaw, "socks5://") &&
+		!strings.HasPrefix(lowerRaw, "socks5h://") {
 		return nil, nil
 	}
+	normalized := raw
+	if strings.HasPrefix(lowerRaw, "socks5h://") {
+		normalized = "socks5://" + raw[len("socks5h://"):]
+	}
 
-	parsed, err := url.Parse(raw)
+	parsed, err := url.Parse(normalized)
 	if err != nil {
 		return nil, fmt.Errorf("代理地址解析失败: %w", err)
 	}

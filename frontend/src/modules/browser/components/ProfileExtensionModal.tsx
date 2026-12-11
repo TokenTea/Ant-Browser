@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Button, Modal, toast } from '../../../shared/components'
+import { Button, Checkbox, Modal, toast } from '../../../shared/components'
 import type { BrowserExtension, BrowserProfile } from '../types'
 import {
   fetchBrowserExtensions,
@@ -73,7 +73,8 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
       open={open}
       onClose={onClose}
       title={profile ? `插件配置：${profile.profileName}` : '插件配置'}
-      width="640px"
+      size="lg"
+      height="min(560px, 84vh)"
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -82,37 +83,34 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
       )}
     >
       <div className="space-y-3">
-        <label className="flex items-center justify-between rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-3 py-2">
+        <label className="flex cursor-pointer items-center justify-between rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-3 py-2">
           <span className="text-sm text-[var(--color-text-primary)]">手动设置本实例</span>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={configured}
-            onChange={(event) => setConfigured(event.target.checked)}
-            className="h-4 w-4 rounded accent-[var(--color-accent)]"
+            onChange={setConfigured}
           />
         </label>
 
         {!configured ? (
           defaultInstallCount === 0 && extensions.length > 0 ? (
-            <div className="rounded-xl border border-[var(--color-warning)] bg-[var(--color-bg-muted)] px-4 py-5 text-sm text-[var(--color-warning)]">
+            <div className="rounded-lg border border-[var(--color-warning)] bg-[var(--color-bg-primary)] px-4 py-5 text-sm text-[var(--color-warning)]">
               当前没有任何插件勾选「默认安装」，本实例启动时不会安装任何插件。需要插件请打开手动设置并勾选，或到插件包管理为插件勾选「默认安装」。
             </div>
           ) : (
-            <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-5 text-sm text-[var(--color-text-muted)]">
+            <div className="rounded-lg border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-5 text-sm text-[var(--color-text-muted)]">
               当前实例继承“默认安装”插件（共 {defaultInstallCount} 个）。打开手动设置后，只写入下方勾选的插件。
             </div>
           )
         ) : null}
 
-        <div className="max-h-[360px] space-y-2 overflow-auto pr-1">
+        <div className="space-y-2">
           {extensions.map((extension) => (
-            <label key={extension.extensionId} className={`flex items-start gap-3 rounded-xl border border-[var(--color-border-default)] px-3 py-2 ${configured ? 'bg-[var(--color-bg-surface)]' : 'bg-[var(--color-bg-muted)] opacity-70'}`}>
-              <input
-                type="checkbox"
+            <label key={extension.extensionId} className={`flex cursor-pointer items-start gap-3 rounded-lg border border-[var(--color-border-default)] px-3 py-2 ${configured ? 'bg-[var(--color-bg-surface)]' : 'bg-[var(--color-bg-primary)] opacity-70'}`}>
+              <Checkbox
                 disabled={!configured}
                 checked={selectedSet.has(extension.extensionId)}
-                onChange={(event) => toggleExtension(extension.extensionId, event.target.checked)}
-                className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--color-accent)]"
+                onChange={(checked) => toggleExtension(extension.extensionId, checked)}
+                className="mt-0.5 shrink-0"
               />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
@@ -126,7 +124,7 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
           ))}
 
           {extensions.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-6 text-center text-sm text-[var(--color-text-muted)]">
+            <div className="rounded-lg border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-6 text-center text-sm text-[var(--color-text-muted)]">
               <div>还没有安装任何插件包。</div>
               <Button size="sm" variant="secondary" className="mt-3" onClick={goToExtensionManagement}>
                 去插件包管理安装

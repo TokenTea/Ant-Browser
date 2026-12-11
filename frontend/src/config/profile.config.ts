@@ -59,42 +59,42 @@ export interface ProfilePageLocalConfig {
 
 export const profilePageConfig: ProfilePageLocalConfig = {
   remoteAuthor: {
-    // 留空时直接使用本地默认资料；需要远程作者页时再替换为真实地址。
-    // https://static.antblack.de/profile/author.json
+    // 留空时直接使用本地默认资料；需要远程维护者页时再替换为真实地址。
     // https://raw.githubusercontent.com/<user>/<repo>/main/author.json
     authorURL: '',
     timeoutMs: 1000,
   },
   defaultAuthor: {
-    name: '志字辈小蚂蚁',
-    initial: '志',
-    title: '全栈开发工程师',
-    bio: '热爱开源，专注于 Web 和桌面应用开发。致力于打造优雅、高效的开发工具和框架。',
-    location: '中国',
-    joinDate: '2020',
-    email: 'contact@antblack.dev',
-    website: 'http://blog.antblack.cn',
-    github: 'https://github.com/black-ant',
-    skills: ['Go', 'React', 'TypeScript', 'Wails', 'Node.js', 'Docker'],
+    name: 'Ant Browser',
+    initial: 'A',
+    title: '独立维护 · 宿主隔离多开指纹浏览器',
+    bio: '由 TokenTea 独立维护，专注真实宿主环境隔离、长期稳定用户画像与无远程调试端口多开管理。',
+    location: '',
+    joinDate: '',
+    email: '',
+    website: PROJECT_GITHUB_URL,
+    github: PROJECT_GITHUB_URL,
+    skills: ['Go', 'Wails', 'React', 'TypeScript', 'SQLite', 'Mihomo'],
     channels: [
       {
-        name: '掘金',
-        description: '技术文章与开发记录',
-        detail: 'juejin.cn',
-        href: 'https://juejin.cn/user/3790771822007822',
-        icon: 'book-open',
+        name: '代码仓库',
+        description: 'TokenTea 独立维护主仓',
+        detail: 'github.com/TokenTea/Ant-Browser',
+        href: PROJECT_GITHUB_URL,
+        icon: 'github',
       },
       {
-        name: '个人博客',
-        description: '独立站文章与项目归档',
-        detail: 'blog.antblack.cn',
-        href: 'http://blog.antblack.cn',
+        name: '版本发布',
+        description: '查看更新日志与安装包下载',
+        detail: 'Releases',
+        href: `${PROJECT_GITHUB_URL}/releases`,
         icon: 'globe',
       },
       {
-        name: '公众号',
-        description: '微信搜索后即可关注',
-        detail: '整理中',
+        name: '问题反馈',
+        description: '提交缺陷报告与功能建议',
+        detail: 'GitHub Issues',
+        href: `${PROJECT_GITHUB_URL}/issues`,
         icon: 'message-square',
       },
     ],
@@ -102,9 +102,9 @@ export const profilePageConfig: ProfilePageLocalConfig = {
   project: {
     name: projectConfig.name,
     introBadge: projectConfig.name,
-    introText: '是一个面向多账号隔离、代理绑定和本地环境管理的桌面浏览器工具。',
-    techStack: ['Wails', 'React', 'TypeScript'],
-    description: '项目当前聚焦浏览器实例隔离、代理池配置、浏览器内核管理、标签检索和快捷启动等核心能力，适合跨境电商、社媒运营、本地测试以及需要统一管理浏览器环境的团队场景。',
+    introText: '是一个独立维护的桌面多开指纹浏览器工作台，专注真实宿主隔离、长期稳定画像与本地化资产管理。',
+    techStack: ['Go', 'Wails', 'React', 'TypeScript', 'SQLite'],
+    description: '聚焦浏览器实例隔离、单进程 Mihomo 多跳代理链、内核能力边界管理、外部链接路由与本地/云端备份恢复，所有数据本地可控。',
     actions: [
       {
         label: '查看源码',

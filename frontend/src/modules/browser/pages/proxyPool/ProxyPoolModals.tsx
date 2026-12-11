@@ -1,4 +1,4 @@
-import { Button, FormItem, Input, Modal, Select, Table, Textarea } from '../../../../shared/components'
+import { Button, Combobox, FormItem, Input, Modal, Select, Table, Textarea } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
 import type { ProxyIPHealthResult } from '../../types'
 
@@ -12,7 +12,6 @@ import {
 export interface ProxyEditFormValue {
   proxyName: string
   proxyConfig: string
-  preferredKernel: string
   dnsServers: string
   groupName: string
 }
@@ -66,7 +65,8 @@ export function ProxyPoolPreviewModal({
       open={open}
       onClose={onClose}
       title="确认导入以下代理"
-      width="700px"
+      size="lg"
+      height="min(560px, 84vh)"
       footer={
         <>
           <Button variant="secondary" onClick={onBack}>
@@ -87,7 +87,7 @@ export function ProxyPoolPreviewModal({
         <p className="text-xs text-[var(--color-text-muted)]">
           保留 {previewList.length} 条，删除 {removedPreviewProxyNames.length} 条。删除项不会进入后续比较环节。
         </p>
-        <Table columns={previewColumns} data={previewList} rowKey="proxyId" maxHeight="380px" emptyText="无代理数据" />
+        <Table columns={previewColumns} data={previewList} rowKey="proxyId" maxHeight="none" emptyText="无代理数据" />
       </div>
     </Modal>
   )
@@ -131,7 +131,8 @@ export function ProxyPoolEditModal({
       open={open}
       onClose={onClose}
       title="编辑代理"
-      width="500px"
+      size="md"
+      height="min(620px, 84vh)"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
@@ -162,29 +163,11 @@ export function ProxyPoolEditModal({
           />
         </FormItem>
         <FormItem label="分组名称（可选）">
-          <Input
+          <Combobox
             value={editForm.groupName}
-            onChange={(event) => onChange({ groupName: event.target.value })}
-            placeholder="分组名称"
-            list="edit-proxy-groups-datalist"
-          />
-          <datalist id="edit-proxy-groups-datalist">
-            {groups.map((group) => (
-              <option key={group} value={group} />
-            ))}
-          </datalist>
-        </FormItem>
-        <FormItem label="代理内核">
-          <Select
-            value={editForm.preferredKernel || 'auto'}
-            onChange={(event) => onChange({ preferredKernel: event.target.value })}
-            options={[
-              { value: 'auto', label: '自动' },
-              { value: 'xray', label: 'Xray' },
-              { value: 'sing-box', label: 'sing-box' },
-              { value: 'mihomo', label: 'Mihomo' },
-              { value: 'mieru', label: 'mieru' },
-            ]}
+            onChange={(nextGroup) => onChange({ groupName: nextGroup })}
+            options={groups}
+            placeholder="输入或选择分组名称"
           />
         </FormItem>
         {chainEditMode ? (
@@ -370,7 +353,8 @@ export function ProxyPoolIPHealthDetailModal({
       open={open}
       onClose={onClose}
       title="IP健康原始返回"
-      width="760px"
+      size="lg"
+      height="min(580px, 84vh)"
       footer={
         <Button variant="secondary" onClick={onClose}>
           关闭
@@ -383,8 +367,8 @@ export function ProxyPoolIPHealthDetailModal({
             <div className="text-xs text-[var(--color-text-muted)]">
               代理ID：{detail.proxyId} | 来源：{detail.source} | 时间：{detail.updatedAt}
             </div>
-            {!detail.ok && <div className="text-sm text-red-500">{detail.error || '检测失败'}</div>}
-            <pre className="max-h-[420px] overflow-auto text-xs leading-5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] p-3">
+            {!detail.ok && <div className="text-sm text-[var(--color-error)]">{detail.error || '检测失败'}</div>}
+            <pre className="overflow-x-auto font-mono-data text-xs leading-5 rounded-lg bg-[var(--color-bg-secondary)] border border-[var(--color-border)] p-3">
               {JSON.stringify(detail.rawData || {}, null, 2)}
             </pre>
           </>

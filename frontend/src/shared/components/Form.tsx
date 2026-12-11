@@ -1,161 +1,625 @@
-﻿import { ReactNode, InputHTMLAttributes, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react'
-import clsx from 'clsx'
+﻿import {
+  CSSProperties,
+  Children,
+  InputHTMLAttributes,
+  MouseEventHandler,
+  ReactElement,
+  ReactNode,
+  TextareaHTMLAttributes,
+  isValidElement,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
+import * as SelectPrimitive from '@radix-ui/react-select'
+import * as SwitchPrimitive from '@radix-ui/react-switch'
+import { Check, ChevronDown, HelpCircle, Minus } from 'lucide-react'
+import { cn } from '../utils/cn'
+import { Tooltip } from './Tooltip'
 
-const SELECT_CHEVRON_DATA_URI =
-  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%2364758b' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.5 7.5 4.5 4.5 4.5-4.5'/%3E%3C/svg%3E")`
+const RADIX_EMPTY_VALUE = '__RADIX_EMPTY_VALUE__'
 
+function toRadixValue(val: string): string {
+  return val === '' ? RADIX_EMPTY_VALUE : val
+}
+
+function fromRadixValue(val: string): string {
+  return val === RADIX_EMPTY_VALUE ? '' : val
+}
+
+function hasFlexGrowClass(className?: string): boolean {
+  return /\bflex-1\b/.test(className || '')
+}
+
+function hasWidthClass(className?: string): boolean {
+  return /(^|\s)(?:[a-z0-9-]+:)*w-/.test(className || '')
+}
+
+// 表单项容器
 interface FormItemProps {
   label?: ReactNode
-  required?: boolean
   hint?: string
+  required?: boolean
   error?: string
   children: ReactNode
   className?: string
 }
 
-export function FormItem({ label, required, hint, error, children, className }: FormItemProps) {
+export function FormItem({ label, hint, required, error, children, className }: FormItemProps) {
   return (
-    <div className={clsx('space-y-1.5', className)}>
+    <div className={cn('space-y-2', className)}>
       {label && (
-        <div className="flex items-center gap-1 text-sm font-medium text-[var(--color-text-secondary)]">
-          <span>
-            {label}
-            {required && <span className="text-[var(--color-error)] ml-0.5">*</span>}
-          </span>
+        <label className="flex items-center gap-1.5 text-[14px] font-medium text-[#101828]">
+          <span className={typeof label === 'string' ? 'min-w-0' : 'flex-1 min-w-0'}>{label}</span>
+          {required && <span className="text-[#DC2626]">*</span>}
           {hint && (
-            <span className="group relative inline-flex" tabIndex={0} aria-label={hint} title={hint}>
-              <span className="flex h-4 w-4 cursor-help items-center justify-center rounded-full border border-[var(--color-border-muted)] text-[10px] font-semibold leading-none text-[var(--color-text-muted)]">?</span>
-              <span className="pointer-events-none absolute left-0 top-5 z-50 hidden w-64 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-3 py-2 text-xs font-normal leading-5 text-[var(--color-text-secondary)] shadow-lg group-hover:block group-focus:block">
-                {hint}
-              </span>
-            </span>
+            <Tooltip content={hint} side="top">
+              <button
+                type="button"
+                className="inline-flex items-center text-[#667085] hover:text-[#101828] focus:outline-none"
+                aria-label={hint}
+              >
+                <HelpCircle className="w-4 h-4" />
+              </button>
+            </Tooltip>
           )}
-        </div>
+        </label>
       )}
       {children}
-      {error && <p className="text-xs text-[var(--color-error)]">{error}</p>}
+      {error && <p className="text-[12px] text-[#DC2626]">{error}</p>}
     </div>
   )
 }
 
+// 输入框
 interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: boolean
 }
 
 export function Input({ error, className, ...props }: InputProps) {
+  const flexGrow = hasFlexGrowClass(className) && !hasWidthClass(className)
   return (
     <input
-      className={clsx(
-        'block h-9 px-3 text-sm',
-        'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)]',
-        'border border-[var(--color-border-default)] rounded-lg',
-        'placeholder:text-[var(--color-text-muted)]',
-        'focus:outline-none focus:border-[var(--color-border-strong)] focus:ring-1 focus:ring-[var(--color-border-strong)]',
-        'disabled:bg-[var(--color-bg-muted)] disabled:text-[var(--color-text-muted)] disabled:cursor-not-allowed',
-        'transition-colors duration-150',
-        error && 'border-[var(--color-error)] focus:border-[var(--color-error)] focus:ring-[var(--color-error)]',
-        // 默认宽度自适应，可通过 className 覆盖
-        !className?.includes('w-') && 'w-full',
-        className
+      className={cn(
+        !flexGrow && 'w-full',
+        flexGrow && 'min-w-0',
+        'h-9 px-3 text-[14px] rounded-[6px] border transition-colors duration-150',
+        'bg-[#FFFFFF] text-[#101828] placeholder-[#98A2B3]',
+        'focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20',
+        error
+          ? 'border-[#DC2626] focus:border-[#DC2626]'
+          : 'border-[#D0D5DD] hover:border-[#98A2B3] focus:border-[#2563EB]',
+        props.disabled && 'bg-[#F5F6F8] text-[#667085] cursor-not-allowed',
+        className,
       )}
       {...props}
     />
   )
 }
 
-interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
-  error?: boolean
-  options: { value: string; label: string }[]
+// Radix UI 下拉选择框
+export interface SelectOption {
+  value: string
+  label: string
+  disabled?: boolean
+  description?: string
+  rightText?: string
+  rightClassName?: string
 }
 
-export function Select({ error, options, className, style, ...props }: SelectProps) {
+interface SelectProps {
+  options?: SelectOption[]
+  children?: ReactNode
+  value?: string | number
+  defaultValue?: string | number
+  onValueChange?: (value: string) => void
+  onChange?: (event: { target: { value: string }; currentTarget: { value: string } }) => void
+  placeholder?: string
+  disabled?: boolean
+  error?: boolean
+  className?: string
+  style?: CSSProperties
+  id?: string
+  name?: string
+  'aria-label'?: string
+  title?: string
+}
+
+function extractNodeText(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node)
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractNodeText).join('')
+  }
+  if (isValidElement(node)) {
+    const props = node.props as { children?: ReactNode }
+    return extractNodeText(props.children)
+  }
+  return ''
+}
+
+function extractOptionsFromChildren(children: ReactNode): SelectOption[] {
+  const result: SelectOption[] = []
+  Children.forEach(children, (child) => {
+    if (!isValidElement(child)) return
+    const element = child as ReactElement<{
+      value?: string | number
+      disabled?: boolean
+      children?: ReactNode
+    }>
+    if (element.type === 'option') {
+      const rawValue = element.props.value !== undefined ? String(element.props.value) : extractNodeText(element.props.children)
+      const label = extractNodeText(element.props.children) || rawValue
+      result.push({
+        value: rawValue,
+        label,
+        disabled: Boolean(element.props.disabled),
+      })
+      return
+    }
+    if (element.type === 'optgroup' && element.props.children) {
+      result.push(...extractOptionsFromChildren(element.props.children))
+    }
+  })
+  return result
+}
+
+export function Select({
+  options,
+  children,
+  value,
+  defaultValue,
+  onValueChange,
+  onChange,
+  placeholder = '请选择',
+  disabled = false,
+  error = false,
+  className,
+  style,
+  id,
+  name,
+  'aria-label': ariaLabel,
+  title,
+}: SelectProps) {
+  const resolvedOptions = options ?? extractOptionsFromChildren(children)
+  const normalizedValue = value !== undefined ? toRadixValue(String(value)) : undefined
+  const normalizedDefaultValue =
+    defaultValue !== undefined ? toRadixValue(String(defaultValue)) : undefined
+
+  const flexGrow = hasFlexGrowClass(className)
+  const explicitWidth = hasWidthClass(className) || Boolean(style?.width)
+
+  const handleValueChange = (nextRadixVal: string) => {
+    const realValue = fromRadixValue(nextRadixVal)
+    onValueChange?.(realValue)
+    onChange?.({
+      target: { value: realValue },
+      currentTarget: { value: realValue },
+    })
+  }
+
   return (
-    <select
-      className={clsx(
-        'block h-9 appearance-none px-3 pr-10 text-sm',
-        'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)]',
-        'border border-[var(--color-border-default)] rounded-lg',
-        'shadow-[var(--shadow-xs)]',
-        'hover:border-[var(--color-border-strong)]',
-        'focus:outline-none focus:border-[var(--color-border-strong)] focus:ring-1 focus:ring-[var(--color-border-strong)]',
-        'disabled:bg-[var(--color-bg-muted)] disabled:text-[var(--color-text-muted)] disabled:cursor-not-allowed',
-        'transition-colors duration-150',
-        'cursor-pointer',
-        error && 'border-[var(--color-error)] focus:border-[var(--color-error)] focus:ring-[var(--color-error)]',
-        // 默认宽度自适应，可通过 className 覆盖
-        !className?.includes('w-') && 'w-full',
-        className
-      )}
-      style={{
-        backgroundImage: SELECT_CHEVRON_DATA_URI,
-        backgroundRepeat: 'no-repeat',
-        backgroundPosition: 'right 0.8rem center',
-        backgroundSize: '0.95rem 0.95rem',
-        ...style,
-      }}
-      {...props}
+    <SelectPrimitive.Root
+      value={normalizedValue}
+      defaultValue={normalizedDefaultValue}
+      onValueChange={handleValueChange}
+      disabled={disabled}
+      name={name}
     >
-      {options.map((opt) => (
-        <option key={opt.value} value={opt.value}>
-          {opt.label}
-        </option>
-      ))}
-    </select>
+      <SelectPrimitive.Trigger
+        id={id}
+        style={style}
+        aria-label={ariaLabel}
+        title={title}
+        className={cn(
+          'inline-flex h-9 items-center justify-between gap-2 px-3 text-[14px] rounded-[6px] border transition-colors duration-150',
+          !flexGrow && 'shrink-0',
+          !flexGrow && !explicitWidth && 'w-full',
+          flexGrow && 'min-w-0',
+          'bg-[#FFFFFF] text-[#101828] text-left',
+          'focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20',
+          'data-[placeholder]:text-[#98A2B3]',
+          error
+            ? 'border-[#DC2626] focus:border-[#DC2626]'
+            : 'border-[#D0D5DD] hover:border-[#98A2B3] focus:border-[#2563EB]',
+          disabled && 'bg-[#F5F6F8] text-[#667085] cursor-not-allowed opacity-75',
+          className,
+        )}
+      >
+        <span className="truncate flex-1 min-w-0">
+          <SelectPrimitive.Value placeholder={placeholder} />
+        </span>
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown className="w-4 h-4 text-[#667085] shrink-0" />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={4}
+          className="z-[9995] min-w-[var(--radix-select-trigger-width)] max-w-[440px] max-h-[280px] overflow-hidden rounded-[6px] border border-[#E4E7EC] bg-[#FFFFFF] text-[#101828] shadow-[0_10px_25px_-5px_rgba(16,24,40,0.12),0_4px_10px_-3px_rgba(16,24,40,0.06)]"
+        >
+          <SelectPrimitive.Viewport className="p-1 max-h-[272px] overflow-y-auto">
+            {resolvedOptions.map((opt) => (
+              <SelectPrimitive.Item
+                key={opt.value === '' ? RADIX_EMPTY_VALUE : opt.value}
+                value={toRadixValue(opt.value)}
+                disabled={opt.disabled}
+                className={cn(
+                  'relative flex w-full cursor-pointer select-none items-center justify-between gap-2 rounded-[5px] py-2 pl-8 pr-3 text-[14px] outline-none transition-colors duration-100',
+                  'text-[#101828] focus:bg-[#F5F6F8] focus:text-[#101828]',
+                  'data-[state=checked]:font-medium data-[state=checked]:text-[#1D4ED8]',
+                  'data-[disabled]:pointer-events-none data-[disabled]:opacity-45',
+                )}
+              >
+                <span className="absolute left-2.5 flex h-4 w-4 items-center justify-center">
+                  <SelectPrimitive.ItemIndicator>
+                    <Check className="w-4 h-4 text-[#2563EB]" />
+                  </SelectPrimitive.ItemIndicator>
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+                  {opt.description && (
+                    <span className="block truncate text-[12px] font-normal text-[#667085]">
+                      {opt.description}
+                    </span>
+                  )}
+                </span>
+                {opt.rightText && (
+                  <span className={cn('shrink-0 font-mono-data text-[12px] text-[#667085]', opt.rightClassName)}>
+                    {opt.rightText}
+                  </span>
+                )}
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
   )
 }
 
+// 可输入且带 Portal 下拉建议的组合输入框（替代原生 datalist 与非 Portal 下拉）
+export interface ComboboxOption {
+  value: string
+  label?: string
+  description?: string
+}
+
+interface ComboboxProps {
+  value: string
+  onChange: (value: string) => void
+  options: Array<string | ComboboxOption>
+  placeholder?: string
+  disabled?: boolean
+  error?: boolean
+  className?: string
+  id?: string
+  'aria-label'?: string
+}
+
+export function Combobox({
+  value,
+  onChange,
+  options,
+  placeholder = '请输入或选择',
+  disabled = false,
+  error = false,
+  className,
+  id,
+  'aria-label': ariaLabel,
+}: ComboboxProps) {
+  const [open, setOpen] = useState(false)
+  const [highlightedIndex, setHighlightedIndex] = useState(0)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const normalizedOptions = useMemo<ComboboxOption[]>(
+    () =>
+      options.map((opt) =>
+        typeof opt === 'string'
+          ? { value: opt, label: opt }
+          : { ...opt, label: opt.label ?? opt.value },
+      ),
+    [options],
+  )
+
+  const filteredOptions = useMemo(() => {
+    const keyword = value.trim().toLowerCase()
+    if (!keyword) return normalizedOptions
+    const matches = normalizedOptions.filter(
+      (opt) =>
+        opt.value.toLowerCase().includes(keyword) ||
+        (opt.label && opt.label.toLowerCase().includes(keyword)) ||
+        (opt.description && opt.description.toLowerCase().includes(keyword)),
+    )
+    return matches.length > 0 ? matches : normalizedOptions
+  }, [normalizedOptions, value])
+
+  useEffect(() => {
+    setHighlightedIndex(0)
+  }, [filteredOptions.length, open])
+
+  const flexGrow = hasFlexGrowClass(className) && !hasWidthClass(className)
+
+  const selectOption = (optValue: string) => {
+    onChange(optValue)
+    setOpen(false)
+  }
+
+  return (
+    <PopoverPrimitive.Root open={open && !disabled} onOpenChange={setOpen}>
+      <PopoverPrimitive.Anchor asChild>
+        <div className={cn('relative', !flexGrow && 'w-full', flexGrow && 'flex-1 min-w-0', className)}>
+          <input
+            ref={inputRef}
+            id={id}
+            type="text"
+            value={value}
+            disabled={disabled}
+            aria-label={ariaLabel}
+            aria-expanded={open}
+            aria-autocomplete="list"
+            placeholder={placeholder}
+            onFocus={() => {
+              if (!disabled && normalizedOptions.length > 0) setOpen(true)
+            }}
+            onChange={(event) => {
+              onChange(event.target.value)
+              if (!open && normalizedOptions.length > 0) setOpen(true)
+            }}
+            onKeyDown={(event) => {
+              if (!open) {
+                if (event.key === 'ArrowDown' && normalizedOptions.length > 0) {
+                  event.preventDefault()
+                  setOpen(true)
+                }
+                return
+              }
+              if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                setHighlightedIndex((prev) =>
+                  filteredOptions.length > 0 ? (prev + 1) % filteredOptions.length : 0,
+                )
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                setHighlightedIndex((prev) =>
+                  filteredOptions.length > 0
+                    ? (prev - 1 + filteredOptions.length) % filteredOptions.length
+                    : 0,
+                )
+              } else if (event.key === 'Enter' && filteredOptions[highlightedIndex]) {
+                event.preventDefault()
+                selectOption(filteredOptions[highlightedIndex].value)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                setOpen(false)
+              }
+            }}
+            className={cn(
+              'w-full h-9 pl-3 pr-8 text-[14px] rounded-[6px] border transition-colors duration-150',
+              'bg-[#FFFFFF] text-[#101828] placeholder-[#98A2B3]',
+              'focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20',
+              error
+                ? 'border-[#DC2626] focus:border-[#DC2626]'
+                : 'border-[#D0D5DD] hover:border-[#98A2B3] focus:border-[#2563EB]',
+              disabled && 'bg-[#F5F6F8] text-[#667085] cursor-not-allowed',
+            )}
+          />
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled || normalizedOptions.length === 0}
+            aria-label="展开备选项"
+            onClick={() => {
+              if (disabled || normalizedOptions.length === 0) return
+              setOpen((prev) => !prev)
+              inputRef.current?.focus()
+            }}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded-[4px] text-[#667085] hover:bg-[#F5F6F8] hover:text-[#101828] disabled:opacity-40"
+          >
+            <ChevronDown className={cn('w-4 h-4 transition-transform duration-150', open && 'rotate-180')} />
+          </button>
+        </div>
+      </PopoverPrimitive.Anchor>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          align="start"
+          sideOffset={4}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="z-[9995] w-[var(--radix-popover-trigger-width)] max-h-[240px] overflow-y-auto rounded-[6px] border border-[#E4E7EC] bg-[#FFFFFF] p-1 text-[#101828] shadow-[0_10px_25px_-5px_rgba(16,24,40,0.12),0_4px_10px_-3px_rgba(16,24,40,0.06)] outline-none"
+        >
+          {filteredOptions.length === 0 ? (
+            <div className="px-3 py-2 text-[13px] text-[#667085]">暂无备选项</div>
+          ) : (
+            filteredOptions.map((opt, idx) => {
+              const selected = opt.value === value
+              const highlighted = idx === highlightedIndex
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseEnter={() => setHighlightedIndex(idx)}
+                  onClick={() => selectOption(opt.value)}
+                  className={cn(
+                    'flex w-full items-center justify-between gap-2 rounded-[5px] px-2.5 py-1.5 text-left text-[13px] transition-colors',
+                    highlighted ? 'bg-[#F5F6F8] text-[#101828]' : 'text-[#101828]',
+                    selected && 'font-medium text-[#1D4ED8]',
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="block truncate">{opt.label}</span>
+                    {opt.description && (
+                      <span className="block truncate text-[12px] font-normal text-[#667085]">
+                        {opt.description}
+                      </span>
+                    )}
+                  </span>
+                  {selected && <Check className="w-3.5 h-3.5 shrink-0 text-[#2563EB]" />}
+                </button>
+              )
+            })
+          )}
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
+  )
+}
+
+// 文本域
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   error?: boolean
 }
 
 export function Textarea({ error, className, ...props }: TextareaProps) {
+  const flexGrow = hasFlexGrowClass(className) && !hasWidthClass(className)
   return (
     <textarea
-      className={clsx(
-        'block w-full px-3 py-2 text-sm',
-        'bg-[var(--color-bg-surface)] text-[var(--color-text-primary)]',
-        'border border-[var(--color-border-default)] rounded-lg',
-        'placeholder:text-[var(--color-text-muted)]',
-        'focus:outline-none focus:border-[var(--color-border-strong)] focus:ring-1 focus:ring-[var(--color-border-strong)]',
-        'disabled:bg-[var(--color-bg-muted)] disabled:text-[var(--color-text-muted)] disabled:cursor-not-allowed',
-        'transition-colors duration-150 resize-none',
-        error && 'border-[var(--color-error)] focus:border-[var(--color-error)] focus:ring-[var(--color-error)]',
-        className
+      className={cn(
+        !flexGrow && 'w-full',
+        flexGrow && 'min-w-0',
+        'px-3 py-2.5 text-[14px] rounded-[6px] border transition-colors duration-150',
+        'bg-[#FFFFFF] text-[#101828] placeholder-[#98A2B3]',
+        'focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20',
+        error
+          ? 'border-[#DC2626] focus:border-[#DC2626]'
+          : 'border-[#D0D5DD] hover:border-[#98A2B3] focus:border-[#2563EB]',
+        className,
       )}
       {...props}
     />
   )
 }
 
+// 统一复选框原语
+interface CheckboxProps {
+  checked: boolean
+  indeterminate?: boolean
+  onChange: (checked: boolean) => void
+  onClick?: MouseEventHandler<HTMLElement>
+  disabled?: boolean
+  label?: ReactNode
+  'aria-label'?: string
+  title?: string
+  className?: string
+}
+
+export function Checkbox({
+  checked,
+  indeterminate = false,
+  onChange,
+  onClick,
+  disabled = false,
+  label,
+  'aria-label': ariaLabel,
+  title,
+  className,
+}: CheckboxProps) {
+  const box = (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={indeterminate ? 'mixed' : checked}
+      aria-label={ariaLabel}
+      title={title}
+      disabled={disabled}
+      onClick={(event) => {
+        onClick?.(event)
+        if (!disabled) {
+          onChange(!checked)
+        }
+      }}
+      className={cn(
+        'inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors duration-150',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 focus-visible:ring-offset-1',
+        checked || indeterminate
+          ? 'border-[#14171F] bg-[#14171F] text-white'
+          : 'border-[#D0D5DD] bg-[#FFFFFF] text-transparent hover:border-[#98A2B3]',
+        disabled && 'opacity-45 cursor-not-allowed',
+      )}
+    >
+      {indeterminate ? (
+        <Minus className="h-3 w-3 stroke-[2.5]" />
+      ) : checked ? (
+        <Check className="h-3 w-3 stroke-[2.5]" />
+      ) : null}
+    </button>
+  )
+
+  if (!label) {
+    return className ? <span className={cn('inline-flex items-center', className)}>{box}</span> : box
+  }
+
+  return (
+    <label
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center gap-2 whitespace-nowrap text-[14px] text-[#475467] select-none',
+        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+        className,
+      )}
+    >
+      {box}
+      <span>{label}</span>
+    </label>
+  )
+}
+
+// Radix UI 开关
 interface SwitchProps {
   checked: boolean
   onChange: (checked: boolean) => void
   disabled?: boolean
+  label?: string
   'aria-label'?: string
+  className?: string
 }
 
-export function Switch({ checked, onChange, disabled, 'aria-label': ariaLabel }: SwitchProps) {
+export function Switch({
+  checked,
+  onChange,
+  disabled,
+  label,
+  'aria-label': ariaLabel,
+  className,
+}: SwitchProps) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={clsx(
-        'relative inline-flex h-5 w-9 items-center rounded-full transition-colors duration-150',
-        'focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2',
-        checked ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-border-strong)]',
-        disabled && 'opacity-50 cursor-not-allowed'
-      )}
-    >
-      <span
-        className={clsx(
-          'inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform duration-150',
-          checked ? 'translate-x-4' : 'translate-x-0.5'
+    <div className={cn('inline-flex items-center gap-2', className)}>
+      <SwitchPrimitive.Root
+        checked={checked}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={ariaLabel || label}
+        className={cn(
+          'relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors duration-150',
+          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 focus-visible:ring-offset-1',
+          checked ? 'bg-[#2563EB]' : 'bg-[#D0D5DD]',
+          disabled && 'opacity-50 cursor-not-allowed',
         )}
-      />
-    </button>
+      >
+        <SwitchPrimitive.Thumb
+          className={cn(
+            'pointer-events-none block h-5 w-5 rounded-full bg-[#FFFFFF] shadow-sm transition-transform duration-150',
+            checked ? 'translate-x-5' : 'translate-x-0.5',
+          )}
+        />
+      </SwitchPrimitive.Root>
+      {label && (
+        <span
+          className={cn(
+            'text-[14px] text-[#101828] select-none',
+            disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+          )}
+          onClick={() => !disabled && onChange(!checked)}
+        >
+          {label}
+        </span>
+      )}
+    </div>
   )
 }

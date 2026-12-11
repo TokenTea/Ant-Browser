@@ -4,17 +4,15 @@ import {
   Globe,
   BookOpen,
   MessageSquare,
-  Calendar,
-  MapPin,
   Coffee,
-  Terminal,
   ExternalLink,
   RefreshCw,
   Download,
   AlertTriangle,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Alert, Badge, Button, Card, ConfirmModal, FormItem, Input, Modal, Progress, Select, toast } from '../../shared/components'
+import logoImage from '../../resources/images/logo.png'
+import { Alert, Badge, Button, Card, ConfirmModal, FormItem, Input, Modal, PageHeader, Progress, Select, toast } from '../../shared/components'
 import { EventsOn, Quit } from '../../wailsjs/runtime/runtime'
 import { useLayoutStore } from '../../store/layoutStore'
 import {
@@ -335,69 +333,61 @@ export function ProfilePage() {
 
   const authorInfo = pageData.author
   const projectInfo = pageData.project
-  const metaItems = [
-    {
-      label: authorInfo.location,
-      icon: MapPin,
-    },
-    {
-      label: `加入于 ${authorInfo.joinDate}`,
-      icon: Calendar,
-    },
-  ].filter((item) => item.label.trim())
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4 animate-fade-in">
-      <Card padding="lg" className="rounded-[26px]">
+    <div className="w-full max-w-[1080px] space-y-5 animate-fade-in">
+      <PageHeader title="关于" />
+      <Card padding="lg">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
-            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-[20px] bg-[#1f2d46] text-[34px] font-bold tracking-[0.08em] text-white shadow-sm">
-              {authorInfo.initial}
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#14171F] text-[22px] font-bold tracking-tight text-white">
+              <img
+                src={logoImage}
+                alt={authorInfo.name}
+                className="h-full w-full object-cover"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none'
+                  e.currentTarget.parentElement?.classList.add('fallback-logo')
+                }}
+              />
+              <span className="hidden fallback-content">{authorInfo.initial}</span>
             </div>
 
-            <div className="min-w-0 space-y-4">
-              <div className="space-y-1">
-                <h1
-                  className="text-[34px] font-bold leading-none tracking-tight text-[var(--color-text-primary)] sm:text-[38px]"
-                >
+            <div className="min-w-0 space-y-2.5">
+              <div className="space-y-0.5">
+                <h2 className="text-[18px] font-semibold leading-tight tracking-tight text-[var(--color-text-primary)]">
                   {authorInfo.name}
-                </h1>
-                <p className="text-base text-[var(--color-text-muted)]">{authorInfo.title}</p>
+                </h2>
+                <p className="text-[13px] text-[var(--color-text-muted)]">{authorInfo.title}</p>
               </div>
 
-              <p className="max-w-3xl text-[15px] leading-8 text-[var(--color-text-secondary)]">
+              <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--color-text-secondary)]">
                 {authorInfo.bio}
               </p>
 
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-3 text-sm text-[var(--color-text-muted)]">
-                {metaItems.map(({ label, icon: Icon }) => (
-                  <span key={label} className="inline-flex items-center gap-1.5">
-                    <Icon className="h-4 w-4" />
-                    {label}
-                  </span>
-                ))}
-                {authorInfo.website ? (
+              {authorInfo.website ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-[var(--color-text-muted)]">
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1.5 text-[var(--color-text-primary)] transition-colors hover:text-[var(--color-accent)]"
+                    className="inline-flex items-center gap-1.5 text-[var(--color-text-primary)] transition-colors hover:text-[#2563EB]"
                     onClick={() => openExternal(authorInfo.website)}
                   >
-                    <Globe className="h-4 w-4" />
+                    <Globe className="h-3.5 w-3.5" />
                     {stripProtocol(authorInfo.website)}
                   </button>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-3 lg:justify-end">
+          <div className="flex flex-wrap gap-2 lg:justify-end">
             {authorInfo.github ? (
               <Button
-                variant="ghost"
-                className="h-11 rounded-2xl border border-transparent px-4 text-[var(--color-text-primary)] hover:border-[var(--color-border-default)] hover:bg-[var(--color-bg-muted)]"
+                variant="secondary"
+                size="sm"
                 onClick={() => openExternal(authorInfo.github)}
               >
-                <Github className="h-4 w-4" />
+                <Github className="h-3.5 w-3.5" />
                 GitHub
               </Button>
             ) : null}
@@ -405,26 +395,26 @@ export function ProfilePage() {
         </div>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-3 grid-cols-1 md:grid-cols-2 xl:grid-cols-3">
         {authorInfo.channels.map((channel) => {
           const Icon = getIcon(channel.icon)
           const iconClassName = CHANNEL_ICON_CLASS[channel.icon || 'globe'] || 'text-[var(--color-text-primary)]'
           const content = (
             <Card
-              className="h-full rounded-[22px] border-[var(--color-border-default)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--color-border-strong)] hover:shadow-[var(--shadow-md)]"
-              padding="lg"
+              className="h-full border-[var(--color-border-muted)] transition-colors duration-150 hover:border-[var(--color-border-default)]"
+              padding="md"
             >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--color-bg-muted)]">
-                    <Icon className={`h-5 w-5 ${iconClassName}`} />
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-bg-elevated)]">
+                    <Icon className={`h-4 w-4 ${iconClassName}`} />
                   </div>
-                  <div className="space-y-1 text-left">
-                    <p className="text-[28px] font-bold leading-none text-[var(--color-text-primary)]">
+                  <div className="min-w-0 flex-1 space-y-0.5 text-left">
+                    <p className="truncate text-[15px] font-semibold leading-tight text-[var(--color-text-primary)]">
                       {channel.name}
                     </p>
-                    <p className="text-sm text-[var(--color-text-muted)]">{channel.description}</p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">{channel.detail}</p>
+                    <p className="text-[12px] text-[var(--color-text-muted)]">{channel.description}</p>
+                    <p className="truncate font-mono-data text-[12px] text-[var(--color-text-secondary)]" title={channel.detail}>{channel.detail}</p>
                   </div>
                 </div>
                 {channel.href ? <ExternalLink className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" /> : null}
@@ -433,7 +423,7 @@ export function ProfilePage() {
           )
 
           if (!channel.href) {
-            return <div key={channel.name}>{content}</div>
+            return <div key={channel.name} className="h-full">{content}</div>
           }
 
           return (
@@ -450,38 +440,26 @@ export function ProfilePage() {
         })}
       </div>
 
-      <Card
-        title="技术栈"
-        actions={<Terminal className="h-4 w-4 text-[var(--color-text-muted)]" />}
-        className="rounded-[24px]"
-        padding="lg"
-      >
-        <div className="flex flex-wrap gap-x-8 gap-y-4 text-[15px] font-semibold text-[var(--color-text-primary)]">
-          {authorInfo.skills.map((skill) => (
-            <span key={skill}>{skill}</span>
-          ))}
-        </div>
-      </Card>
-
-      <Card title="更新链路测试" className="rounded-[24px]" padding="lg">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="secondary" size="sm" onClick={handleSimulateUpdate}>模拟发现新版本</Button>
-          <Button variant="secondary" size="sm" onClick={handleSimulatePending}>模拟待安装</Button>
-          <Button variant="ghost" size="sm" onClick={handleClearTest}>清除测试状态</Button>
-          <span className="text-xs text-[var(--color-text-muted)]">仅模拟界面状态，不触发真实下载或退出</span>
-        </div>
-      </Card>
+      {import.meta.env.DEV ? (
+        <Card title="更新链路测试" padding="lg">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={handleSimulateUpdate}>模拟发现新版本</Button>
+            <Button variant="secondary" size="sm" onClick={handleSimulatePending}>模拟待安装</Button>
+            <Button variant="ghost" size="sm" onClick={handleClearTest}>清除测试状态</Button>
+            <span className="text-xs text-[var(--color-text-muted)]">仅模拟界面状态，不触发真实下载或退出</span>
+          </div>
+        </Card>
+      ) : null}
 
       <Card
         title="关于本项目"
         actions={<Coffee className="h-4 w-4 text-[var(--color-text-muted)]" />}
-        className="rounded-[24px]"
         padding="lg"
       >
-        <div className="space-y-4 text-[15px] leading-8 text-[var(--color-text-secondary)]">
+        <div className="space-y-4 text-[14px] leading-6 text-[var(--color-text-secondary)]">
           {pendingUpdate ? (
             pendingUpdate.missing ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-error)]/30 bg-[var(--color-error)]/10 px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-sm">
                 <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
                   <AlertTriangle className="h-4 w-4 text-[var(--color-error)]" />
                   上次下载的安装包已丢失（v{pendingUpdate.version || '未知'}），请重新下载更新
@@ -499,7 +477,7 @@ export function ProfilePage() {
                 </Button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-sm">
                 <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
                   <AlertTriangle className="h-4 w-4 text-[var(--color-warning)]" />
                   上次下载的安装包尚未安装（v{pendingUpdate.version || '未知'}）
@@ -521,7 +499,7 @@ export function ProfilePage() {
               </div>
             )
           ) : downloadedUpdate ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-sm">
               <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
                 <Download className="h-4 w-4 text-[var(--color-warning)]" />
                 已下载 v{downloadedUpdate.version}，可直接安装
@@ -594,28 +572,28 @@ export function ProfilePage() {
             </div>
           ) : null}
           <p>
-            <Badge className="mr-1 rounded-xl px-3 py-1">{projectInfo.introBadge}</Badge>
+            <Badge className="mr-1.5">{projectInfo.introBadge}</Badge>
             {projectInfo.introText}
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {projectInfo.techStack.map((item) => (
-              <Badge key={item} className="rounded-xl px-3 py-1">
+              <Badge key={item}>
                 {item}
               </Badge>
             ))}
           </div>
           <p>{projectInfo.description}</p>
-          <div className="flex flex-wrap items-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             {projectInfo.actions.map((action) => {
               const Icon = getIcon(action.icon)
               return (
                 <Button
                   key={action.label}
-                  variant="ghost"
-                  className="h-10 rounded-xl border border-[var(--color-border-default)] px-3 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
+                  variant="secondary"
+                  size="sm"
                   onClick={() => openExternal(action.href)}
                 >
-                  <Icon className="h-4 w-4" />
+                  <Icon className="h-3.5 w-3.5" />
                   {action.label}
                   <ExternalLink className="h-3 w-3" />
                 </Button>
@@ -629,7 +607,8 @@ export function ProfilePage() {
         open={downloadProxyOpen}
         onClose={() => setDownloadProxyOpen(false)}
         title="下载更新 · 选择代理"
-        width="520px"
+        size="md"
+        minHeight="280px"
         footer={
           <>
             <Button variant="secondary" onClick={() => setDownloadProxyOpen(false)}>取消</Button>

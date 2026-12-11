@@ -193,7 +193,7 @@ func upsertProxy(exec proxySQLExecutor, proxy Proxy) error {
 		  source_missing = excluded.source_missing,
 		  source_missing_since = excluded.source_missing_since,
 		  sort_order   = excluded.sort_order`,
-		proxy.ProxyId, proxy.ProxyName, proxy.ProxyConfig, proxy.PreferredKernel, proxy.DnsServers, proxy.GroupName,
+		proxy.ProxyId, proxy.ProxyName, proxy.ProxyConfig, "", proxy.DnsServers, proxy.GroupName,
 		proxy.SourceID, proxy.SourceURL, proxy.SourceNamePrefix, autoRefreshInt, proxy.SourceRefreshIntervalM, proxy.SourceLastRefreshAt,
 		proxy.SourceFetchProxyID, proxy.SourceLastRefreshError,
 		sourceMissingInt, proxy.SourceMissingSince,
@@ -310,15 +310,17 @@ func scanProxies(rows *sql.Rows) ([]Proxy, error) {
 	var list []Proxy
 	for rows.Next() {
 		var p Proxy
+		var ignoredPreferredKernel string
+		var ignoredConnectorType string
 		var okInt int
 		var autoRefreshInt int
 		var sourceMissingInt int
 		if err := rows.Scan(
-			&p.ProxyId, &p.ProxyName, &p.ProxyConfig, &p.PreferredKernel, &p.DnsServers, &p.GroupName,
+			&p.ProxyId, &p.ProxyName, &p.ProxyConfig, &ignoredPreferredKernel, &p.DnsServers, &p.GroupName,
 			&p.SourceID, &p.SourceURL, &p.SourceNamePrefix, &autoRefreshInt, &p.SourceRefreshIntervalM, &p.SourceLastRefreshAt,
 			&p.SourceFetchProxyID, &p.SourceLastRefreshError,
 			&sourceMissingInt, &p.SourceMissingSince,
-			&p.LastLatencyMs, &okInt, &p.LastTestedAt, &p.LastTestEngine, &p.LastTestConnectorType, &p.LastTestFingerprint,
+			&p.LastLatencyMs, &okInt, &p.LastTestedAt, &p.LastTestEngine, &ignoredConnectorType, &p.LastTestFingerprint,
 			&p.LastIPHealthJSON, &p.SortOrder,
 		); err != nil {
 			return nil, fmt.Errorf("读取代理行失败: %w", err)

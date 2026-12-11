@@ -302,16 +302,24 @@ function Build-WindowsBinary {
         $env:GOPROXY = "https://goproxy.cn,direct"
         Push-Location (Join-Path $repoRoot "frontend")
         try {
-            Write-Host "[Windows] 预检前端依赖..."
-            Invoke-NativeCommand -FilePath "npm" -Arguments @("ci", "--prefer-offline", "--no-audit", "--no-fund")
-            Invoke-NativeCommand -FilePath "npm" -Arguments @("run", "ensure:native")
-            Write-Host "✓ 前端依赖已就绪"
+            Write-Host "[Windows] 预检并构建前端..."
+            if (-not (Test-Path -LiteralPath "node_modules")) {
+                Invoke-NativeCommand -FilePath "npm" -Arguments @("ci", "--prefer-offline", "--no-audit", "--no-fund")
+            }
+            Invoke-NativeCommand -FilePath "npm" -Arguments @("run", "build:clean")
+            Write-Host "✓ 前端产物已就绪"
             Write-Host ""
         }
         finally {
             Pop-Location
         }
-        Invoke-NativeCommand -FilePath "wails" -Arguments @("build", "-tags", "native_webview2loader")
+        if (Get-Command wails -ErrorAction SilentlyContinue) {
+            Invoke-NativeCommand -FilePath "wails" -Arguments @("build", "-tags", "native_webview2loader")
+        }
+        else {
+            Write-Host "[Windows] 未检测到 wails CLI，使用 go build 原生桌面标签编译..."
+            Invoke-NativeCommand -FilePath "go" -Arguments @("build", "-tags", "desktop,production,native_webview2loader", "-ldflags", "-s -w -H windowsgui", "-o", "build/bin/ant-chrome.exe", ".")
+        }
     }
     finally {
         $env:GOPROXY = $previousGoProxy
@@ -564,14 +572,14 @@ function New-WindowsStaging {
     $stagingBinDir = Join-Path $stagingDir "bin"
     New-Item -ItemType Directory -Path $stagingBinDir -Force | Out-Null
 
-    foreach ($required in @("xray.exe", "sing-box.exe")) {
+    foreach ($required in @("mihomo.exe")) {
         $source = Join-Path $binDir $required
         if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
             throw "缺少运行时文件: bin\$required"
         }
         Copy-Item -LiteralPath $source -Destination (Join-Path $stagingBinDir $required) -Force
     }
-    Write-Host "✓ 复制 bin\（xray.exe, sing-box.exe）"
+    Write-Host "✓ 复制 bin\（mihomo.exe）"
 
     Copy-WindowsChromePayload -ChromeRoot $chromeRoot -StagingDir $stagingDir
 

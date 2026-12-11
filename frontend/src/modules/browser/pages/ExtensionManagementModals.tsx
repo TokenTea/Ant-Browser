@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Search } from 'lucide-react'
-import { Button, Input, Modal, Select, toast } from '../../../shared/components'
+import { Button, Checkbox, Input, Modal, Select, toast } from '../../../shared/components'
 import type { BrowserExtension, BrowserGroupWithCount, BrowserProfile, BrowserProfileExtensionSettings } from '../types'
 import { fetchBrowserProfileExtensionSettings, saveBrowserProfileExtensionSettings, type BrowserExtensionManualDownloadFile, type BrowserExtensionManualInstallGuide } from '../api/extensions'
 import { fetchGroups } from '../api/groups'
@@ -204,7 +204,8 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
       open={open}
       onClose={onClose}
       title={extension ? `设置实例：${extension.name || extension.extensionId}` : '设置实例'}
-      width="680px"
+      size="lg"
+      height="min(580px, 84vh)"
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -213,10 +214,10 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
       )}
     >
       {loading ? (
-        <div className="py-8 text-center text-sm text-[var(--color-text-muted)]">正在加载实例...</div>
+        <div className="py-24 text-center text-sm text-[var(--color-text-muted)]">正在加载实例...</div>
       ) : (
         <div className="space-y-3">
-          <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
+          <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
             勾选的实例会写入此插件并改为手动设置；未勾选的实例如果当前是靠「默认安装」继承到该插件，保存后同样会改为手动设置并排除该插件，不再跟随默认安装变化。
           </div>
           {profiles.length > 0 && (
@@ -231,15 +232,12 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
                   className="w-full pl-9"
                 />
               </div>
-              <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={onlyInstalled}
-                  onChange={event => setOnlyInstalled(event.target.checked)}
-                  className="h-3.5 w-3.5 accent-[var(--color-accent)]"
-                />
-                只看已安装
-              </label>
+              <Checkbox
+                checked={onlyInstalled}
+                onChange={setOnlyInstalled}
+                label="只看已安装"
+                className="shrink-0 text-[12px]"
+              />
               <div className="flex shrink-0 items-center gap-1.5">
                 <span className="text-xs text-[var(--color-text-muted)]">排序</span>
                 <Select
@@ -252,14 +250,14 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
               </div>
             </div>
           )}
-          <div className="max-h-[420px] space-y-3 overflow-auto pr-1">
+          <div className="space-y-3">
             {visibleProfileGroups.map((group) => {
               const groupProfileIds = group.profiles.map((profile) => profile.profileId)
               const selectedCount = groupProfileIds.filter((profileId) => selectedSet.has(profileId)).length
               const allSelected = groupProfileIds.length > 0 && selectedCount === groupProfileIds.length
 
               return (
-                <section key={group.groupId} className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)]">
+                <section key={group.groupId} className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)]">
                   <div className="flex items-center justify-between gap-3 border-b border-[var(--color-border-muted)] px-3 py-2">
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium text-[var(--color-text-primary)]">{group.groupName}</div>
@@ -271,17 +269,16 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
                   </div>
                   <div className="divide-y divide-[var(--color-border-muted)]">
                     {group.profiles.map((profile) => (
-                      <label key={profile.profileId} className="flex items-start gap-3 px-3 py-2">
-                        <input
-                          type="checkbox"
+                      <label key={profile.profileId} className="flex items-start gap-3 px-3 py-2 cursor-pointer">
+                        <Checkbox
                           checked={selectedSet.has(profile.profileId)}
-                          onChange={(event) => toggleProfile(profile.profileId, event.target.checked)}
-                          className="mt-1 h-4 w-4 shrink-0 rounded accent-[var(--color-accent)]"
+                          onChange={(checked) => toggleProfile(profile.profileId, checked)}
+                          className="mt-0.5 shrink-0"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
                             <span>{profile.profileName || profile.profileId}</span>
-                            {profile.running ? <span className="rounded bg-green-50 px-1.5 py-0.5 text-xs text-green-700">运行中</span> : null}
+                            {profile.running ? <span className="rounded bg-[#ECFDF3] px-1.5 py-0.5 text-xs font-medium text-[#027A48]">运行中</span> : null}
                             {settingsByProfile[profile.profileId]?.configured ? <span className="rounded bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-xs font-normal text-[var(--color-text-muted)]">手动设置</span> : null}
                           </div>
                           <div className="mt-1 break-all font-mono text-xs text-[var(--color-text-muted)]">{profile.profileId}</div>
@@ -294,7 +291,7 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
             })}
 
             {profiles.length === 0 || visibleProfileGroups.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
+              <div className="rounded-lg border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
                 {profiles.length === 0
                   ? '暂无实例'
                   : searchQuery
@@ -325,28 +322,29 @@ export function ExtensionHistoryModal({ open, records, onClose, onPick, onClear 
       open={open}
       onClose={onClose}
       title="插件历史"
-      width="760px"
+      size="lg"
+      height="min(560px, 84vh)"
       footer={(
         <>
           <Button variant="secondary" onClick={onClear} disabled={records.length === 0}>清空历史</Button>
-          <Button onClick={onClose}>关闭</Button>
+          <Button variant="secondary" onClick={onClose}>关闭</Button>
         </>
       )}
     >
-      <div className="max-h-[520px] overflow-y-auto">
+      <div>
         {records.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
+          <div className="rounded-lg border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
             暂无历史记录
           </div>
         ) : (
           <div className="space-y-2">
             {records.map((record) => (
-              <div key={record.id} className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3">
+              <div key={record.id} className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3">
                 <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="rounded-full bg-[var(--color-bg-muted)] px-2 py-0.5 text-xs text-[var(--color-text-muted)]">{extensionHistoryActionLabel(record.action)}</span>
-                      <span className={record.ok ? 'text-xs text-green-600' : 'text-xs text-red-500'}>{record.ok ? '成功' : '失败'}</span>
+                      <span className="rounded-[4px] border border-[#E4E7EC] bg-[#F5F6F8] px-2 py-0.5 text-xs text-[#475467]">{extensionHistoryActionLabel(record.action)}</span>
+                      <span className={record.ok ? 'text-xs text-[#059669]' : 'text-xs text-[#DC2626]'}>{record.ok ? '成功' : '失败'}</span>
                       <span className="text-xs text-[var(--color-text-muted)]">{formatExtensionTime(record.createdAt)}</span>
                     </div>
                     <div className="mt-1 truncate text-sm font-medium text-[var(--color-text-primary)]">{record.name || record.extensionId || record.query}</div>
@@ -405,12 +403,19 @@ export function ManualInstallModal({ open, guide, files, loading, fileLoading, i
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="手动安装插件" width="720px">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="手动安装插件"
+      size="lg"
+      height="min(620px, 84vh)"
+      footer={<Button variant="secondary" onClick={onClose}>关闭</Button>}
+    >
       {loading ? (
-        <div className="py-8 text-center text-sm text-[var(--color-text-muted)]">正在生成安装信息...</div>
+        <div className="py-24 text-center text-sm text-[var(--color-text-muted)]">正在生成安装信息...</div>
       ) : guide ? (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)] p-3">
+          <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] p-3">
             <div className="text-xs text-[var(--color-text-muted)]">插件 ID</div>
             <div className="mt-1 break-all font-mono text-sm text-[var(--color-text-primary)]">{guide.extensionId}</div>
           </div>
@@ -432,13 +437,13 @@ export function ManualInstallModal({ open, guide, files, loading, fileLoading, i
             </div>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3">
+          <div className="space-y-2 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3">
             <div className="flex items-center justify-between gap-2">
               <div className="text-sm font-medium text-[var(--color-text-primary)]">3. 选择下载目录里的插件包导入</div>
               <Button type="button" size="sm" variant="secondary" onClick={onRefreshFiles} loading={fileLoading}>扫描目录</Button>
             </div>
             <div className="text-xs text-[var(--color-text-muted)]">只扫描上面文件夹里的 `.crx` / `.zip` 文件；如果你已经解压成插件目录，点“导入目录”。</div>
-            <div className="max-h-52 overflow-y-auto rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-muted)]">
+            <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-muted)]">
               {files.length === 0 ? (
                 <div className="px-3 py-5 text-center text-xs text-[var(--color-text-muted)]">目录里还没有可导入的 `.crx` / `.zip` 文件</div>
               ) : files.map((file) => (
@@ -483,16 +488,17 @@ export function DownloadDirectoryInstallModal({ open, files, fileLoading, import
       open={open}
       onClose={onClose}
       title="从下载目录安装"
-      width="680px"
+      size="lg"
+      height="min(520px, 84vh)"
       footer={(
         <>
           <Button variant="secondary" onClick={onOpenDownloadDir}>打开目录</Button>
           <Button variant="secondary" onClick={onRefreshFiles} loading={fileLoading}>重新扫描</Button>
-          <Button onClick={onClose}>关闭</Button>
+          <Button variant="secondary" onClick={onClose}>关闭</Button>
         </>
       )}
     >
-      <div className="max-h-[420px] overflow-y-auto rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-muted)]">
+      <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-muted)]">
         {fileLoading ? (
           <div className="px-3 py-8 text-center text-sm text-[var(--color-text-muted)]">正在扫描下载目录...</div>
         ) : files.length === 0 ? (

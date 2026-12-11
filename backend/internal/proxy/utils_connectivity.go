@@ -11,8 +11,7 @@ import (
 	"ant-chrome/backend/internal/config"
 )
 
-// TestConnectivity 通过 TCP 握手测试代理服务器的可达性和延迟
-// 直接对 server:port 建立 TCP 连接测量 RTT，无需启动外部进程
+// TestConnectivity probes TCP reachability to the proxy node server:port.
 func TestConnectivity(proxyId string, proxyConfig string, proxies []config.BrowserProxy, _ interface{}) TestResult {
 	src := strings.TrimSpace(proxyConfig)
 	if proxyId != "" {
@@ -25,6 +24,14 @@ func TestConnectivity(proxyId string, proxyConfig string, proxies []config.Brows
 	}
 	if src == "" {
 		return TestResult{ProxyId: proxyId, Ok: false, Engine: "tcp", Error: "代理配置为空"}
+	}
+	if IsChainProxyConfig(src) {
+		hops, err := ResolveChainHops(src, proxies)
+		if err != nil {
+			return TestResult{ProxyId: proxyId, Ok: false, Engine: "tcp", Error: err.Error()}
+		}
+		// Entry hop is the first hop TCP dial target from the local machine.
+		src = hops[0].ProxyConfig
 	}
 
 	endpoint, err := proxyEndpoint(src)
@@ -39,57 +46,27 @@ func TestConnectivity(proxyId string, proxyConfig string, proxies []config.Brows
 	if err != nil {
 		return TestResult{ProxyId: proxyId, Ok: false, LatencyMs: latency, Engine: "tcp", Error: err.Error()}
 	}
-	conn.Close()
+	_ = conn.Close()
 	return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: latency, Engine: "tcp"}
 }
 
-// TestRealConnectivity 通过代理链路发起真实 HTTP 请求测量端到端延迟。
-// - DirectProxy (http/https/socks5)：直接通过该代理发送请求
-// - BridgeProxy (vmess/vless/Clash)：调用 EnsureBridge 获取 socks5 地址后发送请求
-// - SingBoxProxy (hysteria2/tuic)：调用 SingBoxManager.EnsureBridge 后发送请求
+// TestRealConnectivity verifies real end-to-end HTTP connectivity through Mihomo (or native proxy).
 func TestRealConnectivity(
 	proxyId string,
 	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-) TestResult {
-	return TestRealConnectivityWithSingBox(proxyId, proxies, xrayMgr, nil)
-}
-
-// TestRealConnectivityWithSingBox 支持 sing-box 的真实连通性测试
-func TestRealConnectivityWithSingBox(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-) TestResult {
-	return TestRealConnectivityWithConfig(proxyId, proxies, xrayMgr, singboxMgr, nil, nil)
-}
-
-func TestRealConnectivityWithConfig(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	cfg *SpeedTestConfig,
-) TestResult {
-	return TestRealConnectivityWithRuntimeConfig(proxyId, proxies, xrayMgr, singboxMgr, clashMgr, nil, config.BrowserConnectorXray, cfg)
-}
-
-func TestRealConnectivityWithRuntimeConfig(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
+	mihomoMgr *MihomoManager,
 	cfg *SpeedTestConfig,
 ) TestResult {
 	src := resolveProxyConfig("", proxies, proxyId)
-	engine := speedTestProbeEngine(src, proxies, proxyId, connectorType)
 	if src == "" {
-		return TestResult{ProxyId: proxyId, Ok: false, Engine: engine, Error: "代理配置为空"}
+		return TestResult{ProxyId: proxyId, Ok: false, Engine: ProxyKernelMihomo, Error: "代理配置为空"}
+	}
+	if strings.EqualFold(src, "direct://") {
+		return TestResult{ProxyId: proxyId, Ok: true, LatencyMs: 0, Engine: "direct"}
+	}
+	engine := ProxyKernelMihomo
+	if !RequiresBridge(src, proxies, proxyId) {
+		engine = ProxyKernelNative
 	}
 
 	targetURLs := defaultRealConnectivityTargets()
@@ -110,7 +87,7 @@ func TestRealConnectivityWithRuntimeConfig(
 		return TestResult{ProxyId: proxyId, Ok: false, Engine: engine, Error: "真实连通性测试目标 URL 为空"}
 	}
 
-	client, releaseClient, err := buildProbeHTTPClientContext(context.Background(), src, proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, timeout)
+	client, releaseClient, err := buildProbeHTTPClientContext(context.Background(), src, proxyId, proxies, mihomoMgr, timeout)
 	if err != nil {
 		return TestResult{ProxyId: proxyId, Ok: false, Engine: engine, Error: err.Error()}
 	}

@@ -28,14 +28,12 @@ func TestFingerprintCheckExpectedArgsRecoversRunningCommandLine(t *testing.T) {
 		LaunchArgs:      []string{"--disable-sync", "--no-first-run"},
 		Running:         true,
 		Pid:             1234,
-		DebugPort:       9222,
 	}
 	app.browserMgr.Profiles[profile.ProfileId] = profile
 	findBrowserUserDataProcesses = func(userDataDir string) ([]browserUserDataProcess, error) {
 		return []browserUserDataProcess{{
 			PID:         1234,
-			DebugPort:   9222,
-			CommandLine: `"C:\Program Files\Chrome\chrome.exe" --user-data-dir="` + app.browserMgr.ResolveUserDataDir(profile) + `" --remote-debugging-port=9222 --fingerprint=676448312360042767 --fingerprint-brand=Chrome --fingerprint-platform=windows --lang=zh-CN --timezone=Etc/GMT-8 --fingerprint-hardware-concurrency=26 --window-size=1689,1243`,
+			CommandLine: `"C:\Program Files\Chrome\chrome.exe" --user-data-dir="` + app.browserMgr.ResolveUserDataDir(profile) + `" --fingerprint=676448312360042767 --fingerprint-brand=Chrome --fingerprint-platform=windows --lang=zh-CN --timezone=Etc/GMT-8 --fingerprint-hardware-concurrency=26 --window-size=1689,1243`,
 		}}, nil
 	}
 

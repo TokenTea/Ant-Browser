@@ -1,15 +1,15 @@
-import { Fragment, useMemo, useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers, ShieldCheck } from 'lucide-react'
-import { Button, Card, ConfirmModal, FormItem, Input, Modal, Select, Switch, Textarea, toast } from '../../../shared/components'
-import type { BrowserCore, BrowserFingerprintCapabilityReport, BrowserFingerprintCapabilityRow, BrowserFingerprintCapabilityTable, BrowserFingerprintCheckResult, BrowserProfileInput, BrowserProxy, BrowserProxyVirtualGroup, BrowserGroup, ProxyLocationResolveResult } from '../types'
-import { browserProxyResolveLocation, checkBrowserProfileFingerprint, createBrowserProfile, fetchAllTags, fetchBrowserCores, fetchBrowserFingerprintCapabilityTable, fetchBrowserProfileFingerprintMatrix, fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserProxyVirtualGroups, fetchBrowserSettings, fetchGroups, openBrowserFingerprintCheck, openUserDataDir, updateBrowserProfile, validateProxyConfig } from '../api'
+import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers } from 'lucide-react'
+import { Button, Card, ConfirmModal, FormItem, Input, Modal, PageHeader, Select, Textarea, toast } from '../../../shared/components'
+import type { BrowserCore, BrowserFingerprintCapabilityReport, BrowserFingerprintCapabilityRow, BrowserFingerprintCapabilityTable, BrowserProfileInput, BrowserProxy, BrowserGroup, ProxyLocationResolveResult } from '../types'
+import { browserProxyResolveLocation, createBrowserProfile, fetchAllTags, fetchBrowserCores, fetchBrowserFingerprintCapabilityTable, fetchBrowserProfileFingerprintMatrix, fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserSettings, fetchGroups, openBrowserFingerprintCheck, openUserDataDir, updateBrowserProfile, validateProxyConfig } from '../api'
 import { FingerprintPanel } from '../components/FingerprintPanel'
 import { applyLocaleToFingerprintArgs, validateFingerprintArgs, withAdaptiveDefaultWindowSize } from '../utils/fingerprintSerializer'
 import { TagInput } from '../components/TagInput'
 import { GroupSelector } from '../components/GroupSelector'
 import { ProxyPickerModal } from '../components/ProxyPickerModal'
-import { BrowserEditSelect, type BrowserEditSelectOption } from '../components/BrowserEditSelect'
+import { BrowserEditSelect } from '../components/BrowserEditSelect'
 
 const fallbackLowLaunchArgs = ['--disable-sync', '--no-first-run']
 const directProxyID = '__direct__'
@@ -29,133 +29,6 @@ function resolveDefaultLaunchArgs(args: string[]): string[] {
   const normalized = normalizeLaunchArgs(args)
   return normalized.length > 0 ? normalized : fallbackLowLaunchArgs
 }
-
-function joinValues(values?: string[]): string {
-  return values?.length ? values.join(', ') : '-'
-}
-
-// 虚拟分组的成员列表：展开后只读展示，不可被选中（实例只能绑定分组本身或实体代理）。
-function expandVirtualGroupMembers(
-  group: BrowserProxyVirtualGroup,
-  proxies: BrowserProxy[],
-): BrowserEditSelectOption[] {
-  const byId = new Map(proxies.map(proxy => [proxy.proxyId.trim().toLowerCase(), proxy] as const))
-  const memberIds = new Set<string>()
-  ;(group.memberProxyIds || []).forEach(proxyId => {
-    const key = proxyId.trim().toLowerCase()
-    if (key) memberIds.add(key)
-  })
-  const groupNames = new Set(
-    (group.memberGroupNames || []).map(name => name.trim().toLowerCase()).filter(Boolean),
-  )
-  if (groupNames.size > 0) {
-    proxies.forEach(proxy => {
-      if (groupNames.has((proxy.groupName || '').trim().toLowerCase())) {
-        memberIds.add(proxy.proxyId.trim().toLowerCase())
-      }
-    })
-  }
-  return Array.from(memberIds).map(key => {
-    const proxy = byId.get(key)
-    return {
-      value: proxy?.proxyId || key,
-      label: proxy?.proxyName || key,
-      disabled: true,
-    }
-  })
-}
-
-function displayValue(value: unknown): string {
-  if (value === undefined || value === null || value === '') return '-'
-  if (Array.isArray(value)) return joinValues(value)
-  return String(value)
-}
-
-type FingerprintMatchMode = 'exact' | 'contains' | 'platform' | 'browser-version' | 'platform-version' | 'display'
-type FingerprintMatchStatus = 'match' | 'version_compatible' | 'mismatch' | 'not_configured' | 'observe'
-
-function normalizeFingerprintPlatformForMatch(value: unknown): string {
-  const normalized = String(value ?? '').trim().toLowerCase()
-  if (!normalized) return ''
-  if (['windows', 'win', 'win32', 'win64', 'wince'].includes(normalized)) return 'windows'
-  if (normalized.startsWith('linux') || normalized === 'x11') return 'linux'
-  if (normalized === 'mac' || normalized === 'macos' || normalized.includes('mac')) return 'macos'
-  return normalized
-}
-
-function versionParts(value: unknown): number[] {
-  const match = String(value ?? '').replace(/_/g, '.').match(/\d+(?:\.\d+)*/)
-  return match ? match[0].split('.').map(item => Number.parseInt(item, 10)).filter(Number.isFinite) : []
-}
-
-function versionList(value: unknown, patterns: RegExp[]): number[][] {
-  const text = String(value ?? '').replace(/_/g, '.')
-  return patterns.flatMap(pattern => Array.from(text.matchAll(pattern), match => versionParts(match[1])).filter(parts => parts.length > 0))
-}
-
-function sameVersionPrefix(left: number[], right: number[]): boolean {
-  if (!left.length || !right.length) return false
-  const size = Math.min(left.length, right.length)
-  return left.slice(0, size).every((part, index) => part === right[index])
-}
-
-function matchBrowserVersionStatus(expected: unknown, actual: unknown): FingerprintMatchStatus {
-  if (String(actual ?? '').includes(String(expected))) return 'match'
-  const expectedParts = versionParts(expected)
-  if (!expectedParts.length) return 'mismatch'
-  const versions = versionList(actual, [/(?:Chrome|Chromium|Edg|OPR|Vivaldi)\/([0-9]+(?:[._][0-9]+)*)/g, /"version"\s*:\s*"([0-9]+(?:[._][0-9]+)*)"/g])
-  return versions.some(actualParts => actualParts[0] === expectedParts[0]) ? 'version_compatible' : 'mismatch'
-}
-
-function matchPlatformVersionStatus(expected: unknown, actual: unknown): FingerprintMatchStatus {
-  if (String(actual ?? '').includes(String(expected))) return 'match'
-  const expectedParts = versionParts(expected)
-  if (!expectedParts.length) return 'mismatch'
-  const versions = versionList(actual, [/Windows NT\s+([0-9]+(?:[._][0-9]+)*)/g, /Mac OS X\s+([0-9]+(?:[._][0-9]+)*)/g, /Android\s+([0-9]+(?:[._][0-9]+)*)/g, /(?:CPU (?:iPhone )?OS|iPhone OS)\s+([0-9]+(?:[._][0-9]+)*)/g, /"platformVersion"\s*:\s*"([0-9]+(?:[._][0-9]+)*)"/g])
-  return versions.some(actualParts => sameVersionPrefix(expectedParts, actualParts)) ? 'version_compatible' : 'mismatch'
-}
-
-function matchStatus(expected: unknown, actual: unknown, mode: FingerprintMatchMode = 'exact'): FingerprintMatchStatus {
-  if (mode === 'display') return 'observe'
-  if (expected === undefined || expected === null || expected === '') return 'not_configured'
-  if (mode === 'platform') {
-    const expectedPlatform = normalizeFingerprintPlatformForMatch(expected)
-    const actualPlatform = normalizeFingerprintPlatformForMatch(actual)
-    return expectedPlatform && expectedPlatform === actualPlatform ? 'match' : 'mismatch'
-  }
-  if (mode === 'browser-version') return matchBrowserVersionStatus(expected, actual)
-  if (mode === 'platform-version') return matchPlatformVersionStatus(expected, actual)
-  if (Array.isArray(actual)) {
-    const expectedItems = String(expected).split(',').map(item => item.trim()).filter(Boolean)
-    const actualItems = actual.map(item => String(item).trim()).filter(Boolean)
-    return expectedItems.length > 0 && expectedItems.every((item, index) => actualItems[index] === item) ? 'match' : 'mismatch'
-  }
-  if (mode === 'contains') return String(actual).includes(String(expected)) ? 'match' : 'mismatch'
-  return String(expected) === String(actual) ? 'match' : 'mismatch'
-}
-
-function FingerprintCheckRow({ label, expected, actual, mode }: { label: string; expected?: unknown; actual: unknown; mode?: FingerprintMatchMode }) {
-  const status = matchStatus(expected, actual, mode)
-  const statusText = status === 'match' ? '一致' : status === 'version_compatible' ? '口径匹配' : status === 'mismatch' ? '不一致' : status === 'not_configured' ? '未设期望' : '观察值'
-  const statusClass = status === 'match' || status === 'version_compatible'
-    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-    : status === 'mismatch'
-      ? 'bg-amber-50 text-amber-700 border-amber-200'
-      : 'bg-slate-50 text-slate-600 border-slate-200'
-  return (
-    <div className="grid grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)_70px] gap-3 items-start py-2 border-b border-[var(--color-border)] last:border-b-0 text-sm">
-      <div className="text-[var(--color-text-muted)]">{label}</div>
-      <div className="font-mono text-xs break-all text-[var(--color-text-secondary)]">{displayValue(expected)}</div>
-      <div className="font-mono text-xs break-all text-[var(--color-text-primary)]">{displayValue(actual)}</div>
-      <div><span className={`inline-flex px-2 py-0.5 rounded border text-xs ${statusClass}`}>{statusText}</span></div>
-    </div>
-  )
-}
-
-function FingerprintDisplayRow({ label, actual }: { label: string; actual: unknown }) {
-  return <FingerprintCheckRow label={label} actual={actual} mode="display" />
-}
-
 
 const matrixStatusLabels: Record<string, string> = {
   kept: '保留',
@@ -314,8 +187,8 @@ function FingerprintCapabilityTableReport({ table }: { table: BrowserFingerprint
                   className={`px-3 py-2 text-center font-medium ${version.key === table.currentVersionKey ? 'text-[var(--color-text-primary)]' : ''}`}
                 >
                   {version.label}
-                  {version.key === table.currentVersionKey && <div className="text-[10px] font-normal">当前</div>}
-                  {version.key !== table.currentVersionKey && version.source && <div className="text-[10px] font-normal">{version.source}</div>}
+                  {version.key === table.currentVersionKey && <div className="text-[12px] font-normal">当前</div>}
+                  {version.key !== table.currentVersionKey && version.source && <div className="text-[12px] font-normal">{version.source}</div>}
                 </th>
               ))}
               <th className="px-3 py-2 text-left font-medium min-w-[240px]">说明</th>
@@ -342,10 +215,10 @@ function FingerprintCapabilityTableReport({ table }: { table: BrowserFingerprint
                         >
                           <span className={`text-base font-semibold ${capabilitySupportClass(status)}`}>{capabilitySupportLabels[status] || '?'}</span>
                           {capabilityEvidenceLabels[status] && (
-                            <div className="mt-1 text-[10px] text-[var(--color-text-muted)]">{capabilityEvidenceLabels[status]}</div>
+                            <div className="mt-1 text-[12px] text-[var(--color-text-muted)]">{capabilityEvidenceLabels[status]}</div>
                           )}
                           {status === 'converted' && item.runtimeArg && (
-                            <div className="mt-1 font-mono text-[10px] break-all text-[var(--color-text-muted)]">{item.runtimeArg}</div>
+                            <div className="mt-1 font-mono text-[12px] break-all text-[var(--color-text-muted)]">{item.runtimeArg}</div>
                           )}
                         </td>
                       )
@@ -369,21 +242,14 @@ function resolvePoolProxySelection(
   proxyId: string,
   proxyConfig: string,
   proxies: BrowserProxy[],
-  virtualGroupIds?: Set<string>,
   allowDirectFallback = false,
 ): { mode: Exclude<ProxySourceMode, 'dynamic'>; proxyId: string; proxyConfig: string } {
   const normalizedProxyId = proxyId.trim()
   if (normalizedProxyId) {
-    // 固定绑定虚拟分组：保留虚拟分组 ID（后端启动时按策略选择成员）
-    if (virtualGroupIds?.has(normalizedProxyId.toLowerCase())) {
-      return { mode: 'fixed', proxyId: normalizedProxyId, proxyConfig: '' }
-    }
     const matchedByID = proxies.find((proxy) => proxy.proxyId.trim() === normalizedProxyId)
     if (matchedByID?.proxyId) {
       return { mode: 'fixed', proxyId: matchedByID.proxyId, proxyConfig: '' }
     }
-    // 有代理 ID 但当前池中匹配不到（分组被删、实例来自其他环境、列表加载失败等）：
-    // 保留原绑定，绝不静默降级为 local/直连——直连会暴露真实 IP，保存后原绑定也会被覆盖丢失。
     return { mode: 'fixed', proxyId: normalizedProxyId, proxyConfig: '' }
   }
 
@@ -412,7 +278,6 @@ function resolveProfileProxySelection(
   proxyConfig: string,
   proxyGroupName: string | undefined,
   proxies: BrowserProxy[],
-  virtualGroupIds?: Set<string>,
 ): { mode: ProxySourceMode; proxyId: string; proxyConfig: string; proxyGroupName: string } {
   if (mode?.trim().toLowerCase() === 'dynamic') {
     return { mode: 'dynamic', proxyId: '', proxyConfig: '', proxyGroupName: (proxyGroupName || '').trim() }
@@ -420,7 +285,7 @@ function resolveProfileProxySelection(
   if (mode?.trim().toLowerCase() === 'local') {
     return { mode: 'local', proxyId: '', proxyConfig: proxyConfig.trim(), proxyGroupName: '' }
   }
-  const resolved = resolvePoolProxySelection(proxyId, proxyConfig, proxies, virtualGroupIds)
+  const resolved = resolvePoolProxySelection(proxyId, proxyConfig, proxies)
   return { ...resolved, proxyGroupName: '' }
 }
 
@@ -444,11 +309,9 @@ export function BrowserEditPage() {
     tags: [],
     keywords: [],
     groupId: '',
-    remoteDebugEnabled: false,
   })
   const [cores, setCores] = useState<BrowserCore[]>([])
   const [proxies, setProxies] = useState<BrowserProxy[]>([])
-  const [proxyVirtualGroups, setProxyVirtualGroups] = useState<BrowserProxyVirtualGroup[]>([])
   const [groups, setGroups] = useState<BrowserGroup[]>([])
   const [launchArgsText, setLaunchArgsText] = useState('')
   const [allTags, setAllTags] = useState<string[]>([])
@@ -458,12 +321,10 @@ export function BrowserEditPage() {
   const [isDirty, setIsDirty] = useState(false)
   const [leaveConfirm, setLeaveConfirm] = useState(false)
   const [saveError, setSaveError] = useState('')
+  const [nameError, setNameError] = useState('')
   const [locationResolving, setLocationResolving] = useState(false)
   const [locationResult, setLocationResult] = useState<ProxyLocationResolveResult | null>(null)
-  const [fingerprintChecking, setFingerprintChecking] = useState(false)
   const [fingerprintPageOpening, setFingerprintPageOpening] = useState(false)
-  const [fingerprintCheckResult, setFingerprintCheckResult] = useState<BrowserFingerprintCheckResult | null>(null)
-  const [fingerprintCheckOpen, setFingerprintCheckOpen] = useState(false)
   const [fingerprintMatrix, setFingerprintMatrix] = useState<BrowserFingerprintCapabilityReport | null>(null)
   const [fingerprintMatrixOpen, setFingerprintMatrixOpen] = useState(false)
   const [capabilityTable, setCapabilityTable] = useState<BrowserFingerprintCapabilityTable | null>(null)
@@ -472,10 +333,9 @@ export function BrowserEditPage() {
 
   useEffect(() => {
     const loadData = async () => {
-      const [coreList, proxyList, proxyVirtualGroupList, tagList, groupList, settings] = await Promise.all([
+      const [coreList, proxyList, tagList, groupList, settings] = await Promise.all([
         fetchBrowserCores(),
         fetchBrowserProxies(),
-        fetchBrowserProxyVirtualGroups(),
         fetchAllTags(),
         fetchGroups(),
         fetchBrowserSettings(),
@@ -483,12 +343,11 @@ export function BrowserEditPage() {
       const resolvedDefaultLaunchArgs = resolveDefaultLaunchArgs(settings.defaultLaunchArgs || [])
       setCores(coreList)
       setProxies(proxyList)
-      setProxyVirtualGroups(proxyVirtualGroupList)
       setAllTags(tagList)
       setGroups(groupList)
 
       if (isCreate) {
-        const resolved = resolvePoolProxySelection('', '', proxyList, undefined, true)
+        const resolved = resolvePoolProxySelection('', '', proxyList, true)
         setProxyMode('fixed')
         setFormData((prev) => ({
           ...prev,
@@ -509,8 +368,7 @@ export function BrowserEditPage() {
       const normalizedCoreId = !current.coreId || current.coreId.toLowerCase() === 'default'
         ? ''
         : current.coreId
-      const virtualGroupIds = new Set((proxyVirtualGroupList || []).map(group => (group.groupId || '').trim().toLowerCase()).filter(Boolean))
-      const resolvedProxy = resolveProfileProxySelection(current.proxyMode, current.proxyId || '', current.proxyConfig || '', current.proxyGroupName, proxyList, virtualGroupIds)
+      const resolvedProxy = resolveProfileProxySelection(current.proxyMode, current.proxyId || '', current.proxyConfig || '', current.proxyGroupName, proxyList)
       setProxyMode(resolvedProxy.mode)
       setFormData({
         profileName: current.profileName,
@@ -528,25 +386,11 @@ export function BrowserEditPage() {
         tags: current.tags,
         keywords: current.keywords || [],
         groupId: current.groupId || '',
-        remoteDebugEnabled: current.remoteDebugEnabled === true,
       })
       setLaunchArgsText(currentLaunchArgs.join('\n'))
     }
     loadData()
   }, [id, isCreate])
-
-  // 虚拟分组成员集合：这些成员不作为独立选项出现在实体列表中，
-  // 只在所属虚拟分组展开后以只读形式展示（默认收起）。
-  const virtualGroupMemberIds = useMemo(() => {
-    const ids = new Set<string>()
-    proxyVirtualGroups.forEach(group => {
-      expandVirtualGroupMembers(group, proxies).forEach(member => {
-        const key = member.value.trim().toLowerCase()
-        if (key) ids.add(key)
-      })
-    })
-    return ids
-  }, [proxyVirtualGroups, proxies])
 
   const fingerprintArgsKey = formData.fingerprintArgs.join('\n')
 
@@ -580,6 +424,9 @@ export function BrowserEditPage() {
 
   const handleChange = (field: keyof BrowserProfileInput, value: string | string[] | number | boolean) => {
     setIsDirty(true)
+    if (field === 'profileName' && nameError) {
+      setNameError('')
+    }
     setFormData(prev => {
       if (field === 'proxyId') {
         return { ...prev, proxyId: typeof value === 'string' ? value : '' }
@@ -601,6 +448,12 @@ export function BrowserEditPage() {
   }
 
   const handleSave = async () => {
+    if (!formData.profileName.trim()) {
+      setNameError('请输入实例名称')
+      document.getElementById('profile-name-input')?.focus()
+      return
+    }
+    setNameError('')
     const resolvedProxyId = proxyMode === 'fixed' ? (formData.proxyId || '').trim() : ''
     const resolvedProxyConfig = proxyMode === 'local' ? (formData.proxyConfig || '').trim() : ''
     if (proxyMode === 'local' && !resolvedProxyConfig) {
@@ -623,7 +476,6 @@ export function BrowserEditPage() {
       proxyGroupName: proxyMode === 'dynamic' ? (formData.proxyGroupName || '').trim() : '',
       memoryLimitMb: Math.max(0, Math.floor(Number(formData.memoryLimitMb) || 0)),
       launchArgs: normalizeLaunchArgs(launchArgsText.split('\n')),
-      remoteDebugEnabled: formData.remoteDebugEnabled === true,
     }
     const fingerprintValidation = validateFingerprintArgs(payload.fingerprintArgs)
     if (!fingerprintValidation.valid) {
@@ -647,10 +499,10 @@ export function BrowserEditPage() {
       }
       if (isCreate) {
         await createBrowserProfile(payload)
-        toast.success('配置已创建')
+        toast.success('实例已创建')
       } else if (id) {
         await updateBrowserProfile(id, payload)
-        toast.success('配置已更新')
+        toast.success('实例已更新')
       }
       setIsDirty(false)
       navigate('/browser/list')
@@ -689,27 +541,6 @@ export function BrowserEditPage() {
     }
   }
 
-  const handleFingerprintCheck = async () => {
-    if (isCreate || !id) {
-      toast.warning('请先保存实例，再启动后自测')
-      return
-    }
-    if (isDirty) {
-      toast.warning('当前有未保存修改，请先保存后再自测')
-      return
-    }
-    setFingerprintChecking(true)
-    try {
-      const result = await checkBrowserProfileFingerprint(id)
-      setFingerprintCheckResult(result)
-      setFingerprintCheckOpen(true)
-    } catch (error: unknown) {
-      toast.error((error as Error)?.message || '指纹自测失败')
-    } finally {
-      setFingerprintChecking(false)
-    }
-  }
-
   const handleOpenFingerprintPage = async () => {
     if (isCreate || !id) {
       toast.warning('请先保存实例，再打开检测页')
@@ -739,17 +570,6 @@ export function BrowserEditPage() {
     (formData.proxyGroupName || '').trim(),
   ].filter(Boolean)))
     .sort((left, right) => left.localeCompare(right, 'zh-CN'))
-  const selectedVirtualProxyGroup = proxyVirtualGroups.find(group => (
-    group.groupName.trim().toLowerCase() === (formData.proxyGroupName || '').trim().toLowerCase()
-  ))
-  const selectedVirtualProxyCount = selectedVirtualProxyGroup
-    ? proxies.filter(proxy => proxy.proxyConfig.trim().toLowerCase() !== 'direct://'
-      && ((selectedVirtualProxyGroup.memberProxyIds || []).some(proxyId => (
-        proxyId.trim().toLowerCase() === proxy.proxyId.trim().toLowerCase()
-      )) || (selectedVirtualProxyGroup.memberGroupNames || []).some(groupName => (
-        groupName.trim().toLowerCase() === (proxy.groupName || '').trim().toLowerCase()
-      )))).length
-    : 0
 
   const handleOpenUserDataDir = async () => {
     if (!formData.userDataDir.trim()) {
@@ -777,31 +597,37 @@ export function BrowserEditPage() {
   }
 
   return (
-    <div className="space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">{isCreate ? '新建配置' : '编辑配置'}</h1>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Button variant="secondary" size="sm" onClick={handleBack}>返回列表</Button>
-            <Button size="sm" onClick={handleSave} loading={saving}>保存配置</Button>
-          </div>
-        </div>
-      </Card>
+    <div className="w-full max-w-[1080px] space-y-5 animate-fade-in">
+      <PageHeader
+        title={isCreate ? '新建实例' : '编辑实例'}
+        actions={(
+          <>
+            <Button variant="secondary" onClick={handleBack}>返回列表</Button>
+            <Button onClick={handleSave} loading={saving}>保存实例</Button>
+          </>
+        )}
+      />
 
       <Card title="基础配置">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormItem label="配置名称" required>
-            <Input value={formData.profileName} onChange={e => handleChange('profileName', e.target.value)} placeholder="请输入配置名称" />
+          <FormItem label="实例名称" required error={nameError || undefined}>
+            <Input
+              id="profile-name-input"
+              value={formData.profileName}
+              onChange={e => handleChange('profileName', e.target.value)}
+              placeholder="请输入实例名称"
+              error={Boolean(nameError)}
+            />
           </FormItem>
           <FormItem label="用户数据目录（留空自动生成）">
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
               <Input
                 value={formData.userDataDir}
                 onChange={e => handleChange('userDataDir', e.target.value)}
                 placeholder="留空自动生成"
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
-              <Button variant="secondary" size="sm" onClick={handleOpenUserDataDir} title="在资源管理器中打开">
+              <Button variant="secondary" size="icon-md" onClick={handleOpenUserDataDir} title="在资源管理器中打开">
                 <FolderOpen className="w-4 h-4" />
               </Button>
             </div>
@@ -837,18 +663,6 @@ export function BrowserEditPage() {
               placeholder="0 表示不限制"
             />
           </FormItem>
-          <FormItem label="远程调试">
-            <div className="flex items-center gap-3 min-h-9">
-              <Switch
-                checked={formData.remoteDebugEnabled === true}
-                onChange={checked => handleChange('remoteDebugEnabled', checked)}
-                aria-label="远程调试"
-              />
-              <span className="text-xs text-[var(--color-text-muted)]">
-                开启后可使用 Cookie、标签页控制、自动化和实时指纹自测；默认关闭。
-              </span>
-            </div>
-          </FormItem>
           <FormItem label="标签">
             <TagInput
               value={formData.tags}
@@ -870,7 +684,7 @@ export function BrowserEditPage() {
       </Card>
 
       <Card title="代理与定位">
-        <div className="grid grid-cols-1 lg:grid-cols-[220px_minmax(0,1fr)] gap-4 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[156px_minmax(0,1fr)] gap-4 items-start">
           <FormItem label="代理策略">
             <BrowserEditSelect
               label="代理策略"
@@ -891,13 +705,7 @@ export function BrowserEditPage() {
                 onChange={value => handleChange('proxyGroupName', value)}
                 options={[
                   { value: '', label: '全部代理分组' },
-                  ...dynamicProxyGroups
-                    .filter(groupName => !proxyVirtualGroups.some(group => group.groupName.toLowerCase() === groupName.toLowerCase()))
-                    .map(groupName => ({ value: groupName, label: `实体：${groupName}` })),
-                  ...proxyVirtualGroups.map(group => ({
-                    value: group.groupName,
-                    label: `虚拟：${group.groupName}（${group.strategy === 'sticky' ? '代理保持' : '绝对轮询'}）`,
-                  })),
+                  ...dynamicProxyGroups.map(groupName => ({ value: groupName, label: groupName })),
                   ...(formData.proxyGroupName && !dynamicProxyGroups.includes(formData.proxyGroupName.trim())
                     ? [{ value: formData.proxyGroupName, label: `已保存：${formData.proxyGroupName}` }]
                     : []),
@@ -906,49 +714,39 @@ export function BrowserEditPage() {
             </FormItem>
           ) : proxyMode === 'fixed' ? (
             <FormItem label="代理地址选择">
-              <div className="flex flex-col sm:flex-row gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <BrowserEditSelect
                   label="代理地址选择"
                   value={formData.proxyId}
                   onChange={value => { handleChange('proxyId', value); setLocationResult(null) }}
                   options={[
-                    ...proxyVirtualGroups.map(group => ({
-                      value: group.groupId,
-                      label: `虚拟分组：${group.groupName}（${group.strategy === 'sticky' ? '代理保持' : '绝对轮询'}）`,
-                      children: expandVirtualGroupMembers(group, proxies),
-                    })),
-                    ...(() => {
-                      const standaloneProxies = proxies.filter(p => !virtualGroupMemberIds.has(p.proxyId.trim().toLowerCase()))
-                      if (standaloneProxies.length > 0) {
-                        return standaloneProxies.map(p => ({ value: p.proxyId, label: p.proxyName || p.proxyId }))
-                      }
-                      if (proxyVirtualGroups.length === 0) {
-                        return [{ value: '', label: '暂无代理，请先到代理池创建' }]
-                      }
-                      return []
-                    })(),
+                    ...(proxies.length > 0
+                      ? proxies.map(p => ({
+                          value: p.proxyId,
+                          label: (p.proxyConfig || '').trim().toLowerCase().startsWith('chain://')
+                            ? `[代理链] ${p.proxyName || p.proxyId}`
+                            : (p.proxyName || p.proxyId),
+                        }))
+                      : [{ value: '', label: '暂无代理，请先到代理池创建' }]),
                     ...(formData.proxyId.trim()
                       && formData.proxyId !== directProxyID
                       && !proxies.some(p => p.proxyId === formData.proxyId)
-                      && !proxyVirtualGroups.some(g => g.groupId === formData.proxyId)
                       ? [{
                           value: formData.proxyId,
-                          label: `⚠ 绑定已失效：${formData.proxyId}（代理池/分组中不存在，请重新选择，启动会失败而非直连）`,
+                          label: `⚠ 绑定已失效：${formData.proxyId}（代理池中不存在，请重新选择，启动会失败而非直连）`,
                         }]
                       : []),
                   ]}
                   className="flex-1 min-w-0"
                 />
-                <Button variant="secondary" size="sm" className="shrink-0" onClick={() => setProxyPickerOpen(true)} title="按分组选择代理">
+                <Button variant="secondary" size="icon-md" onClick={() => setProxyPickerOpen(true)} title="按分组选择代理">
                   <Layers className="w-4 h-4" />
                 </Button>
                 <Button
                   variant="secondary"
-                  size="sm"
-                  className="shrink-0"
                   onClick={handleApplyProxyLocation}
                   loading={locationResolving}
-                  disabled={!formData.proxyId || formData.proxyId === directProxyID || proxyVirtualGroups.some(group => group.groupId === formData.proxyId)}
+                  disabled={!formData.proxyId || formData.proxyId === directProxyID}
                 >
                   按代理匹配定位
                 </Button>
@@ -973,9 +771,7 @@ export function BrowserEditPage() {
         </div>
         {proxyMode === 'dynamic' && (
           <p className="mt-2 text-xs text-[var(--color-text-muted)]">
-            {selectedVirtualProxyGroup
-              ? `虚拟分组「${selectedVirtualProxyGroup.groupName}」当前包含 ${selectedVirtualProxyCount} 个节点，策略：${selectedVirtualProxyGroup.strategy === 'sticky' ? '代理保持' : '绝对轮询'}。启动失败时切换到下一成员。`
-              : '启动时按测速结果依次尝试实体分组中的有效节点。'}
+            启动时按测速结果依次尝试所选分组中的有效节点。
           </p>
         )}
       </Card>
@@ -983,7 +779,6 @@ export function BrowserEditPage() {
       <ProxyPickerModal
         open={proxyPickerOpen}
         currentProxyId={formData.proxyId}
-        showVirtualGroups
         onSelect={proxy => { handleChange('proxyId', proxy.proxyId); setLocationResult(null) }}
         onProxyListUpdated={handleProxyListUpdated}
         onProxyDeleted={handleProxyDeleted}
@@ -997,7 +792,7 @@ export function BrowserEditPage() {
             <Button
               type="button"
               variant="secondary"
-              size="sm"
+              size="icon-sm"
               onClick={() => setFingerprintMatrixOpen(true)}
               title="查看内核能力表"
               aria-label="查看内核能力表"
@@ -1013,16 +808,6 @@ export function BrowserEditPage() {
             >
               浏览器内检测
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleFingerprintCheck}
-              loading={fingerprintChecking}
-              disabled={isCreate}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              自测当前实例
-            </Button>
           </>
         )}
       >
@@ -1033,35 +818,36 @@ export function BrowserEditPage() {
       </Card>
 
       <Card padding="none">
-        <button
-          type="button"
-          className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-[var(--color-bg-hover)] transition-colors"
-          onClick={() => setLaunchArgsOpen(current => !current)}
-        >
-          <span className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-            <span>高级启动参数</span>
-            <span
-              role="button"
-              tabIndex={0}
-              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
-              onClick={event => {
-                event.stopPropagation()
-                setLaunchArgsHelpOpen(true)
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  setLaunchArgsHelpOpen(true)
-                }
-              }}
+        <div className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F9FAFB] transition-colors">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 text-left text-[15px] font-semibold tracking-tight text-[var(--color-text-primary)]"
+              aria-expanded={launchArgsOpen}
+              onClick={() => setLaunchArgsOpen(current => !current)}
+            >
+              <span>高级启动参数</span>
+            </button>
+            <button
+              type="button"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
+              onClick={() => setLaunchArgsHelpOpen(true)}
               aria-label="查看高级启动参数说明"
+              title="查看高级启动参数说明"
             >
               <HelpCircle className="h-4 w-4" />
-            </span>
-          </span>
-          {launchArgsOpen ? <ChevronUp className="w-4 h-4 text-[var(--color-text-muted)]" /> : <ChevronDown className="w-4 h-4 text-[var(--color-text-muted)]" />}
-        </button>
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-expanded={launchArgsOpen}
+            aria-label={launchArgsOpen ? '收起高级启动参数' : '展开高级启动参数'}
+            onClick={() => setLaunchArgsOpen(current => !current)}
+            className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+          >
+            {launchArgsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
         {launchArgsOpen && (
           <div className="space-y-3 px-4 pb-4 border-t border-[var(--color-border-muted)] pt-3">
             <Textarea
@@ -1105,7 +891,7 @@ export function BrowserEditPage() {
             ['--disable-background-networking', '减少后台网络请求；可能影响部分 Chrome 服务。', '--disable-background-networking'],
             ['--disable-features=<list>', '关闭指定 Chromium Feature；仅在明确知道影响时使用。', '--disable-features=Translate'],
             ['--enable-features=<list>', '开启指定 Chromium Feature；仅在明确知道影响时使用。', '--enable-features=NetworkService'],
-            ['不建议手填', '指纹、代理、用户数据目录、调试端口属于托管参数，会由页面配置和后端启动流程生成。', '--user-data-dir / --proxy-server / --remote-debugging-port'],
+            ['不建议手填', '指纹、代理、用户数据目录属于托管参数，会由页面配置和后端启动流程生成；--remote-debugging-port 已默认禁用并自动剥离。', '--user-data-dir / --proxy-server / --remote-debugging-port'],
             ['上次实际启动参数', '只读记录，展示最终启动 Chrome 的完整参数，可用于排查后端自动补齐内容。', '下方只读区域'],
           ].map(([arg, meaning, example]) => (
             <div key={arg} className="grid grid-cols-[220px_minmax(0,1fr)_minmax(180px,0.7fr)] gap-3 px-3 py-2 text-xs border-b last:border-b-0 border-[var(--color-border)]">
@@ -1127,58 +913,6 @@ export function BrowserEditPage() {
         cancelText="继续编辑"
         danger
       />
-
-      <Modal
-        open={fingerprintCheckOpen}
-        onClose={() => setFingerprintCheckOpen(false)}
-        title="指纹自测结果"
-        width="860px"
-      >
-        {fingerprintCheckResult ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-[120px_minmax(0,1fr)_minmax(0,1fr)_70px] gap-3 text-xs font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border)] pb-2">
-              <div>项目</div>
-              <div>配置值</div>
-              <div>实际值</div>
-              <div>状态</div>
-            </div>
-            <div>
-              <FingerprintCheckRow label="语言" expected={fingerprintCheckResult.expected.language} actual={fingerprintCheckResult.runtime.language} />
-              <FingerprintCheckRow label="语言列表" expected={fingerprintCheckResult.expected.acceptLanguage} actual={fingerprintCheckResult.runtime.languages} />
-              <FingerprintCheckRow label="时区" expected={fingerprintCheckResult.expected.timezone} actual={fingerprintCheckResult.runtime.timezone} />
-              <FingerprintCheckRow label="逻辑处理器" expected={fingerprintCheckResult.expected.hardwareConcurrency} actual={fingerprintCheckResult.runtime.hardwareConcurrency} />
-              <FingerprintDisplayRow label="设备内存" actual={fingerprintCheckResult.runtime.deviceMemory} />
-              <FingerprintDisplayRow label="颜色深度" actual={fingerprintCheckResult.runtime.colorDepth} />
-              <FingerprintDisplayRow label="触控点" actual={fingerprintCheckResult.runtime.maxTouchPoints} />
-              <FingerprintDisplayRow label="Do Not Track" actual={fingerprintCheckResult.runtime.doNotTrack} />
-              <FingerprintCheckRow label="窗口大小" expected={fingerprintCheckResult.expected.windowSize} actual={`${fingerprintCheckResult.runtime.outerWidth},${fingerprintCheckResult.runtime.outerHeight}`} />
-              <FingerprintCheckRow label="平台" expected={fingerprintCheckResult.expected.platform} actual={fingerprintCheckResult.runtime.platform} mode="platform" />
-              <FingerprintCheckRow label="品牌版本" expected={fingerprintCheckResult.expected.brandVersion} actual={fingerprintCheckResult.runtime.userAgent} mode="browser-version" />
-              <FingerprintCheckRow label="系统版本" expected={fingerprintCheckResult.expected.platformVersion} actual={fingerprintCheckResult.runtime.userAgent} mode="platform-version" />
-              <FingerprintCheckRow label="UA" expected={fingerprintCheckResult.expected.brand} actual={fingerprintCheckResult.runtime.userAgent} mode="contains" />
-              <FingerprintDisplayRow label="UA Data" actual={fingerprintCheckResult.runtime.userAgentData} />
-              <FingerprintCheckRow label="Webdriver" expected={false} actual={fingerprintCheckResult.runtime.webdriver} />
-              <FingerprintDisplayRow label="屏幕" actual={`${fingerprintCheckResult.runtime.screenWidth}x${fingerprintCheckResult.runtime.screenHeight} depth ${fingerprintCheckResult.runtime.colorDepth} @ ${fingerprintCheckResult.runtime.devicePixelRatio}`} />
-              <FingerprintDisplayRow label="WebGL Vendor" actual={fingerprintCheckResult.runtime.webglVendor} />
-              <FingerprintDisplayRow label="WebGL Renderer" actual={fingerprintCheckResult.runtime.webglRenderer} />
-              <FingerprintDisplayRow label="Canvas Hash" actual={fingerprintCheckResult.runtime.canvasHash} />
-              <FingerprintDisplayRow label="Audio Hash" actual={fingerprintCheckResult.runtime.audioHash} />
-              <FingerprintDisplayRow label="ClientRects Hash" actual={fingerprintCheckResult.runtime.clientRectsHash} />
-              <FingerprintDisplayRow label="媒体设备数量" actual={fingerprintCheckResult.runtime.mediaDeviceCount} />
-              <FingerprintDisplayRow label="Canvas 噪声" actual={fingerprintCheckResult.expected.canvasNoise ? '已配置' : '未配置'} />
-              <FingerprintDisplayRow label="Audio 噪声" actual="不作为期望" />
-              <FingerprintDisplayRow label="ClientRects 噪声" actual={fingerprintCheckResult.expected.clientRectsNoise ? '已配置' : '未配置'} />
-              <FingerprintDisplayRow label="字体列表" actual="不作为期望" />
-              <FingerprintDisplayRow label="插件" actual={fingerprintCheckResult.runtime.plugins} />
-              <FingerprintDisplayRow label="种子" actual={fingerprintCheckResult.expected.seed || '未显式设置'} />
-              <FingerprintDisplayRow label="排除伪装" actual={fingerprintCheckResult.expected.disableSpoofing || '无'} />
-              <FingerprintDisplayRow label="WebRTC" actual={fingerprintCheckResult.expected.webrtcPolicy || '未显式设置'} />
-            </div>
-          </div>
-        ) : (
-          <div className="text-sm text-[var(--color-text-muted)]">暂无自测结果</div>
-        )}
-      </Modal>
 
       <Modal
         open={fingerprintMatrixOpen}

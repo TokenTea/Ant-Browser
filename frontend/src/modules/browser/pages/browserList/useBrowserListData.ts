@@ -1,7 +1,7 @@
 ﻿import { useEffect, useRef, useState } from 'react'
 import { toast } from '../../../../shared/components'
-import type { BrowserGroupWithCount, BrowserProfile, BrowserProxy, BrowserProxyVirtualGroup } from '../../types'
-import { fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserProxyVirtualGroups, fetchGroups } from '../../api'
+import type { BrowserGroupWithCount, BrowserProfile, BrowserProxy } from '../../types'
+import { fetchBrowserProfiles, fetchBrowserProxies, fetchGroups } from '../../api'
 import { EventsOn } from '../../../../wailsjs/runtime/runtime'
 
 const PROFILE_LIST_FALLBACK_REFRESH_MS = 15_000
@@ -15,7 +15,6 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
   const [profiles, setProfiles] = useState<BrowserProfile[]>([])
   const [loading, setLoading] = useState(true)
   const [proxies, setProxies] = useState<BrowserProxy[]>([])
-  const [proxyVirtualGroups, setProxyVirtualGroups] = useState<BrowserProxyVirtualGroup[]>([])
   const [groups, setGroups] = useState<BrowserGroupWithCount[]>([])
   const [startingIds, setStartingIds] = useState<Set<string>>(new Set())
   const [stoppingIds, setStoppingIds] = useState<Set<string>>(new Set())
@@ -107,20 +106,12 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
   }
 
   const loadProxyCatalog = async () => {
-    const [proxyResult, virtualGroupResult] = await Promise.allSettled([
-      fetchBrowserProxies(),
-      fetchBrowserProxyVirtualGroups(),
-    ])
-    if (proxyResult.status === 'fulfilled') {
-      setProxies(proxyResult.value)
-    } else {
+    try {
+      const list = await fetchBrowserProxies()
+      setProxies(list)
+    } catch (error) {
       setProxies([])
-      toast.error(proxyResult.reason instanceof Error ? proxyResult.reason.message : '加载代理目录失败')
-    }
-    if (virtualGroupResult.status === 'fulfilled') {
-      setProxyVirtualGroups(virtualGroupResult.value)
-    } else {
-      setProxyVirtualGroups([])
+      toast.error(error instanceof Error ? error.message : '加载代理目录失败')
     }
   }
 
@@ -233,7 +224,6 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
     profiles,
     loading,
     proxies,
-    proxyVirtualGroups,
     groups,
     startingIds,
     stoppingIds,

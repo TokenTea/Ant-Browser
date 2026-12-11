@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Plus, Search, Wifi, X } from 'lucide-react'
-import { ConfirmModal, toast } from '../../../shared/components'
-import type { BrowserProxy, BrowserProxyVirtualGroup } from '../types'
-import { fetchBrowserProxies, fetchBrowserProxyGroups, fetchBrowserProxyVirtualGroups, saveBrowserProxies } from '../api'
+import { Plus, Search, Wifi } from 'lucide-react'
+import { Button, ConfirmModal, Input, Modal, toast } from '../../../shared/components'
+import type { BrowserProxy } from '../types'
+import { fetchBrowserProxies, fetchBrowserProxyGroups, saveBrowserProxies } from '../api'
 import { useProxySpeedFreshness } from '../proxySpeedFreshness'
 import { isProxySpeedResultFresh } from '../pages/proxyPool/storage'
 import { useProxySpeedStore } from '../proxySpeedStore'
@@ -14,11 +13,7 @@ import { GroupItem, ProxyRow } from './ProxyPickerModal.rows'
 import { ALL_GROUP, BATCH_TEST_CONCURRENCY, DIRECT_PROXY_ID, INITIAL_CHAIN_EDIT_FORM, buildChainProxyConfig, formatProxyConfigForDisplay, parseChainSocks5Config, toChainEditForm, type ChainEditForm, type ChainHopForm, type SpeedResult } from './ProxyPickerModal.helpers'
 
 const DIRECT_GROUP = '__direct_proxy__'
-const VIRTUAL_GROUP_PREFIX = '__virtual_proxy_group__:'
-
-function getVirtualGroupKey(group: BrowserProxyVirtualGroup) {
-  return `${VIRTUAL_GROUP_PREFIX}${group.groupId.trim() || group.groupName.trim().toLowerCase()}`
-}
+const CHAIN_GROUP = '__chain_proxies__'
 const BUILTIN_DIRECT_PROXY: BrowserProxy = {
   proxyId: DIRECT_PROXY_ID,
   proxyName: '\u76f4\u8fde\uff08\u4e0d\u8d70\u4ee3\u7406\uff09',
@@ -36,7 +31,6 @@ interface ProxyPickerModalProps {
   open: boolean
   currentProxyId: string
   title?: string
-  showVirtualGroups?: boolean
   onSelect: (proxy: BrowserProxy) => void
   onClose: () => void
   onProxyListUpdated?: (proxies: BrowserProxy[]) => void
@@ -44,10 +38,9 @@ interface ProxyPickerModalProps {
   onProxyTested?: (proxyId: string, result: SpeedResult) => void
 }
 
-export function ProxyPickerModal({ open, currentProxyId, title = '从代理池选择', showVirtualGroups = false, onSelect, onClose, onProxyListUpdated, onProxyDeleted, onProxyTested }: ProxyPickerModalProps) {
+export function ProxyPickerModal({ open, currentProxyId, title = '从代理池选择', onSelect, onClose, onProxyListUpdated, onProxyDeleted, onProxyTested }: ProxyPickerModalProps) {
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness()
   const [groups, setGroups] = useState<string[]>([])
-  const [virtualGroups, setVirtualGroups] = useState<BrowserProxyVirtualGroup[]>([])
   const [allProxies, setAllProxies] = useState<BrowserProxy[]>([])
   const [selectedGroup, setSelectedGroup] = useState<string>(ALL_GROUP)
   const [search, setSearch] = useState('')
@@ -69,14 +62,12 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
   const loadData = async () => {
     setLoading(true)
     try {
-      const [groupList, virtualGroupList, proxyList] = await Promise.all([
+      const [groupList, proxyList] = await Promise.all([
         fetchBrowserProxyGroups(),
-        fetchBrowserProxyVirtualGroups(),
         fetchBrowserProxies(),
       ])
       const nextProxies = ensureBuiltinDirectProxy(proxyList)
       setGroups(groupList)
-      setVirtualGroups(virtualGroupList)
       setAllProxies(nextProxies)
       onProxyListUpdated?.(nextProxies)
       useProxySpeedStore.getState().applyBackendResults(nextProxies, (testedAt) => isProxySpeedResultFresh(testedAt))
@@ -121,28 +112,17 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
     return result
   }
 
-  const virtualGroupMembers = useMemo(() => {
-    const result = new Map<string, Set<string>>()
-    virtualGroups.forEach(group => {
-      const memberIDs = new Set((group.memberProxyIds || []).map(proxyId => proxyId.trim().toLowerCase()).filter(Boolean))
-      const memberGroupNames = new Set((group.memberGroupNames || []).map(groupName => groupName.trim().toLowerCase()).filter(Boolean))
-      allProxies.forEach(proxy => {
-        if (memberGroupNames.has((proxy.groupName || '').trim().toLowerCase())) {
-          memberIDs.add(proxy.proxyId.trim().toLowerCase())
-        }
-      })
-      result.set(getVirtualGroupKey(group), memberIDs)
-    })
-    return result
-  }, [allProxies, virtualGroups])
+  const chainProxiesCount = useMemo(
+    () => allProxies.filter(proxy => (proxy.proxyConfig || '').trim().toLowerCase().startsWith('chain://')).length,
+    [allProxies],
+  )
 
   const displayProxies = useMemo(() => {
     let list = allProxies
     if (selectedGroup === DIRECT_GROUP) {
       list = list.filter(proxy => proxy.proxyId === DIRECT_PROXY_ID)
-    } else if (selectedGroup.startsWith(VIRTUAL_GROUP_PREFIX)) {
-      const memberIDs = virtualGroupMembers.get(selectedGroup) || new Set<string>()
-      list = list.filter(proxy => memberIDs.has(proxy.proxyId.trim().toLowerCase()))
+    } else if (selectedGroup === CHAIN_GROUP) {
+      list = list.filter(proxy => (proxy.proxyConfig || '').trim().toLowerCase().startsWith('chain://'))
     } else if (selectedGroup !== ALL_GROUP) {
       list = list.filter(proxy => proxy.groupName === selectedGroup)
     }
@@ -179,9 +159,9 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
       })
       .map(proxy => ({
         proxy,
-        displayConfig: formatProxyConfigForDisplay(proxy.proxyConfig),
+        displayConfig: formatProxyConfigForDisplay(proxy.proxyConfig, allProxies),
       }))
-  }, [selectedGroup, search, allProxies, speedResults, virtualGroupMembers, now, speedResultMaxAgeMs])
+  }, [selectedGroup, search, allProxies, speedResults, now, speedResultMaxAgeMs])
 
   const groupCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -191,18 +171,6 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
     })
     return counts
   }, [allProxies])
-
-  const virtualGroupCounts = useMemo(() => new Map(
-    Array.from(virtualGroupMembers.entries()).map(([groupKey, memberIDs]) => [
-      groupKey,
-      allProxies.filter(proxy => memberIDs.has(proxy.proxyId.trim().toLowerCase())).length,
-    ]),
-  ), [allProxies, virtualGroupMembers])
-
-  const selectedVirtualGroup = useMemo(
-    () => (showVirtualGroups ? virtualGroups.find(group => getVirtualGroupKey(group) === selectedGroup) : undefined),
-    [showVirtualGroups, virtualGroups, selectedGroup],
-  )
 
   const testOne = async (proxyId: string, e: React.MouseEvent) => {
     e.stopPropagation()
@@ -331,24 +299,28 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
     }
   }
 
-  if (!open) return null
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/50" />
-      <div
-        className="relative bg-[var(--color-bg-elevated)] border border-[var(--color-border)] rounded-xl shadow-2xl w-[720px] max-h-[580px] flex flex-col"
-        onClick={e => e.stopPropagation()}
+  return (
+    <>
+      <Modal
+        open={open}
+        onClose={onClose}
+        title={title}
+        size="lg"
+        height="min(580px, 84vh)"
+        noPadding
+        footer={
+          <div className="flex w-full items-center justify-between gap-3">
+            <span className="text-[12px] text-[#667085]">
+              共 {displayProxies.length} 条，点击行即选中（测速失败的节点不可选）
+            </span>
+            <Button variant="secondary" size="sm" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
+        }
       >
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
-          <span className="font-semibold text-[var(--color-text-primary)]">{title}</span>
-          <button onClick={onClose} className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="flex flex-1 min-h-0">
-          <div className="w-44 border-r border-[var(--color-border)] flex flex-col py-2 overflow-y-auto shrink-0 bg-[var(--color-bg-muted)]">
+        <div className="flex h-full min-h-0">
+          <div className="w-44 border-r border-[var(--color-border-default)] flex flex-col py-2 overflow-y-auto shrink-0 bg-[var(--color-bg-muted)]">
             <GroupItem label="全部" active={selectedGroup === ALL_GROUP} count={allProxies.length} onClick={() => setSelectedGroup(ALL_GROUP)} />
             <GroupItem
               label={'\u4e0d\u4f7f\u7528\u4ee3\u7406'}
@@ -359,6 +331,14 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
                 setSearch('')
               }}
             />
+            {chainProxiesCount > 0 && (
+              <GroupItem
+                label="多跳代理链"
+                active={selectedGroup === CHAIN_GROUP}
+                count={chainProxiesCount}
+                onClick={() => setSelectedGroup(CHAIN_GROUP)}
+              />
+            )}
             {groups.map(groupName => (
               <GroupItem
                 key={groupName}
@@ -368,82 +348,42 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
                 onClick={() => setSelectedGroup(groupName)}
               />
             ))}
-            {showVirtualGroups && virtualGroups.map(group => {
-              const groupKey = getVirtualGroupKey(group)
-              return (
-                <GroupItem
-                  key={groupKey}
-                  label={`虚拟：${group.groupName}`}
-                  active={selectedGroup === groupKey}
-                  count={virtualGroupCounts.get(groupKey) || 0}
-                  onClick={() => setSelectedGroup(groupKey)}
-                />
-              )
-            })}
-            {groups.length === 0 && (!showVirtualGroups || virtualGroups.length === 0) && (
+            {groups.length === 0 && chainProxiesCount === 0 && (
               <p className="px-3 py-2 text-xs text-[var(--color-text-muted)]">暂无分组</p>
             )}
           </div>
 
           <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div className="px-3 py-2 border-b border-[var(--color-border)] flex gap-2 items-center">
-              <div className="relative flex-1">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[var(--color-text-muted)]" />
-                <input
-                  type="text"
+            <div className="px-3 py-2 border-b border-[var(--color-border-default)] flex gap-2 items-center shrink-0">
+              <div className="relative flex-1 min-w-0">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#667085]" />
+                <Input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder="搜索代理名称或配置..."
-                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-[var(--color-bg-input)] border border-[var(--color-border)] rounded-lg text-[var(--color-text-primary)] placeholder-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)]"
+                  className="pl-8"
                 />
               </div>
-              <button
-                onClick={() => setImportOpen(true)}
-                className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] transition-colors"
-              >
+              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
                 <Plus className="w-3.5 h-3.5" />
                 导入代理
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={testAll}
                 disabled={Object.keys(testingIds).length > 0 || displayProxies.length === 0}
-                className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] hover:border-[var(--color-primary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
               >
                 <Wifi className="w-3.5 h-3.5" />
                 全部测速
-              </button>
+              </Button>
             </div>
 
-            <div className="flex-1 overflow-y-auto">
-              {selectedVirtualGroup && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSelect({
-                      proxyId: selectedVirtualGroup.groupId,
-                      proxyName: `虚拟分组 · ${selectedVirtualGroup.groupName}`,
-                      proxyConfig: '',
-                    })
-                    onClose()
-                  }}
-                  className={`flex w-full items-center justify-between gap-2 border-b border-[var(--color-border-default)] px-4 py-2.5 text-left text-sm ${
-                    currentProxyId === selectedVirtualGroup.groupId
-                      ? 'bg-[var(--color-bg-muted)]'
-                      : 'hover:bg-[var(--color-bg-muted)]'
-                  }`}
-                >
-                  <span className="min-w-0 truncate text-[var(--color-text-primary)]">
-                    整组使用：{selectedVirtualGroup.groupName}
-                  </span>
-                  <span className="shrink-0 text-xs text-[var(--color-text-muted)]">
-                    {selectedVirtualGroup.strategy === 'sticky' ? '代理保持' : '绝对轮询'}
-                  </span>
-                </button>
-              )}
+            <div className="flex-1 min-h-0 overflow-y-auto">
               {loading ? (
-                <div className="flex items-center justify-center h-24 text-sm text-[var(--color-text-muted)]">加载中...</div>
+                <div className="flex items-center justify-center h-32 text-sm text-[var(--color-text-muted)]">加载中...</div>
               ) : displayProxies.length === 0 ? (
-                <div className="flex items-center justify-center h-24 text-sm text-[var(--color-text-muted)]">暂无代理</div>
+                <div className="flex items-center justify-center h-32 text-sm text-[var(--color-text-muted)]">暂无代理</div>
               ) : (
                 displayProxies.map(item => {
                   const speedResult = getFreshSpeedResult(item.proxy)
@@ -475,11 +415,7 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
             </div>
           </div>
         </div>
-
-        <div className="px-4 py-2.5 border-t border-[var(--color-border)] text-xs text-[var(--color-text-muted)]">
-          共 {displayProxies.length} 条，点击行即选中（测速失败的节点不可选）
-        </div>
-      </div>
+      </Modal>
 
       <ProxyImportModal
         open={importOpen}
@@ -517,7 +453,6 @@ export function ProxyPickerModal({ open, currentProxyId, title = '从代理池�
         cancelText="取消"
         danger
       />
-    </div>,
-    document.body
+    </>
   )
 }

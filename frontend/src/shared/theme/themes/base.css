@@ -1,48 +1,101 @@
-/* 基础主题变量定义 - 默认使用浅色主题 */
-
+/* Ant Browser Single Light Desktop Workbench Tokens (DESIGN.md) */
 :root {
-  --color-bg-base: #f8fafc;
-  --color-bg-surface: #ffffff;
-  --color-bg-elevated: #ffffff;
-  --color-bg-muted: #f1f5f9;
-  --color-bg-subtle: #f8fafc;
+  /* Fonts */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* Legacy aliases still referenced by older screens */
-  --color-bg-default: var(--color-bg-base);
-  --color-bg-card: var(--color-bg-surface);
-  --color-bg-primary: var(--color-bg-surface);
-  --color-bg-secondary: var(--color-bg-muted);
-  --color-bg-hover: var(--color-bg-muted);
-  --color-bg-input: var(--color-bg-surface);
+  /* Background hierarchy */
+  --color-bg-primary: #F5F6F8;
+  --color-bg-base: #F5F6F8;
+  --bg-canvas: #F5F6F8;
 
-  --color-border-default: #e2e8f0;
-  --color-border-muted: #f1f5f9;
-  --color-border-strong: #cbd5e1;
-  --color-border: var(--color-border-default);
+  --color-bg-surface: #FFFFFF;
+  --color-bg-secondary: #FFFFFF;
+  --color-bg-input: #FFFFFF;
+  --bg-surface: #FFFFFF;
 
-  --color-text-primary: #1e293b;
-  --color-text-secondary: #475569;
-  --color-text-muted: #94a3b8;
-  --color-text-inverse: #ffffff;
+  --color-bg-elevated: #F0F2F5;
+  --color-bg-subtle: #F0F2F5;
+  --color-bg-muted: #F0F2F5;
+  --bg-subtle: #F0F2F5;
 
-  --color-accent: #1e293b;
-  --color-accent-hover: #334155;
-  --color-accent-muted: #f1f5f9;
-  --color-primary: var(--color-accent);
-  --color-surface-elevated: var(--color-bg-elevated);
+  --color-bg-hover: #EAECEF;
 
-  --color-success: #22c55e;
-  --color-warning: #f59e0b;
-  --color-error: #ef4444;
-  --color-info: #3b82f6;
+  /* Precision borders */
+  --color-border-muted: #E4E7EC;
+  --color-border-default: #D0D5DD;
+  --color-border: #D0D5DD;
+  --color-border-strong: #D0D5DD;
 
-  --shadow-xs: 0 1px 2px 0 rgb(15 23 42 / 0.03);
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.04);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.07), 0 2px 4px -2px rgb(0 0 0 / 0.05);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.04);
+  /* Text hierarchy */
+  --color-text-primary: #101828;
+  --color-text-secondary: #475467;
+  --color-text-muted: #667085;
+  --color-text-inverse: #FFFFFF;
 
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
-  --radius-xl: 1rem;
+  /* Actions & semantic colors */
+  --color-accent: #14171F;
+  --color-primary: #14171F;
+  --color-accent-hover: #262B36;
+  --color-accent-muted: #F0F2F5;
+
+  --color-info: #2563EB;
+  --focus-ring: #2563EB;
+  --color-success: #059669;
+  --color-warning: #D97706;
+  --color-error: #DC2626;
+
+  /* Toast / Focus alpha */
+  --toast-focus-rgb: 37 99 235;
+  --toast-focus-alpha: 0.25;
+
+  /* Compact desktop shadows (overlays/modals only) */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-sm: 0 2px 6px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.12);
+
+  /* Radii & transitions */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --transition-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+
+  color-scheme: light;
+}
+
+/* Precision scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(16, 24, 40, 0.16);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(16, 24, 40, 0.28);
+}
+
+/* Global typography & interaction defaults */
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-data {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }

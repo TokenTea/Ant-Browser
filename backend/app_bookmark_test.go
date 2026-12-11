@@ -37,7 +37,6 @@ func TestMigrateToSQLiteFiltersDeletedDefaultBookmarks(t *testing.T) {
 	app.browserMgr.ProxyDAO = browser.NewSQLiteProxyDAO(db.GetConn())
 	app.browserMgr.ProfileDAO = browser.NewSQLiteProfileDAO(db.GetConn())
 	app.browserMgr.BookmarkDAO = bookmarkDAO
-	app.browserMgr.ProxyVirtualGroupDAO = browser.NewSQLiteProxyVirtualGroupDAO(db.GetConn())
 
 	app.migrateToSQLite()
 	bookmarks, err := bookmarkDAO.List()

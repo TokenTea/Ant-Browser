@@ -79,48 +79,17 @@ func TestMergeProfileWindowMarkerWindowsIncludesUserDataWindow(t *testing.T) {
 	}
 }
 
-func TestClassifyProfileMarkerProcessCandidatesPrefersMatchingPort(t *testing.T) {
+func TestCollectProfileMarkerProcessCandidatesDeduplicatesPIDs(t *testing.T) {
 	processes := []browserUserDataProcess{
-		{PID: 101, DebugPort: 9222},
-		{PID: 102, DebugPort: 0},
-		{PID: 103, DebugPort: 9333},
-		{PID: 101, DebugPort: 9222},
-		{PID: 0, DebugPort: 0},
+		{PID: 101},
+		{PID: 102},
+		{PID: 103},
+		{PID: 101},
+		{PID: 0},
 	}
-	matched, fallback := classifyProfileMarkerProcessCandidates(processes, 9222)
-	if len(matched) != 1 || matched[0] != 101 {
-		t.Fatalf("matched pids = %v, want [101]", matched)
-	}
-	if len(fallback) != 1 || fallback[0] != 102 {
-		t.Fatalf("fallback pids = %v, want [102]", fallback)
-	}
-}
-
-func TestClassifyProfileMarkerProcessCandidatesUsesAllWhenPortUnknown(t *testing.T) {
-	processes := []browserUserDataProcess{
-		{PID: 201, DebugPort: 0},
-		{PID: 202, DebugPort: 9222},
-	}
-	matched, fallback := classifyProfileMarkerProcessCandidates(processes, 0)
-	if len(matched) != 2 {
-		t.Fatalf("matched pids = %v, want both processes", matched)
-	}
-	if len(fallback) != 0 {
-		t.Fatalf("fallback pids = %v, want none", fallback)
-	}
-}
-
-func TestClassifyProfileMarkerProcessCandidatesFallbackOnlyWhenNoMatch(t *testing.T) {
-	processes := []browserUserDataProcess{
-		{PID: 301, DebugPort: 0},
-		{PID: 302, DebugPort: 9333},
-	}
-	matched, fallback := classifyProfileMarkerProcessCandidates(processes, 9222)
-	if len(matched) != 0 {
-		t.Fatalf("matched pids = %v, want none", matched)
-	}
-	if len(fallback) != 1 || fallback[0] != 301 {
-		t.Fatalf("fallback pids = %v, want [301]", fallback)
+	candidates := collectProfileMarkerProcessCandidates(processes)
+	if len(candidates) != 3 || candidates[0] != 101 || candidates[1] != 102 || candidates[2] != 103 {
+		t.Fatalf("candidate pids = %v, want [101 102 103]", candidates)
 	}
 }
 

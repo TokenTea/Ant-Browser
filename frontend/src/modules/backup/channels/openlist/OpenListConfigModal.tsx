@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Eye, EyeOff, Settings2, XCircle } from 'lucide-react'
+import { CheckCircle2, Eye, EyeOff, Plug, Save, XCircle } from 'lucide-react'
 
-import { Button, FormItem, Input, Modal, toast } from '../../../../shared/components'
+import { Button, FormItem, Input, Modal, Select, toast } from '../../../../shared/components'
 import { NotificationMessage } from '../../../../shared/notifications/NotificationMessage'
-import { OpenListAuthModeDropdown } from './OpenListAuthModeDropdown'
+import type { OpenListAuthMode } from './api'
 import {
   defaultOpenListSettings,
   fetchOpenListSettings,
@@ -241,24 +241,25 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
         if (canClose) onClose()
       }}
       title="OpenList 配置"
-      width="520px"
+      size="md"
+      minHeight="520px"
       closable={canClose}
       footer={(
-        <div className="flex w-full flex-wrap justify-end gap-2">
+        <>
           <Button variant="secondary" onClick={onClose} disabled={!canClose}>取消</Button>
           <Button variant="secondary" onClick={() => { void handleTestConnection() }} loading={busy === 'test'} disabled={busy !== 'none'}>
-            <Settings2 className="h-4 w-4" />
+            <Plug className="h-4 w-4" />
             测试连接
           </Button>
-		<Button onClick={() => { void handleSave() }} loading={busy === 'save'} disabled={busy !== 'none'}>
-            <Settings2 className="h-4 w-4" />
+          <Button onClick={() => { void handleSave() }} loading={busy === 'save'} disabled={busy !== 'none'}>
+            <Save className="h-4 w-4" />
             保存配置
           </Button>
-        </div>
+        </>
       )}
     >
 	  {busy === 'load' ? (
-	    <div className="flex h-32 items-center justify-center text-sm text-[var(--color-text-muted)]">读取 OpenList 配置中...</div>
+	    <div className="flex h-64 items-center justify-center text-[14px] text-[var(--color-text-muted)]">读取 OpenList 配置中...</div>
 	  ) : (
 	    <div
 	      className="space-y-4"
@@ -290,10 +291,15 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
           />
         </FormItem>
         <FormItem label="认证方式">
-          <OpenListAuthModeDropdown
+          <Select
+            aria-label="认证方式"
             value={draft.authMode}
-            onChange={value => updateDraft('authMode', value)}
+            onValueChange={value => updateDraft('authMode', value as OpenListAuthMode)}
             disabled={!canClose}
+            options={[
+              { value: 'basic', label: 'WebDAV 用户名/密码' },
+              { value: 'token', label: 'OpenList 服务端全局 Token' },
+            ]}
           />
         </FormItem>
         {draft.authMode === 'basic' ? (

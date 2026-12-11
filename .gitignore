@@ -39,20 +39,7 @@ chrome/*
 # Runtime binaries (must be versioned for release/dev convenience)
 !/bin/
 !/bin/README.md
-!/bin/xray.exe
-!/bin/sing-box.exe
-!/bin/linux-amd64/
-!/bin/linux-amd64/xray
-!/bin/linux-amd64/sing-box
-!/bin/linux-arm64/
-!/bin/linux-arm64/xray
-!/bin/linux-arm64/sing-box
-!/bin/darwin-amd64/
-!/bin/darwin-amd64/xray
-!/bin/darwin-amd64/sing-box
-!/bin/darwin-arm64/
-!/bin/darwin-arm64/xray
-!/bin/darwin-arm64/sing-box
+!/bin/mihomo.exe
 
 # Publish artifacts
 publish/staging/
@@ -60,7 +47,7 @@ publish/output/
 
 # Internal docs / scratch files
 docs/*
-!docs/feature-difference-approval.md
+!docs/product-vision-and-fingerprint-strategy.md
 # Release notes: one file per version, used by publish-all workflow
 !docs/changelogs/
 !docs/changelogs/*.md

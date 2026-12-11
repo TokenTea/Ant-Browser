@@ -423,14 +423,14 @@ func (a *App) fingerprintCheckExpectedArgsFromLockedProfile(profile *BrowserProf
 }
 
 func browserProfileMayHaveRuntimeLaunchArgs(profile *BrowserProfile) bool {
-	return profile != nil && (profile.Running || profile.Pid > 0 || profile.DebugPort > 0)
+	return profile != nil && (profile.Running || profile.Pid > 0)
 }
 
 func (a *App) recoverBrowserLaunchArgsForProfile(profile *BrowserProfile) []string {
 	if a == nil || a.browserMgr == nil || profile == nil {
 		return nil
 	}
-	if a.browserMgr.Config == nil || (!profile.Running && profile.Pid <= 0 && profile.DebugPort <= 0) {
+	if a.browserMgr.Config == nil || (!profile.Running && profile.Pid <= 0) {
 		return nil
 	}
 	userDataDir := a.browserMgr.ResolveUserDataDir(profile)
@@ -441,17 +441,6 @@ func (a *App) recoverBrowserLaunchArgsForProfile(profile *BrowserProfile) []stri
 	if profile.Pid > 0 {
 		for _, process := range processes {
 			if process.PID == profile.Pid {
-				return parseBrowserProcessCommandLineArgs(process.CommandLine)
-			}
-		}
-	}
-	if profile.DebugPort > 0 {
-		for _, process := range processes {
-			debugPort := process.DebugPort
-			if debugPort <= 0 {
-				debugPort = parseRemoteDebuggingPort(process.CommandLine)
-			}
-			if debugPort == profile.DebugPort {
 				return parseBrowserProcessCommandLineArgs(process.CommandLine)
 			}
 		}
@@ -1875,3 +1864,96 @@ run();
 </script>
 </body>
 </html>`
+
+type BrowserFingerprintExpectedInfo struct {
+	Language            string `json:"language"`
+	AcceptLanguage      string `json:"acceptLanguage"`
+	Timezone            string `json:"timezone"`
+	HardwareConcurrency string `json:"hardwareConcurrency"`
+	DeviceMemory        string `json:"deviceMemory"`
+	ColorDepth          string `json:"colorDepth"`
+	TouchPoints         string `json:"touchPoints"`
+	WindowSize          string `json:"windowSize"`
+	Brand               string `json:"brand"`
+	BrandVersion        string `json:"brandVersion"`
+	Platform            string `json:"platform"`
+	PlatformVersion     string `json:"platformVersion"`
+	Seed                string `json:"seed"`
+	DisableSpoofing     string `json:"disableSpoofing"`
+	WebRTCPolicy        string `json:"webrtcPolicy"`
+	DoNotTrack          string `json:"doNotTrack"`
+	MediaDevices        string `json:"mediaDevices"`
+	CanvasNoise         string `json:"canvasNoise"`
+	AudioNoise          string `json:"audioNoise"`
+	ClientRectsNoise    string `json:"clientRectsNoise"`
+	FontList            string `json:"fontList"`
+	WebGLVendor         string `json:"webglVendor"`
+	WebGLRenderer       string `json:"webglRenderer"`
+}
+
+func buildBrowserFingerprintExpected(args []string) BrowserFingerprintExpectedInfo {
+	normalizedArgs := normalizeBrowserLanguageArgs(args)
+	return BrowserFingerprintExpectedInfo{
+		Language:            browserArgValue(normalizedArgs, "--lang"),
+		AcceptLanguage:      browserArgValue(normalizedArgs, "--accept-lang"),
+		Timezone:            browserArgValue(normalizedArgs, "--timezone"),
+		HardwareConcurrency: browserArgValue(normalizedArgs, "--fingerprint-hardware-concurrency"),
+		DeviceMemory:        "",
+		ColorDepth:          "",
+		TouchPoints:         "",
+		WindowSize:          browserArgValue(normalizedArgs, "--window-size"),
+		Brand:               browserArgValue(normalizedArgs, "--fingerprint-brand"),
+		BrandVersion:        browserArgValue(normalizedArgs, "--fingerprint-brand-version"),
+		Platform:            browserArgValue(normalizedArgs, "--fingerprint-platform"),
+		PlatformVersion:     browserArgValue(normalizedArgs, "--fingerprint-platform-version"),
+		Seed:                browserArgValue(normalizedArgs, "--fingerprint"),
+		DisableSpoofing:     browserArgValue(normalizedArgs, "--disable-spoofing"),
+		WebRTCPolicy:        browserWebRTCPolicy(normalizedArgs),
+		DoNotTrack:          "",
+		MediaDevices:        "",
+		CanvasNoise:         browserFingerprintExpectedSwitch(normalizedArgs, "--fingerprinting-canvas-image-data-noise", "--fingerprint-canvas-noise"),
+		AudioNoise:          "",
+		ClientRectsNoise:    browserFingerprintExpectedSwitch(normalizedArgs, "--fingerprinting-client-rects-noise", "--fingerprint-client-rects-noise"),
+		FontList:            "",
+		WebGLVendor:         "",
+		WebGLRenderer:       "",
+	}
+}
+
+func browserFingerprintExpectedSwitch(args []string, flagKey string, valueKey string) string {
+	flagIndex := browserLastArgIndexWithKey(args, flagKey)
+	valueIndex := browserLastArgIndexWithKey(args, valueKey)
+	if flagIndex < 0 && valueIndex < 0 {
+		return ""
+	}
+	if flagIndex > valueIndex {
+		if browserFingerprintArgEnabled(args[flagIndex]) {
+			return "1"
+		}
+		return ""
+	}
+	if browserFingerprintArgEnabled(args[valueIndex]) {
+		return "1"
+	}
+	return ""
+}
+
+func browserLastArgIndexWithKey(args []string, key string) int {
+	key = strings.ToLower(strings.TrimSpace(key))
+	for index := len(args) - 1; index >= 0; index-- {
+		arg := strings.TrimSpace(args[index])
+		if browserFingerprintArgKey(arg) == key {
+			return index
+		}
+	}
+	return -1
+}
+
+func browserWebRTCPolicy(args []string) string {
+	for _, arg := range args {
+		if strings.TrimSpace(arg) == "--disable-non-proxied-udp" {
+			return "disable_non_proxied_udp"
+		}
+	}
+	return browserArgValue(args, "--webrtc-ip-handling-policy")
+}

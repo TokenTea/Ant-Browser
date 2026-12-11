@@ -123,7 +123,12 @@ try {
 
     Write-Host ""
     Write-Host "[6/7] Building app..."
-    Invoke-NativeCommand -FilePath "wails" -Arguments @("build", "-tags", "native_webview2loader")
+    if (Get-Command wails -ErrorAction SilentlyContinue) {
+        Invoke-NativeCommand -FilePath "wails" -Arguments @("build", "-tags", "native_webview2loader")
+    }
+    else {
+        Invoke-NativeCommand -FilePath "go" -Arguments @("build", "-tags", "desktop,production,native_webview2loader", "-ldflags", "-s -w -H windowsgui", "-o", "build/bin/ant-chrome.exe", ".")
+    }
 
     if ($tempDistCreated -and (Test-Path -LiteralPath $frontendDist)) {
         Remove-Item -LiteralPath $frontendDist -Recurse -Force -ErrorAction SilentlyContinue

@@ -12,11 +12,9 @@ const PROFILE_ICON_KEYS: IconKey[] = [
 ]
 
 const CHANNEL_ICON_BY_NAME: Record<string, IconKey> = {
-  掘金: 'book-open',
-  个人博客: 'globe',
-  博客: 'globe',
-  公众号: 'message-square',
-  微信公众号: 'message-square',
+  代码仓库: 'github',
+  版本发布: 'globe',
+  问题反馈: 'message-square',
   github: 'github',
   邮件: 'mail',
 }

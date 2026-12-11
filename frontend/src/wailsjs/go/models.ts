@@ -1,277 +1,3 @@
-export namespace automation {
-	
-	export class ScriptPublicAPIVariable {
-	    name: string;
-	    defaultValue: string;
-	    description: string;
-	    required: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptPublicAPIVariable(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.defaultValue = source["defaultValue"];
-	        this.description = source["description"];
-	        this.required = source["required"];
-	    }
-	}
-	export class ScriptPublicAPIConfig {
-	    enabled: boolean;
-	    method: string;
-	    path: string;
-	    requestMode: string;
-	    responseMode: string;
-	    timeoutMs: number;
-	    requestBodyText: string;
-	    responseBodyText: string;
-	    variables: ScriptPublicAPIVariable[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptPublicAPIConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.enabled = source["enabled"];
-	        this.method = source["method"];
-	        this.path = source["path"];
-	        this.requestMode = source["requestMode"];
-	        this.responseMode = source["responseMode"];
-	        this.timeoutMs = source["timeoutMs"];
-	        this.requestBodyText = source["requestBodyText"];
-	        this.responseBodyText = source["responseBodyText"];
-	        this.variables = this.convertValues(source["variables"], ScriptPublicAPIVariable);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	export class ScriptSource {
-	    type: string;
-	    uri: string;
-	    ref: string;
-	    path: string;
-	    importedAt: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptSource(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.type = source["type"];
-	        this.uri = source["uri"];
-	        this.ref = source["ref"];
-	        this.path = source["path"];
-	        this.importedAt = source["importedAt"];
-	    }
-	}
-	export class ScriptTargetSelector {
-	    code: string;
-	    profileId: string;
-	    profileName: string;
-	    groupId: string;
-	    keywords: string[];
-	    tags: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptTargetSelector(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.code = source["code"];
-	        this.profileId = source["profileId"];
-	        this.profileName = source["profileName"];
-	        this.groupId = source["groupId"];
-	        this.keywords = source["keywords"];
-	        this.tags = source["tags"];
-	    }
-	}
-	export class ScriptTargetConfig {
-	    mode: string;
-	    selector: ScriptTargetSelector;
-	    templateSelector: ScriptTargetSelector;
-	    createNameTemplate: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptTargetConfig(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.mode = source["mode"];
-	        this.selector = this.convertValues(source["selector"], ScriptTargetSelector);
-	        this.templateSelector = this.convertValues(source["templateSelector"], ScriptTargetSelector);
-	        this.createNameTemplate = source["createNameTemplate"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class ScriptRecord {
-	    packageFormat: string;
-	    manifestVersion: number;
-	    id: string;
-	    name: string;
-	    description: string;
-	    type: string;
-	    status: string;
-	    entryFile: string;
-	    tags: string[];
-	    selectorText: string;
-	    paramsText: string;
-	    scriptText: string;
-	    notes: string;
-	    targetConfig: ScriptTargetConfig;
-	    publicAPI: ScriptPublicAPIConfig;
-	    source: ScriptSource;
-	    createdAt: string;
-	    updatedAt: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptRecord(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.packageFormat = source["packageFormat"];
-	        this.manifestVersion = source["manifestVersion"];
-	        this.id = source["id"];
-	        this.name = source["name"];
-	        this.description = source["description"];
-	        this.type = source["type"];
-	        this.status = source["status"];
-	        this.entryFile = source["entryFile"];
-	        this.tags = source["tags"];
-	        this.selectorText = source["selectorText"];
-	        this.paramsText = source["paramsText"];
-	        this.scriptText = source["scriptText"];
-	        this.notes = source["notes"];
-	        this.targetConfig = this.convertValues(source["targetConfig"], ScriptTargetConfig);
-	        this.publicAPI = this.convertValues(source["publicAPI"], ScriptPublicAPIConfig);
-	        this.source = this.convertValues(source["source"], ScriptSource);
-	        this.createdAt = source["createdAt"];
-	        this.updatedAt = source["updatedAt"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	export class ScriptRunRecord {
-	    id: string;
-	    scriptId: string;
-	    scriptName: string;
-	    scriptType: string;
-	    status: string;
-	    summary: string;
-	    error: string;
-	    resultText: string;
-	    logText: string;
-	    startedAt: string;
-	    finishedAt: string;
-	    durationMs: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptRunRecord(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.scriptId = source["scriptId"];
-	        this.scriptName = source["scriptName"];
-	        this.scriptType = source["scriptType"];
-	        this.status = source["status"];
-	        this.summary = source["summary"];
-	        this.error = source["error"];
-	        this.resultText = source["resultText"];
-	        this.logText = source["logText"];
-	        this.startedAt = source["startedAt"];
-	        this.finishedAt = source["finishedAt"];
-	        this.durationMs = source["durationMs"];
-	    }
-	}
-	export class ScriptRunRequest {
-	    scriptId: string;
-	    selectorText: string;
-	    targetMode?: string;
-	    targetInput?: any;
-	    paramsText: string;
-	    useScriptSelector: boolean;
-	    useScriptParams: boolean;
-	    timeoutMs?: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ScriptRunRequest(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.scriptId = source["scriptId"];
-	        this.selectorText = source["selectorText"];
-	        this.targetMode = source["targetMode"];
-	        this.targetInput = source["targetInput"];
-	        this.paramsText = source["paramsText"];
-	        this.useScriptSelector = source["useScriptSelector"];
-	        this.useScriptParams = source["useScriptParams"];
-	        this.timeoutMs = source["timeoutMs"];
-	    }
-	}
-	
-	
-
-}
-
 export namespace backend {
 	
 	export class AppDownloadedUpdate {
@@ -353,97 +79,6 @@ export namespace backend {
 		    }
 		    return a;
 		}
-	}
-	export class AutomationScriptImportIssue {
-	    path: string;
-	    message: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new AutomationScriptImportIssue(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.path = source["path"];
-	        this.message = source["message"];
-	    }
-	}
-	export class AutomationScriptBatchImportResult {
-	    imported: automation.ScriptRecord[];
-	    failed: AutomationScriptImportIssue[];
-	    scanned: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new AutomationScriptBatchImportResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.imported = this.convertValues(source["imported"], automation.ScriptRecord);
-	        this.failed = this.convertValues(source["failed"], AutomationScriptImportIssue);
-	        this.scanned = source["scanned"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	export class AutomationScriptPublicAPIInvokeInput {
-	    url: string;
-	    method: string;
-	    bodyText: string;
-	    apiKey: string;
-	    authHeader: string;
-	    timeoutMs: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new AutomationScriptPublicAPIInvokeInput(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.url = source["url"];
-	        this.method = source["method"];
-	        this.bodyText = source["bodyText"];
-	        this.apiKey = source["apiKey"];
-	        this.authHeader = source["authHeader"];
-	        this.timeoutMs = source["timeoutMs"];
-	    }
-	}
-	export class AutomationScriptPublicAPIInvokeResult {
-	    ok: boolean;
-	    status: number;
-	    statusText: string;
-	    bodyText: string;
-	    bodyJson: any;
-	
-	    static createFrom(source: any = {}) {
-	        return new AutomationScriptPublicAPIInvokeResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.ok = source["ok"];
-	        this.status = source["status"];
-	        this.statusText = source["statusText"];
-	        this.bodyText = source["bodyText"];
-	        this.bodyJson = source["bodyJson"];
-	    }
 	}
 	export class BackupLocalHistoryItem {
 	    name: string;
@@ -834,156 +469,13 @@ export namespace backend {
 	        this.webglRenderer = source["webglRenderer"];
 	    }
 	}
-	export class BrowserFingerprintRuntimeInfo {
-	    language: string;
-	    languages: string[];
-	    timezone: string;
-	    hardwareConcurrency: number;
-	    deviceMemory: number;
-	    maxTouchPoints: number;
-	    doNotTrack: string;
-	    mediaDeviceCount: number;
-	    platform: string;
-	    userAgent: string;
-	    userAgentData: string;
-	    webdriver: boolean;
-	    screenWidth: number;
-	    screenHeight: number;
-	    colorDepth: number;
-	    innerWidth: number;
-	    innerHeight: number;
-	    outerWidth: number;
-	    outerHeight: number;
-	    devicePixelRatio: number;
-	    webglVendor: string;
-	    webglRenderer: string;
-	    canvasHash: string;
-	    audioHash: string;
-	    clientRectsHash: string;
-	    plugins: string[];
-	
-	    static createFrom(source: any = {}) {
-	        return new BrowserFingerprintRuntimeInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.language = source["language"];
-	        this.languages = source["languages"];
-	        this.timezone = source["timezone"];
-	        this.hardwareConcurrency = source["hardwareConcurrency"];
-	        this.deviceMemory = source["deviceMemory"];
-	        this.maxTouchPoints = source["maxTouchPoints"];
-	        this.doNotTrack = source["doNotTrack"];
-	        this.mediaDeviceCount = source["mediaDeviceCount"];
-	        this.platform = source["platform"];
-	        this.userAgent = source["userAgent"];
-	        this.userAgentData = source["userAgentData"];
-	        this.webdriver = source["webdriver"];
-	        this.screenWidth = source["screenWidth"];
-	        this.screenHeight = source["screenHeight"];
-	        this.colorDepth = source["colorDepth"];
-	        this.innerWidth = source["innerWidth"];
-	        this.innerHeight = source["innerHeight"];
-	        this.outerWidth = source["outerWidth"];
-	        this.outerHeight = source["outerHeight"];
-	        this.devicePixelRatio = source["devicePixelRatio"];
-	        this.webglVendor = source["webglVendor"];
-	        this.webglRenderer = source["webglRenderer"];
-	        this.canvasHash = source["canvasHash"];
-	        this.audioHash = source["audioHash"];
-	        this.clientRectsHash = source["clientRectsHash"];
-	        this.plugins = source["plugins"];
-	    }
-	}
-	export class BrowserFingerprintCheckResult {
-	    profileId: string;
-	    runtime: BrowserFingerprintRuntimeInfo;
-	    expected: BrowserFingerprintExpectedInfo;
-	
-	    static createFrom(source: any = {}) {
-	        return new BrowserFingerprintCheckResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.profileId = source["profileId"];
-	        this.runtime = this.convertValues(source["runtime"], BrowserFingerprintRuntimeInfo);
-	        this.expected = this.convertValues(source["expected"], BrowserFingerprintExpectedInfo);
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	
-	export class CookieInfo {
-	    name: string;
-	    value: string;
-	    domain: string;
-	    path: string;
-	    url?: string;
-	    expires: number;
-	    httpOnly: boolean;
-	    secure: boolean;
-	    sameSite: string;
-	    priority?: string;
-	    sameParty?: boolean;
-	    sourceScheme?: string;
-	    sourcePort?: number;
-	    hostOnly?: boolean;
-	    session?: boolean;
-	    partitionKey?: number[];
-	
-	    static createFrom(source: any = {}) {
-	        return new CookieInfo(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.name = source["name"];
-	        this.value = source["value"];
-	        this.domain = source["domain"];
-	        this.path = source["path"];
-	        this.url = source["url"];
-	        this.expires = source["expires"];
-	        this.httpOnly = source["httpOnly"];
-	        this.secure = source["secure"];
-	        this.sameSite = source["sameSite"];
-	        this.priority = source["priority"];
-	        this.sameParty = source["sameParty"];
-	        this.sourceScheme = source["sourceScheme"];
-	        this.sourcePort = source["sourcePort"];
-	        this.hostOnly = source["hostOnly"];
-	        this.session = source["session"];
-	        this.partitionKey = source["partitionKey"];
-	    }
-	}
 	export class ProfilePackageExportOptions {
-	    portableSessionPassword?: string;
-	
 	    static createFrom(source: any = {}) {
 	        return new ProfilePackageExportOptions(source);
 	    }
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.portableSessionPassword = source["portableSessionPassword"];
 	    }
 	}
 	export class ProfilePackageExportResult {
@@ -991,8 +483,6 @@ export namespace backend {
 	    zipPath: string;
 	    profileCount: number;
 	    fileCount: number;
-	    portableSessionProfileCount?: number;
-	    portableSessionWarning?: string;
 	    message: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1005,8 +495,6 @@ export namespace backend {
 	        this.zipPath = source["zipPath"];
 	        this.profileCount = source["profileCount"];
 	        this.fileCount = source["fileCount"];
-	        this.portableSessionProfileCount = source["portableSessionProfileCount"];
-	        this.portableSessionWarning = source["portableSessionWarning"];
 	        this.message = source["message"];
 	    }
 	}
@@ -1064,7 +552,6 @@ export namespace backend {
 	    actions?: ProfilePackageImportAction[];
 	    conflictMode: string;
 	    confirmConflict: boolean;
-	    portableSessionPassword?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfilePackageImportOptions(source);
@@ -1075,7 +562,6 @@ export namespace backend {
 	        this.actions = this.convertValues(source["actions"], ProfilePackageImportAction);
 	        this.conflictMode = source["conflictMode"];
 	        this.confirmConflict = source["confirmConflict"];
-	        this.portableSessionPassword = source["portableSessionPassword"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -1144,8 +630,6 @@ export namespace backend {
 	    conflictCount: number;
 	    canOverwrite: boolean;
 	    conflicts: ProfilePackageImportConflict[];
-	    portableSessionAvailable: boolean;
-	    portableSessionProfileCount: number;
 	    message: string;
 	
 	    static createFrom(source: any = {}) {
@@ -1161,8 +645,6 @@ export namespace backend {
 	        this.conflictCount = source["conflictCount"];
 	        this.canOverwrite = source["canOverwrite"];
 	        this.conflicts = this.convertValues(source["conflicts"], ProfilePackageImportConflict);
-	        this.portableSessionAvailable = source["portableSessionAvailable"];
-	        this.portableSessionProfileCount = source["portableSessionProfileCount"];
 	        this.message = source["message"];
 	    }
 	
@@ -1279,86 +761,6 @@ export namespace backend {
 	        this.failed = source["failed"];
 	        this.concurrency = source["concurrency"];
 	        this.error = source["error"];
-	    }
-	}
-	export class ProxyCoreDownloadInfoResult {
-	    core: string;
-	    goos: string;
-	    goarch: string;
-	    version: string;
-	    repo: string;
-	    releaseUrl: string;
-	    downloadUrl: string;
-	    assetName: string;
-	    installDir: string;
-	    binaryName: string;
-	    message: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyCoreDownloadInfoResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.core = source["core"];
-	        this.goos = source["goos"];
-	        this.goarch = source["goarch"];
-	        this.version = source["version"];
-	        this.repo = source["repo"];
-	        this.releaseUrl = source["releaseUrl"];
-	        this.downloadUrl = source["downloadUrl"];
-	        this.assetName = source["assetName"];
-	        this.installDir = source["installDir"];
-	        this.binaryName = source["binaryName"];
-	        this.message = source["message"];
-	    }
-	}
-	export class ProxyCoreDownloadRequest {
-	    core: string;
-	    goos: string;
-	    goarch: string;
-	    proxyConfig: string;
-	    version: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyCoreDownloadRequest(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.core = source["core"];
-	        this.goos = source["goos"];
-	        this.goarch = source["goarch"];
-	        this.proxyConfig = source["proxyConfig"];
-	        this.version = source["version"];
-	    }
-	}
-	export class ProxyCoreStatusResult {
-	    core: string;
-	    goos: string;
-	    goarch: string;
-	    installed: boolean;
-	    configured: boolean;
-	    active: boolean;
-	    binaryPath: string;
-	    source: string;
-	    message: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyCoreStatusResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.core = source["core"];
-	        this.goos = source["goos"];
-	        this.goarch = source["goarch"];
-	        this.installed = source["installed"];
-	        this.configured = source["configured"];
-	        this.active = source["active"];
-	        this.binaryPath = source["binaryPath"];
-	        this.source = source["source"];
-	        this.message = source["message"];
 	    }
 	}
 	export class ProxyIPHealthResult {
@@ -1650,105 +1052,6 @@ export namespace backend {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.supported = source["supported"];
 	        this.errorMsg = source["errorMsg"];
-	    }
-	}
-	export class ProxyVirtualGroupMemberHealth {
-	    proxyId: string;
-	    proxyName: string;
-	    groupName: string;
-	    state: string;
-	    latencyMs: number;
-	    lastProbeAt: string;
-	    lastError: string;
-	    active: boolean;
-	    preferred: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyVirtualGroupMemberHealth(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.proxyId = source["proxyId"];
-	        this.proxyName = source["proxyName"];
-	        this.groupName = source["groupName"];
-	        this.state = source["state"];
-	        this.latencyMs = source["latencyMs"];
-	        this.lastProbeAt = source["lastProbeAt"];
-	        this.lastError = source["lastError"];
-	        this.active = source["active"];
-	        this.preferred = source["preferred"];
-	    }
-	}
-	export class ProxyVirtualGroupHealth {
-	    groupId: string;
-	    groupName: string;
-	    strategy: string;
-	    activeProxyId: string;
-	    preferredProxyId: string;
-	    total: number;
-	    healthy: number;
-	    suspect: number;
-	    degraded: number;
-	    allDegraded: boolean;
-	    members: ProxyVirtualGroupMemberHealth[];
-	    updatedAt: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyVirtualGroupHealth(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.groupId = source["groupId"];
-	        this.groupName = source["groupName"];
-	        this.strategy = source["strategy"];
-	        this.activeProxyId = source["activeProxyId"];
-	        this.preferredProxyId = source["preferredProxyId"];
-	        this.total = source["total"];
-	        this.healthy = source["healthy"];
-	        this.suspect = source["suspect"];
-	        this.degraded = source["degraded"];
-	        this.allDegraded = source["allDegraded"];
-	        this.members = this.convertValues(source["members"], ProxyVirtualGroupMemberHealth);
-	        this.updatedAt = source["updatedAt"];
-	    }
-	
-		convertValues(a: any, classs: any, asMap: boolean = false): any {
-		    if (!a) {
-		        return a;
-		    }
-		    if (a.slice && a.map) {
-		        return (a as any[]).map(elem => this.convertValues(elem, classs));
-		    } else if ("object" === typeof a) {
-		        if (asMap) {
-		            for (const key of Object.keys(a)) {
-		                a[key] = new classs(a[key]);
-		            }
-		            return a;
-		        }
-		        return new classs(a);
-		    }
-		    return a;
-		}
-	}
-	
-	export class ProxyVirtualGroupProbeResult {
-	    groupId: string;
-	    tested: number;
-	    healthy: number;
-	    degraded: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new ProxyVirtualGroupProbeResult(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.groupId = source["groupId"];
-	        this.tested = source["tested"];
-	        this.healthy = source["healthy"];
-	        this.degraded = source["degraded"];
 	    }
 	}
 	export class SnapshotInfo {
@@ -2191,12 +1494,9 @@ export namespace browser {
 	    tags: string[];
 	    keywords: string[];
 	    groupId: string;
-	    remoteDebugEnabled: boolean;
 	    launchCode: string;
 	    windowMarkerCode?: string;
 	    running: boolean;
-	    debugPort: number;
-	    debugReady: boolean;
 	    pid: number;
 	    runtimeWarning: string;
 	    lastError: string;
@@ -2233,12 +1533,9 @@ export namespace browser {
 	        this.tags = source["tags"];
 	        this.keywords = source["keywords"];
 	        this.groupId = source["groupId"];
-	        this.remoteDebugEnabled = source["remoteDebugEnabled"];
 	        this.launchCode = source["launchCode"];
 	        this.windowMarkerCode = source["windowMarkerCode"];
 	        this.running = source["running"];
-	        this.debugPort = source["debugPort"];
-	        this.debugReady = source["debugReady"];
 	        this.pid = source["pid"];
 	        this.runtimeWarning = source["runtimeWarning"];
 	        this.lastError = source["lastError"];
@@ -2296,7 +1593,6 @@ export namespace browser {
 	    tags: string[];
 	    keywords: string[];
 	    groupId: string;
-	    remoteDebugEnabled: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new ProfileInput(source);
@@ -2318,7 +1614,6 @@ export namespace browser {
 	        this.tags = source["tags"];
 	        this.keywords = source["keywords"];
 	        this.groupId = source["groupId"];
-	        this.remoteDebugEnabled = source["remoteDebugEnabled"];
 	    }
 	}
 	export class Settings {
@@ -2331,7 +1626,6 @@ export namespace browser {
 	    startReadyTimeoutMs: number;
 	    startStableWindowMs: number;
 	    maxConcurrentInstances: number;
-	    defaultConnectorType: string;
 	    bridgeCustomDns: string;
 	
 	    static createFrom(source: any = {}) {
@@ -2349,26 +1643,7 @@ export namespace browser {
 	        this.startReadyTimeoutMs = source["startReadyTimeoutMs"];
 	        this.startStableWindowMs = source["startStableWindowMs"];
 	        this.maxConcurrentInstances = source["maxConcurrentInstances"];
-	        this.defaultConnectorType = source["defaultConnectorType"];
 	        this.bridgeCustomDns = source["bridgeCustomDns"];
-	    }
-	}
-	export class Tab {
-	    tabId: string;
-	    title: string;
-	    url: string;
-	    active: boolean;
-	
-	    static createFrom(source: any = {}) {
-	        return new Tab(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.tabId = source["tabId"];
-	        this.title = source["title"];
-	        this.url = source["url"];
-	        this.active = source["active"];
 	    }
 	}
 
@@ -2414,7 +1689,6 @@ export namespace config {
 	    proxyId: string;
 	    proxyName: string;
 	    proxyConfig: string;
-	    preferredKernel?: string;
 	    dnsServers?: string;
 	    groupName?: string;
 	    sortOrder?: number;
@@ -2432,7 +1706,6 @@ export namespace config {
 	    lastTestOk: boolean;
 	    lastTestedAt: string;
 	    lastTestEngine?: string;
-	    lastTestConnectorType?: string;
 	    speedTestFingerprint: string;
 	    lastIPHealthJson?: string;
 	
@@ -2445,7 +1718,6 @@ export namespace config {
 	        this.proxyId = source["proxyId"];
 	        this.proxyName = source["proxyName"];
 	        this.proxyConfig = source["proxyConfig"];
-	        this.preferredKernel = source["preferredKernel"];
 	        this.dnsServers = source["dnsServers"];
 	        this.groupName = source["groupName"];
 	        this.sortOrder = source["sortOrder"];
@@ -2463,39 +1735,8 @@ export namespace config {
 	        this.lastTestOk = source["lastTestOk"];
 	        this.lastTestedAt = source["lastTestedAt"];
 	        this.lastTestEngine = source["lastTestEngine"];
-	        this.lastTestConnectorType = source["lastTestConnectorType"];
 	        this.speedTestFingerprint = source["speedTestFingerprint"];
 	        this.lastIPHealthJson = source["lastIPHealthJson"];
-	    }
-	}
-	export class BrowserProxyVirtualGroup {
-	    groupId: string;
-	    groupName: string;
-	    strategy?: string;
-	    selectedProxyId?: string;
-	    preferredProxyId?: string;
-	    memberProxyIds?: string[];
-	    memberGroupNames?: string[];
-	    sortOrder?: number;
-	    createdAt?: string;
-	    updatedAt?: string;
-	
-	    static createFrom(source: any = {}) {
-	        return new BrowserProxyVirtualGroup(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.groupId = source["groupId"];
-	        this.groupName = source["groupName"];
-	        this.strategy = source["strategy"];
-	        this.selectedProxyId = source["selectedProxyId"];
-	        this.preferredProxyId = source["preferredProxyId"];
-	        this.memberProxyIds = source["memberProxyIds"];
-	        this.memberGroupNames = source["memberGroupNames"];
-	        this.sortOrder = source["sortOrder"];
-	        this.createdAt = source["createdAt"];
-	        this.updatedAt = source["updatedAt"];
 	    }
 	}
 	export class ProxyCheckTarget {
@@ -2530,8 +1771,6 @@ export namespace config {
 	    speedTargetId: string;
 	    ipHealthTargetId: string;
 	    targets: ProxyCheckTarget[];
-	    virtualGroupHealthEnabled?: boolean;
-	    virtualGroupProbeIntervalMinutes: number;
 	    degradeFailureThreshold: number;
 	    restoreSuccessThreshold: number;
 	    runtimeFailoverEnabled?: boolean;
@@ -2551,8 +1790,6 @@ export namespace config {
 	        this.speedTargetId = source["speedTargetId"];
 	        this.ipHealthTargetId = source["ipHealthTargetId"];
 	        this.targets = this.convertValues(source["targets"], ProxyCheckTarget);
-	        this.virtualGroupHealthEnabled = source["virtualGroupHealthEnabled"];
-	        this.virtualGroupProbeIntervalMinutes = source["virtualGroupProbeIntervalMinutes"];
 	        this.degradeFailureThreshold = source["degradeFailureThreshold"];
 	        this.restoreSuccessThreshold = source["restoreSuccessThreshold"];
 	        this.runtimeFailoverEnabled = source["runtimeFailoverEnabled"];

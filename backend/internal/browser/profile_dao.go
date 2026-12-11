@@ -197,7 +197,7 @@ func upsertProfileRow(execer profileExecer, profile *Profile) error {
 		string(fingerprintArgs), profile.ProxyId, profile.ProxyConfig,
 		NormalizeProxyMode(profile.ProxyMode), NormalizeProxyGroupName(profile.ProxyGroupName),
 		profile.ProxyBindSourceID, profile.ProxyBindSourceURL, profile.ProxyBindName, profile.ProxyBindUpdatedAt, profile.ProxyBindError,
-		normalizeMemoryLimitMB(profile.MemoryLimitMB), string(launchArgs), string(tags), string(keywords), profile.GroupId, profile.RemoteDebugEnabled,
+		normalizeMemoryLimitMB(profile.MemoryLimitMB), string(launchArgs), string(tags), string(keywords), profile.GroupId, false,
 		profile.CreatedAt, profile.UpdatedAt, NormalizeRestoreLastSessionMode(profile.RestoreLastSession), profile.DeletedAt,
 	)
 	if err != nil {
@@ -365,6 +365,7 @@ type scanner interface {
 func scanProfile(s scanner) (*Profile, error) {
 	var (
 		fingerprintArgsJSON, launchArgsJSON, tagsJSON, keywordsJSON string
+		ignoredRemoteDebugEnabled                                   bool
 		p                                                           Profile
 	)
 	err := s.Scan(
@@ -372,7 +373,7 @@ func scanProfile(s scanner) (*Profile, error) {
 		&fingerprintArgsJSON, &p.ProxyId, &p.ProxyConfig,
 		&p.ProxyMode, &p.ProxyGroupName,
 		&p.ProxyBindSourceID, &p.ProxyBindSourceURL, &p.ProxyBindName, &p.ProxyBindUpdatedAt, &p.ProxyBindError,
-		&p.MemoryLimitMB, &launchArgsJSON, &tagsJSON, &keywordsJSON, &p.GroupId, &p.RemoteDebugEnabled,
+		&p.MemoryLimitMB, &launchArgsJSON, &tagsJSON, &keywordsJSON, &p.GroupId, &ignoredRemoteDebugEnabled,
 		&p.CreatedAt, &p.UpdatedAt, &p.RestoreLastSession, &p.DeletedAt,
 	)
 	if err != nil {

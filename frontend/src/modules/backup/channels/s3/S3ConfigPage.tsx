@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, CheckCircle2, Database, Eye, EyeOff, Plug, Save, XCircle } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
-import { Button, Card, FormItem, Input, Switch, toast } from '../../../../shared/components'
+import { Button, Card, FormItem, Input, PageHeader, Switch, toast } from '../../../../shared/components'
 import { NotificationMessage } from '../../../../shared/notifications/NotificationMessage'
 import {
   defaultS3Settings,
@@ -266,19 +266,21 @@ export function S3ConfigPage() {
   )
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-semibold text-[var(--color-text-primary)]">
-            <Database className="h-4 w-4" />
-            S3 配置
-          </div>
+    <div className="w-full max-w-[1080px] space-y-5 animate-fade-in">
+      <PageHeader
+        title={(
+          <span className="inline-flex items-center gap-2">
+            <Database className="h-5 w-5 text-[var(--color-text-secondary)]" />
+            <span>S3 配置</span>
+          </span>
+        )}
+        actions={(
           <Button variant="ghost" onClick={() => navigate('/system/backup')} disabled={submitting}>
             <ArrowLeft className="h-4 w-4" />
             返回备份
           </Button>
-        </div>
-      </Card>
+        )}
+      />
 
       {loading ? (
         <Card>

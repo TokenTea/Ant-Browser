@@ -19,9 +19,8 @@ type ProxyTestResult struct {
 	Engine        string `json:"engine"`
 	Error         string `json:"error"`
 	Fingerprint   string `json:"fingerprint"`
-	TestedAt      string `json:"testedAt"`
-	fingerprint   string
-	connectorType string
+	TestedAt    string `json:"testedAt"`
+	fingerprint string
 }
 
 func buildProxyTestResult(result proxy.TestResult) ProxyTestResult {

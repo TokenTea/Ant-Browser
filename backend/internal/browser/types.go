@@ -32,12 +32,9 @@ type Profile struct {
 	Tags               []string `json:"tags"`
 	Keywords           []string `json:"keywords"`
 	GroupId            string   `json:"groupId"` // 所属分组ID
-	RemoteDebugEnabled bool     `json:"remoteDebugEnabled"`
 	LaunchCode         string   `json:"launchCode"`
 	WindowMarkerCode   string   `json:"windowMarkerCode,omitempty"`
 	Running            bool     `json:"running"`
-	DebugPort          int      `json:"debugPort"`
-	DebugReady         bool     `json:"debugReady"`
 	Pid                int      `json:"pid"`
 	RuntimeWarning     string   `json:"runtimeWarning"`
 	LastError          string   `json:"lastError"`
@@ -64,21 +61,12 @@ type ProfileInput struct {
 	Tags               []string `json:"tags"`
 	Keywords           []string `json:"keywords"`
 	GroupId            string   `json:"groupId"` // 所属分组ID
-	RemoteDebugEnabled bool     `json:"remoteDebugEnabled"`
 }
 
 // ProfileCopyOptions 复制实例时的附加选项。
 type ProfileCopyOptions struct {
 	Mode              string   `json:"mode"`
 	AutomationTargets []string `json:"automationTargets"`
-}
-
-// Tab 浏览器标签页
-type Tab struct {
-	TabId  string `json:"tabId"`
-	Title  string `json:"title"`
-	Url    string `json:"url"`
-	Active bool   `json:"active"`
 }
 
 // Settings 浏览器全局设置
@@ -92,7 +80,6 @@ type Settings struct {
 	StartReadyTimeoutMs    int      `json:"startReadyTimeoutMs"`
 	StartStableWindowMs    int      `json:"startStableWindowMs"`
 	MaxConcurrentInstances int      `json:"maxConcurrentInstances"`
-	DefaultConnectorType   string   `json:"defaultConnectorType"`
 	// BridgeCustomDNS 全局自定义桥接 DNS；留空则使用节点/订阅 DNS。
 	BridgeCustomDNS string `json:"bridgeCustomDns"`
 }
@@ -146,7 +133,6 @@ type Proxy = config.BrowserProxy
 type Core = config.BrowserCore
 type Environment = config.BrowserEnvironment
 type ProfileConfig = config.BrowserProfileConfig
-type ProxyVirtualGroup = config.BrowserProxyVirtualGroup
 
 // CodeProvider 提供 LaunchCode 的接口（由 launchcode.LaunchCodeService 实现）
 type CodeProvider interface {
@@ -176,14 +162,12 @@ type Manager struct {
 	CoreDownloadHTTPClientFactory          CoreDownloadHTTPClientFactory
 
 	// DAO 层（注入后使用 SQLite 存储，未注入时降级到 config.yaml）
-	ProfileDAO                      ProfileDAO
-	ProxyDAO                        ProxyDAO
-	ProxyVirtualGroupDAO            ProxyVirtualGroupDAO
-	ProxyVirtualGroupMemberStateDAO ProxyVirtualGroupMemberStateDAO
-	CoreDAO                         CoreDAO
-	BookmarkDAO                     BookmarkDAO
-	GroupDAO                        GroupDAO
-	ExtensionDAO                    ExtensionDAO
+	ProfileDAO   ProfileDAO
+	ProxyDAO     ProxyDAO
+	CoreDAO      CoreDAO
+	BookmarkDAO  BookmarkDAO
+	GroupDAO     GroupDAO
+	ExtensionDAO ExtensionDAO
 }
 
 // XrayBridge Xray 桥接进程

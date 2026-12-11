@@ -1,11 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
+import { cn } from '../../../shared/utils/cn'
 
 export interface BrowserEditSelectOption {
   value: string
   label: string
   disabled?: boolean
-  /** 只读子项：默认折叠，展开后仅作展示，不可选中（如虚拟分组成员） */
+  /** 只读子项：默认折叠，展开后仅作展示，不可选中 */
   children?: BrowserEditSelectOption[]
 }
 
@@ -54,8 +56,7 @@ export function BrowserEditSelect({ label, value, options, onChange, className =
   const entries = useMemo(() => flattenOptions(options, expanded), [options, expanded])
   const selectedIndex = Math.max(0, entries.findIndex(entry => entry.option.value === value))
   const [active, setActive] = useState(() => findEnabledIndex(entries, selectedIndex, 1))
-  const root = useRef<HTMLDivElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const selectedLabel = options.find(option => option.value === value)?.label || ''
 
@@ -68,15 +69,6 @@ export function BrowserEditSelect({ label, value, options, onChange, className =
     const item = listRef.current?.children[active]
     if (item instanceof HTMLElement) item.scrollIntoView({ block: 'nearest' })
   }, [open, active])
-
-  useEffect(() => {
-    if (!open) return
-    const closeOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [open])
 
   const toggleExpand = (optionValue: string) => {
     setExpanded(current => {
@@ -93,7 +85,7 @@ export function BrowserEditSelect({ label, value, options, onChange, className =
     setActive(index)
     onChange(entry.option.value)
     setOpen(false)
-    trigger.current?.focus()
+    triggerRef.current?.focus()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -121,85 +113,99 @@ export function BrowserEditSelect({ label, value, options, onChange, className =
     } else if (event.key === 'Escape' && open) {
       event.preventDefault()
       setOpen(false)
-      trigger.current?.focus()
+      triggerRef.current?.focus()
     } else if (event.key === 'Tab' && open) {
       setOpen(false)
     }
   }
 
   return (
-    <div
-      ref={root}
-      className={`relative w-full ${className}`}
-      onBlur={event => {
-        const target = event.relatedTarget
-        if (!(target instanceof Node) || !event.currentTarget.contains(target)) setOpen(false)
-      }}
-    >
-      <button
-        ref={trigger}
-        type="button"
-        role="combobox"
-        aria-label={label}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={id}
-        aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
-        disabled={disabled}
-        onClick={() => { setActive(findEnabledIndex(entries, selectedIndex, 1)); setOpen(current => !current) }}
-        onKeyDown={onKeyDown}
-        className="flex h-9 w-full items-center justify-between rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-3 text-left text-sm text-[var(--color-text-primary)] hover:border-[var(--color-border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-border-strong)] disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        <span className="truncate">{selectedLabel}</span>
-        <ChevronDown aria-hidden="true" className={`ml-2 h-4 w-4 shrink-0 text-[var(--color-text-secondary)] transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
-      <div
-        id={id}
-        ref={listRef}
-        role="listbox"
-        aria-label={label}
-        hidden={!open}
-        className="absolute left-0 right-0 top-[calc(100%+0.25rem)] z-50 max-h-64 overflow-y-auto rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] py-1 shadow-lg"
-      >
-        {entries.map((entry, index) => {
-          const { option, depth } = entry
-          const hasChildren = Boolean(option.children?.length)
-          const isExpanded = hasChildren && expanded.has(option.value)
-          const isSelected = option.value === value
-          return (
-            <div key={`${entry.parentValue || 'root'}-${option.value}-${index}`} className="flex w-full items-center">
-              <button
-                id={`${id}-${index}`}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                aria-disabled={option.disabled || undefined}
-                disabled={option.disabled}
-                tabIndex={-1}
-                onMouseEnter={() => { if (!option.disabled) setActive(index) }}
-                onMouseDown={event => event.preventDefault()}
-                onClick={() => choose(index)}
-                className={`flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm ${option.disabled ? 'cursor-not-allowed opacity-60' : active === index ? 'bg-[var(--color-bg-muted)]' : 'bg-transparent hover:bg-[var(--color-bg-muted)]'} ${isSelected ? 'font-medium' : ''} ${depth > 0 ? 'pl-8 text-xs' : ''}`}
-              >
-                <span className={`truncate ${depth > 0 ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-text-primary)]'}`}>{option.label}</span>
-                {isSelected && <Check aria-hidden="true" className="ml-2 h-4 w-4 shrink-0 text-[var(--color-accent)]" />}
-              </button>
-              {hasChildren && (
+    <PopoverPrimitive.Root open={open && !disabled} onOpenChange={(nextOpen) => {
+      if (nextOpen) setActive(findEnabledIndex(entries, selectedIndex, 1))
+      setOpen(nextOpen)
+    }}>
+      <PopoverPrimitive.Trigger asChild>
+        <button
+          ref={triggerRef}
+          type="button"
+          role="combobox"
+          aria-label={label}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined}
+          disabled={disabled}
+          onKeyDown={onKeyDown}
+          className={cn(
+            'flex h-9 w-full items-center justify-between rounded-[6px] border border-[#D0D5DD] bg-[#FFFFFF] px-3 text-left text-[14px] text-[#101828] transition-colors duration-150',
+            'hover:border-[#98A2B3] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]',
+            'disabled:cursor-not-allowed disabled:bg-[#F5F6F8] disabled:text-[#667085] disabled:opacity-75',
+            className,
+          )}
+        >
+          <span className="truncate">{selectedLabel}</span>
+          <ChevronDown aria-hidden="true" className={cn('ml-2 h-4 w-4 shrink-0 text-[#667085] transition-transform duration-150', open && 'rotate-180')} />
+        </button>
+      </PopoverPrimitive.Trigger>
+
+      <PopoverPrimitive.Portal>
+        <PopoverPrimitive.Content
+          id={id}
+          ref={listRef}
+          role="listbox"
+          aria-label={label}
+          align="start"
+          sideOffset={4}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="z-[9995] w-[var(--radix-popover-trigger-width)] max-h-[280px] overflow-y-auto rounded-[6px] border border-[#E4E7EC] bg-[#FFFFFF] p-1 shadow-[0_10px_25px_-5px_rgba(16,24,40,0.12),0_4px_10px_-3px_rgba(16,24,40,0.06)] outline-none"
+        >
+          {entries.map((entry, index) => {
+            const { option, depth } = entry
+            const hasChildren = Boolean(option.children?.length)
+            const isExpanded = hasChildren && expanded.has(option.value)
+            const isSelected = option.value === value
+            return (
+              <div key={`${entry.parentValue || 'root'}-${option.value}-${index}`} className="flex w-full items-center">
                 <button
+                  id={`${id}-${index}`}
                   type="button"
-                  aria-label={isExpanded ? '收起成员' : '展开成员'}
-                  title={isExpanded ? '收起成员' : '展开成员'}
+                  role="option"
+                  aria-selected={isSelected}
+                  aria-disabled={option.disabled || undefined}
+                  disabled={option.disabled}
+                  tabIndex={-1}
+                  onMouseEnter={() => { if (!option.disabled) setActive(index) }}
                   onMouseDown={event => event.preventDefault()}
-                  onClick={event => { event.stopPropagation(); event.preventDefault(); toggleExpand(option.value) }}
-                  className="mr-2 shrink-0 rounded p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-muted)]"
+                  onClick={() => choose(index)}
+                  className={cn(
+                    'flex min-w-0 flex-1 items-center justify-between rounded-[5px] px-2.5 py-2 text-left text-[13px] transition-colors',
+                    option.disabled ? 'cursor-not-allowed opacity-60' : active === index ? 'bg-[#F5F6F8]' : 'bg-transparent hover:bg-[#F5F6F8]',
+                    isSelected && 'font-medium text-[#1D4ED8]',
+                    depth > 0 && 'pl-8 text-[12px]',
+                  )}
                 >
-                  <ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`} />
+                  <span className={cn('truncate', depth > 0 ? 'text-[#667085]' : isSelected ? 'text-[#1D4ED8]' : 'text-[#101828]')}>
+                    {option.label}
+                  </span>
+                  {isSelected && <Check aria-hidden="true" className="ml-2 h-4 w-4 shrink-0 text-[#2563EB]" />}
                 </button>
-              )}
-            </div>
-          )
-        })}
-      </div>
-    </div>
+                {hasChildren && (
+                  <button
+                    type="button"
+                    aria-label={isExpanded ? '收起成员' : '展开成员'}
+                    title={isExpanded ? '收起成员' : '展开成员'}
+                    onMouseDown={event => event.preventDefault()}
+                    onClick={event => { event.stopPropagation(); event.preventDefault(); toggleExpand(option.value) }}
+                    className="mr-1.5 shrink-0 rounded-[4px] p-1 text-[#667085] hover:bg-[#F5F6F8] hover:text-[#101828]"
+                  >
+                    <ChevronRight aria-hidden="true" className={cn('h-3.5 w-3.5 transition-transform', isExpanded && 'rotate-90')} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
+    </PopoverPrimitive.Root>
   )
 }

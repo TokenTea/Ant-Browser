@@ -286,18 +286,10 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
         open={open}
         onClose={onClose}
         title="检测更新"
-        width="560px"
+        size="md"
+        height="min(560px, 84vh)"
         footer={
-          <>
-            <Button variant="secondary" onClick={onClose}>关闭</Button>
-            <Button
-              onClick={() => { void handlePrimaryAction() }}
-              loading={downloading || installing}
-              disabled={!canDownloadAndInstall || checking}
-            >
-              <Download className="h-4 w-4" />
-              {canInstallDownloaded ? '退出并安装' : '下载并且安装'}
-            </Button>
+          <div className="flex w-full items-center justify-between gap-2">
             <Button
               variant="ghost"
               disabled={!info?.releaseUrl}
@@ -306,9 +298,20 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
               }}
             >
               打开项目页
-              <ExternalLink className="h-3.5 w-3.5" />
+              <ExternalLink className="h-4 w-4" />
             </Button>
-          </>
+            <div className="flex items-center gap-2.5">
+              <Button variant="secondary" onClick={onClose}>关闭</Button>
+              <Button
+                onClick={() => { void handlePrimaryAction() }}
+                loading={downloading || installing}
+                disabled={!canDownloadAndInstall || checking}
+              >
+                <Download className="h-4 w-4" />
+                {canInstallDownloaded ? '退出并安装' : '下载并且安装'}
+              </Button>
+            </div>
+          </div>
         }
       >
         <div className="space-y-4">

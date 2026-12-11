@@ -1,45 +1,9 @@
 package backend
 
 import (
-	"errors"
 	"fmt"
 	"strings"
-	"time"
 )
-
-type browserStartupExitError struct {
-	exitErr    error
-	stderrTail string
-}
-
-func (e *browserStartupExitError) Error() string {
-	detail := e.Detail()
-	if detail == "" && e.exitErr != nil {
-		detail = strings.TrimSpace(e.exitErr.Error())
-	}
-	if detail == "" {
-		return "browser process exited before ready"
-	}
-	return fmt.Sprintf("browser process exited before ready: %s", detail)
-}
-
-func (e *browserStartupExitError) Detail() string {
-	lines := strings.Split(strings.TrimSpace(e.stderrTail), "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		line := strings.TrimSpace(lines[i])
-		if line != "" {
-			return line
-		}
-	}
-	return ""
-}
-
-func newBrowserStartupExitError(result browserProcessExitResult) error {
-	return &browserStartupExitError{
-		exitErr:    result.Err,
-		stderrTail: result.StderrTail,
-	}
-}
 
 func describeChromeProcessStartError(chromeBinaryPath string, err error) string {
 	raw := strings.TrimSpace(err.Error())
@@ -68,26 +32,4 @@ func describeChromeProcessStartError(chromeBinaryPath string, err error) string 
 	default:
 		return fmt.Sprintf("实例启动失败：浏览器进程拉起失败。可执行文件：%s。原因：%s。请检查内核文件是否完整、启动参数是否正确，或是否被安全软件拦截。", chromeBinaryPath, raw)
 	}
-}
-
-func describeBrowserReadyTimeout(debugPort int, timeout time.Duration) string {
-	if debugPort <= 0 {
-		return fmt.Sprintf("实例启动失败：浏览器进程已拉起，但在 %s 内未完成就绪，且未获取到调试端口。请检查内核文件是否完整、启动参数是否正确，或是否被安全软件拦截。", timeout.Round(time.Second))
-	}
-	return fmt.Sprintf("实例启动失败：浏览器进程已拉起，但在 %s 内未完成就绪，调试端口 %d 未就绪。请检查内核文件是否完整、启动参数是否正确，或是否被安全软件拦截。", timeout.Round(time.Second), debugPort)
-}
-
-func describeBrowserReadyFailure(chromeBinaryPath string, debugPort int, timeout time.Duration, err error) string {
-	var exitErr *browserStartupExitError
-	if errors.As(err, &exitErr) {
-		detail := exitErr.Detail()
-		if detail == "" && exitErr.exitErr != nil {
-			detail = strings.TrimSpace(exitErr.exitErr.Error())
-		}
-		if detail != "" {
-			return fmt.Sprintf("实例启动失败：浏览器进程在完成就绪前退出。可执行文件：%s。原因：%s。请检查内核文件是否完整、启动参数是否正确，或是否被安全软件拦截。", chromeBinaryPath, detail)
-		}
-		return fmt.Sprintf("实例启动失败：浏览器进程在完成就绪前退出。可执行文件：%s。请检查内核文件是否完整、启动参数是否正确，或是否被安全软件拦截。", chromeBinaryPath)
-	}
-	return describeBrowserReadyTimeout(debugPort, timeout)
 }

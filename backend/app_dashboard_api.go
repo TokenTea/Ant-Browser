@@ -3,7 +3,9 @@ package backend
 import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/logger"
+	"fmt"
 	goruntime "runtime"
+	"strings"
 )
 
 func (a *App) GetDashboardStats() map[string]interface{} {
@@ -47,9 +49,26 @@ func (a *App) GetMemoryStats() map[string]interface{} {
 	}
 }
 
-func (a *App) TriggerGC()               { goruntime.GC() }
-func (a *App) SetLogLevel(level string) { logger.SetGlobalLevelString(level) }
-func (a *App) GetLogLevel() string      { return logger.New("App").GetLevel().String() }
+func (a *App) TriggerGC() { goruntime.GC() }
+
+func (a *App) SetLogLevel(level string) error {
+	normalized := strings.ToLower(strings.TrimSpace(level))
+	switch normalized {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("不支持的日志级别: %s", level)
+	}
+	logger.SetGlobalLevelString(normalized)
+	if a != nil && a.config != nil {
+		a.config.Logging.Level = normalized
+		if err := a.config.Save(a.resolveAppPath("config.yaml")); err != nil {
+			return fmt.Errorf("保存日志级别失败: %w", err)
+		}
+	}
+	return nil
+}
+
+func (a *App) GetLogLevel() string { return logger.New("App").GetLevel().String() }
 
 // GetAppLogs 获取内存缓冲日志
 func (a *App) GetAppLogs() []logger.MemoryLogEntry {

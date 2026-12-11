@@ -1,8 +1,7 @@
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { BrowserRouter as Router } from "react-router-dom";
-import { ThemeProvider } from "./shared/theme";
 import { Layout } from "./shared/layout";
-import { MODAL_EXIT_DURATION_MS, ToastContainer, Modal, Button, Loading, toast } from "./shared/components";
+import { MODAL_EXIT_DURATION_MS, ToastContainer, Modal, Button, Loading, TooltipProvider, toast } from "./shared/components";
 import { AlertCircle } from "lucide-react";
 import { AppRoutes } from "./routes/AppRoutes";
 import { lazyNamed } from "./routes/lazyNamed";
@@ -154,6 +153,53 @@ function useGlobalErrorNotifications() {
       window.removeEventListener("unhandledrejection", handleUnhandledRejection);
     };
   }, [addNotification]);
+}
+
+interface ErrorBoundaryState {
+  error: Error | null;
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { error: null };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("Ant Browser UI ErrorBoundary caught error:", error, info.componentStack);
+  }
+
+  render() {
+    if (!this.state.error) {
+      return this.props.children;
+    }
+
+    return (
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="w-full max-w-md rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-5 space-y-3">
+          <div className="flex items-center gap-2 text-[#DC2626] font-semibold text-[14px]">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>页面渲染出现异常</span>
+          </div>
+          <p className="font-mono-data text-[12px] text-[var(--color-text-secondary)] break-words">
+            {this.state.error.message || "未知界面错误"}
+          </p>
+          <div className="flex items-center gap-2 pt-1">
+            <Button
+              size="sm"
+              onClick={() => {
+                this.setState({ error: null });
+                window.location.reload();
+              }}
+            >
+              重新加载
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }
 
 function CloseConfirmModal() {
@@ -319,7 +365,7 @@ function CloseConfirmModal() {
             <>
               <Button
                 variant="secondary"
-                className="w-full !bg-[#f3f4f6] !border-[#e5e7eb] !text-[var(--color-text-primary)] hover:!bg-[#e5e7eb]"
+                className="w-full"
                 onClick={supportsTray ? handleMinimize : closeModal}
                 disabled={quitting}
               >
@@ -372,19 +418,27 @@ function App() {
       setQuickLaunchOpen((prev) => !prev);
     };
 
+    const onOpenQuickLaunch = () => {
+      setQuickLaunchOpen(true);
+    };
+
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("app:open-quick-launch", onOpenQuickLaunch);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("app:open-quick-launch", onOpenQuickLaunch);
     };
   }, []);
 
   return (
-    <ThemeProvider>
+    <TooltipProvider delayDuration={200}>
       <Router>
         <Layout>
-          <Suspense fallback={routeFallback}>
-            <AppRoutes />
-          </Suspense>
+          <AppErrorBoundary>
+            <Suspense fallback={routeFallback}>
+              <AppRoutes />
+            </Suspense>
+          </AppErrorBoundary>
         </Layout>
         <ToastContainer />
         <CloseConfirmModal />
@@ -400,7 +454,7 @@ function App() {
           ) : null}
         </Suspense>
       </Router>
-    </ThemeProvider>
+    </TooltipProvider>
   );
 }
 

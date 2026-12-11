@@ -78,25 +78,26 @@ export function ExtensionInstalledProfilesModal({ open, extension, onClose }: Ex
       open={open}
       onClose={onClose}
       title={extension ? `打开实例：${extension.name || extension.extensionId}` : '打开实例'}
-      width="640px"
+      size="lg"
+      height="min(560px, 84vh)"
       footer={<Button variant="secondary" onClick={onClose}>关闭</Button>}
     >
       {loading ? (
-        <div className="py-8 text-center text-sm text-[var(--color-text-muted)]">正在加载实例...</div>
+        <div className="py-24 text-center text-sm text-[var(--color-text-muted)]">正在加载实例...</div>
       ) : (
         <div className="space-y-3">
-          <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
+          <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-3 py-2 text-sm text-[var(--color-text-secondary)]">
             共 {profiles.length} 个实例使用该插件，其中 {runningCount} 个运行中。插件在实例启动时加载，改动配置后需重启实例生效。
           </div>
 
           {profiles.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
+            <div className="rounded-lg border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
               还没有实例使用该插件。点「设置实例」把它分配给实例。
             </div>
           ) : (
-            <div className="max-h-[380px] space-y-2 overflow-auto pr-1">
+            <div className="space-y-2">
               {profiles.map((profile) => (
-                <div key={profile.profileId} className="flex flex-col gap-2 rounded-xl border border-[var(--color-border-default)] px-3 py-2 md:flex-row md:items-center md:justify-between">
+                <div key={profile.profileId} className="flex flex-col gap-2 rounded-lg border border-[var(--color-border-default)] px-3 py-2 md:flex-row md:items-center md:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-medium text-[var(--color-text-primary)]">{profile.profileName || profile.profileId}</span>

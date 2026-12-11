@@ -92,23 +92,14 @@ func (a *App) stopRuntimeServices() {
 	a.stopRuntimeEvents()
 	a.waitBackgroundTasks()
 	a.stopServicesOnce.Do(func() {
-		if a.automationMgr != nil {
-			a.automationMgr.StopAllTasks()
-		}
 		if a.speedScheduler != nil {
 			a.speedScheduler.Stop()
 			a.speedScheduler = nil
 		}
 		a.stopTrackedBrowserProcesses()
-		if a.xrayMgr != nil {
-			a.xrayMgr.StopAll()
-		}
 		a.clearProfileProxyBridges()
-		if a.clashMgr != nil {
-			a.clashMgr.StopAll()
-		}
-		if a.singboxMgr != nil {
-			a.singboxMgr.StopAll()
+		if a.mihomoMgr != nil {
+			a.mihomoMgr.StopAll()
 		}
 	})
 }
@@ -116,9 +107,6 @@ func (a *App) stopRuntimeServices() {
 func (a *App) stopAppOnlyRuntimeServices() {
 	a.stopRuntimeEvents()
 	a.waitBackgroundTasks()
-	if a.automationMgr != nil {
-		a.automationMgr.StopAllTasks()
-	}
 	if a.speedScheduler != nil {
 		a.speedScheduler.Stop()
 		a.speedScheduler = nil
@@ -157,9 +145,6 @@ func (a *App) stopTrackedBrowserProcesses() {
 
 func (a *App) finalizeShutdown() {
 	a.finalizeOnce.Do(func() {
-		if a.launchServer != nil {
-			_ = a.launchServer.Stop()
-		}
 		if a.db != nil {
 			_ = a.db.Close()
 		}

@@ -215,7 +215,7 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
       onClose()
       return true
     } catch (error: any) {
-      const feedback = resolveActionFeedback(error, '按 Code 启动失败')
+      const feedback = resolveActionFeedback(error, '按快捷码启动失败')
       if (feedback.tone === 'warning') {
         toast.warning(feedback.message)
       } else {
@@ -229,19 +229,13 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
 
   const startProfile = async (profile: BrowserProfile) => {
     if (!profile.launchCode) {
-      toast.error('该实例尚未分配 Code，请先在实例列表设置')
+      toast.error('该实例尚未分配快捷码，请先在实例列表设置')
       return
     }
     await startByCode(profile.launchCode)
   }
 
   const onPanelKeyDown = async (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Escape') {
-      event.preventDefault()
-      onClose()
-      return
-    }
-
     if (event.key === 'Enter') {
       event.preventDefault()
       if (query.trim()) {
@@ -294,17 +288,33 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="快速启动浏览器" width="1120px">
-      <div className="space-y-4" onKeyDown={onPanelKeyDown}>
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(300px,420px)_1fr] lg:items-center">
-          <div className="flex items-center gap-2 rounded-lg border border-[var(--color-border-default)] px-3 bg-[var(--color-bg-surface)]">
-            <Search className="w-4 h-4 text-[var(--color-text-muted)]" />
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="快速启动浏览器"
+      size="2xl"
+      height="min(680px, 86vh)"
+      noPadding
+      footer={
+        <div className="flex w-full items-center justify-between gap-3 text-[12px] text-[var(--color-text-muted)]">
+          <div className="inline-flex items-center gap-1.5">
+            <Keyboard className="w-3.5 h-3.5 shrink-0" />
+            <span>回车优先按输入快捷码启动；↑/↓ 按顺序切换卡片；Esc 关闭</span>
+          </div>
+          <span className="shrink-0">全局快捷键: Ctrl/Cmd + K</span>
+        </div>
+      }
+    >
+      <div className="flex h-full min-h-0 flex-col p-4 gap-3" onKeyDown={onPanelKeyDown}>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(300px,420px)_1fr] lg:items-center shrink-0">
+          <div className="flex h-10 items-center gap-2 rounded-lg border border-[var(--color-border-default)] px-3 bg-[var(--color-bg-surface)]">
+            <Search className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
             <input
               ref={inputRef}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="输入 Code 或实例名 / 标签 / 关键字"
-              className="h-9 w-full border-0 bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none px-0"
+              placeholder="输入快捷码、实例名、标签或关键字"
+              className="h-9 flex-1 min-w-0 border-0 bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] focus:outline-none px-0"
             />
             <Button
               size="sm"
@@ -313,11 +323,11 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
               onClick={() => void startByCode(query)}
               disabled={!query.trim()}
             >
-              按Code启动
+              按快捷码启动
             </Button>
           </div>
 
-          <div className="min-w-0 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-3 py-2">
+          <div className="min-w-0 h-10 flex items-center rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-3">
             <div className="flex items-center gap-2 overflow-x-auto">
               <button
                 type="button"
@@ -356,8 +366,8 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
           </div>
         </div>
 
-        <div className="rounded-lg border border-[var(--color-border-default)] overflow-hidden">
-          <div className="h-[520px] bg-[var(--color-bg-elevated)] flex">
+        <div className="flex-1 min-h-0 rounded-lg border border-[var(--color-border-default)] overflow-hidden">
+          <div className="h-full bg-[var(--color-bg-elevated)] flex">
             <aside className="w-52 shrink-0 border-r border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-2 overflow-y-auto">
               <div className="px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wide">
                 标签导航
@@ -414,13 +424,22 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
                           const profileCode = normalizeCode(profile.launchCode)
 
                           return (
-                            <button
+                            <div
                               key={profile.profileId}
-                              type="button"
+                              role="option"
+                              tabIndex={0}
+                              aria-selected={selected}
+                              onClick={() => setSelectedIndex(index >= 0 ? index : 0)}
                               onMouseEnter={() => setSelectedIndex(index >= 0 ? index : 0)}
                               onDoubleClick={() => void startProfile(profile)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault()
+                                  void startProfile(profile)
+                                }
+                              }}
                               className={[
-                                'w-full text-left rounded-lg border p-3 transition-colors',
+                                'w-full text-left rounded-lg border p-3 transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/25',
                                 selected
                                   ? 'border-[var(--color-accent)] bg-[var(--color-accent-muted)]'
                                   : 'border-[var(--color-border-default)] hover:bg-[var(--color-bg-secondary)]',
@@ -437,11 +456,11 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
 
                                   <div className="mt-1.5">
                                     {profile.launchCode ? (
-                                      <code className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--color-bg-secondary)] text-[var(--color-accent)] border border-[var(--color-border-muted)]">
+                                      <code className="font-mono-data text-[12px] px-1.5 py-0.5 rounded bg-[var(--color-bg-secondary)] text-[var(--color-accent)] border border-[var(--color-border-muted)]">
                                         {profile.launchCode}
                                       </code>
                                     ) : (
-                                      <Badge size="sm" variant="warning">无 Code</Badge>
+                                      <Badge size="sm" variant="warning">无快捷码</Badge>
                                     )}
                                   </div>
 
@@ -466,7 +485,7 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
                                   <Play className="w-3.5 h-3.5 fill-current" /> 启动
                                 </Button>
                               </div>
-                            </button>
+                            </div>
                           )
                         })}
                       </div>
@@ -478,13 +497,6 @@ export function QuickLaunchModal({ open, onClose }: QuickLaunchModalProps) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-[var(--color-text-muted)]">
-          <div className="inline-flex items-center gap-1.5">
-            <Keyboard className="w-3.5 h-3.5" />
-            <span>回车优先按输入 Code 启动；↑/↓ 按顺序切换卡片；Esc 关闭</span>
-          </div>
-          <span>全局快捷键: Ctrl/Cmd + K</span>
-        </div>
       </div>
     </Modal>
   )

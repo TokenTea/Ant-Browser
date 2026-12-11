@@ -1,24 +1,22 @@
 # Ant Browser
 
-> 面向多账号隔离、代理绑定和本地环境管理的桌面浏览器工具（Windows / Linux / macOS unsigned）。
+> 面向高价值多账号隔离、宿主环境彻底隔离、用户画像稳定一致与 100% 零 CDP 的桌面指纹浏览器（Windows）。
 
 [![Release](https://img.shields.io/github/v/release/TokenTea/Ant-Browser?sort=semver)](https://github.com/TokenTea/Ant-Browser/releases)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-blue)](https://github.com/TokenTea/Ant-Browser/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows-blue)](https://github.com/TokenTea/Ant-Browser/releases)
 [![Issues](https://img.shields.io/github/issues/TokenTea/Ant-Browser)](https://github.com/TokenTea/Ant-Browser/issues)
 
-当前版本：`1.11.0` · 2026-11-28
+当前版本：`1.12.0` · 2026-12-11
 
 ## 推荐内核项目
 
-Ant Browser 当前推荐配套使用的浏览器内核，来源于开源项目 [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)。
+Ant Browser 现阶段默认配套使用的浏览器内核，来源于开源项目 [fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)（建议锁定经过实测稳定的版本，避开已知高版本噪声回归问题）。
 
 如果你正在寻找可直接下载和维护的指纹内核版本，建议先查看它的 Releases 页面：
 
 - <https://github.com/adryfish/fingerprint-chromium/releases>
 
-这个项目为 Ant Browser 的内核准备提供了直接可用的基础来源，这里先对原项目做明确推荐与致谢。
-
-Ant Browser 的目标很明确：在一台桌面设备上，帮助用户稳定管理多个彼此隔离的浏览器实例，并配合代理池、浏览器内核和快捷启动能力完成日常运营或测试工作。
+关于宿主环境隔离边界（如中/日宿主机模拟纯美区画像）、零 CDP 基线以及后续多内核演进路线，详见 [产品定位与指纹内核策略](docs/product-vision-and-fingerprint-strategy.md)。
 
 ## 目录
 
@@ -32,35 +30,42 @@ Ant Browser 的目标很明确：在一台桌面设备上，帮助用户稳定�
 - [常用操作](#常用操作)
 - [常见问题](#常见问题)
 - [Roadmap](#roadmap)
-- [开发与发布文档](#开发与发布文档)
+- [项目文档导航](#项目文档导航)
 - [贡献](#贡献)
 - [支持与反馈](#支持与反馈)
 - [License](#license)
 
 ## 项目简介
 
-Ant Browser 适合以下场景：
+本项目早期 fork 自 [black-ant/Ant-Browser](https://github.com/black-ant/Ant-Browser)，现已完全独立维护，围绕**防关联稳定性、宿主环境彻底隔离、用户画像长期一致与 100% 零 CDP** 持续演进，适合以下场景：
 
-- 多账号环境隔离
-- 跨境电商与社媒账号运营
-- 需要独立代理出口的本地测试
-- 需要统一管理浏览器内核和实例配置的团队
+- 高价值多账号防关联与环境长期稳定养号
+- 跨地区宿主隔离（例如在中文 / 日文宿主机上稳定模拟纯美国桌面环境特征）
+- 需要独立代理出口与标准 `user-data-dir` 会话沉淀的运营或测试
+- 注重本地配置、凭据与用户数据自主可控的团队或个人
 
-这个项目当前提供的核心价值是：
+核心价值：
 
-- 给每个账号分配独立浏览器实例
-- 给每个实例绑定独立代理
-- 统一管理浏览器内核、标签、关键字和快捷打开码
-- 在本地保存配置和运行数据，便于自主控制
+- **100% 零 CDP 纯净运行**：彻底移除远程调试端口注入、CDP 协议及自动化脚本链路，避免调试特征触发风控
+- **真实且稳定的画像隔离**：一账号一独立实例、一实例一稳定代理，保持地区、语言、时区与硬件画像长期一致
+- **透明可控的本地管理**：统一管理浏览器内核、快捷打开码（`Ctrl+K`）、插件持久化、实例快照与本地/远程备份恢复
 
 ## 近期更新
 
-### 1.11.0 · 2026-11-28
+### 1.12.0 · 2026-12-11
 
-- 上游合并：并入 black-ant/Ant-Browser 1.9.7，新增应用内检查更新、按版本下载与退出后安装，指纹内核能力表，代理引用自愈与异常节点清理，桥接 DNS 闭环。
-- 实例保护：运行中实例不能删除，被实例引用的内核不能删除；实例配置改为单条写入和批量事务保存。
+- 独立维护与 100% 零 CDP：移除自动化脚本、Launch Server 与远程调试端口注入，保留 Windows 默认浏览器外部链接零 CDP 路由与多开隔离。
+- Windows 单进程 Mihomo 代理引擎：统一由 `bin/mihomo.exe` 承载全协议代理与 `chain://` 多跳链式代理（`dialer-proxy`），实例启动、测速、IP 健康检测、预热与代理下载全链路统一，移除历史 `xray`/`sing-box` 双栈与多端打包脚本。
+- 桌面端 GUI/UX 全面重构：依据 `DESIGN.md` 建立单一精调浅色专业桌面工作台与 Radix UI 原语，全页面严格左对齐轴线（`1440px`/`1080px`）、多 Tab 弹窗定高防抖、表格撑满与弹性滚动链路修复，默认窗口调整为 `1440×900`（最小 `1200×720`）。
+- 发布与更新流水线：升级为 Windows + Mihomo 单端自动构建发布，产出 NSIS 安装包、便携 ZIP 与 `update-manifest.json`。
+
+### 1.11.0 · 2026-12-10
+
+- 上游合并：并入 black-ant/Ant-Browser 至 `v1.9.8-beta.1`（`3a82c05`，含 `1.9.7` 正式版及应用内更新链路），带来应用内检查更新/按版本下载/退出静默安装、指纹内核能力表、代理引用自愈与异常节点清理、桥接 DNS 闭环。
+- 默认浏览器路由：支持在 Windows 上一键注册/还原系统默认浏览器并直达默认应用设置页，外部链接与 CLI 登录回调弹窗选择实例或系统浏览器，全程零 CDP，并自动放行代理实例 `localhost`/`127.0.0.1` 本地回调。
+- 单实例与保护：修复 Windows 单实例文件锁偏移导致次进程唤醒无法读取 IPC 端口的问题；运行中实例与被引用内核禁止删除，实例配置改为单条写入和批量事务保存。
 - 数据迁移：上游代理绑定失效原因字段顺延为 v35，本地远程调试字段保持 v34，兼容已有 1.10.0 数据库。
-- 本地保留：远程调试开关（默认关闭）、地区画像与代理定位、不强制追加检测书签、更新检查仍指向 TokenTea。
+- 本地保留：远程调试开关（默认关闭）、地区画像与代理定位、不强制追加检测书签、更新检查默认指向 `TokenTea/Ant-Browser`。
 
 ### 1.10.0 · 2026-11-10
 
@@ -165,20 +170,14 @@ Ant Browser 适合以下场景：
 
 ## 核心特性
 
-- 实例隔离管理：支持创建、编辑、启动、停止、重启、克隆和删除浏览器实例
-- 代理池配置：支持统一维护代理节点，并将代理分配到具体实例
-- 多协议支持：支持常见代理配置方式，并支持导入 Clash
-- 内核管理：支持维护多个 Chrome 内核版本，并设置默认内核
-- 快捷启动：支持通过实例 Code 和 `Ctrl + K` 快速打开目标实例
-- 标签与检索：支持按标签、关键字、状态、代理、内核、分组进行筛选
-- 自动化脚本：支持脚本导入、运行、目标实例选择、执行记录和外部接口调用
-- 插件管理：支持插件安装、导入、启停、删除、实例限制和单实例插件配置
-- 实例迁移：支持将实例配置和浏览器用户数据目录导出为 ZIP，并导入为新实例
-- 备份与恢复：支持本地、OpenList、S3 备份位置，以及全量和选择性实例备份
-- 远程历史：支持扫描远程备份列表，下载后恢复到本机
-- VPN / 代理检测：支持连接栈预热、测速、IP 健康检测和代理异常处理
-- 设置维护：支持系统设置重置，敏感备份凭据不写入普通配置文件
-- 本地化存储：配置和实例数据保存在本地，适合长期使用和备份
+- 100% 零 CDP 基线：彻底剥离 `--remote-debugging-port`、CDP 会话注入与自动化脚本模块，纯净模拟人工多开
+- 默认浏览器外部链接路由：支持 Windows 一键注册/还原系统默认浏览器，拦截 CLI/外部链接回调时弹窗选实例，全程零 CDP
+- 地区画像与隔离管理：支持地区画像与代理定位、标准 `user-data-dir` 隔离，支持创建、编辑、启动、停止、重启、克隆和保护删除
+- 代理池与连接栈隔离：统一维护代理节点（含 Clash 导入、链式代理、虚拟分组与订阅对齐），严格按 `xray`（Xray + sing-box）与 `mihomo` 双栈执行测速、健康检测与预热
+- 内核管理与能力对齐：支持维护多版本 Chrome 内核并对照 [内核能力支持表](backend/fingerprint_capabilities.json) 避免依赖无效开关
+- 快捷启动与检索：支持实例 Code 与 `Ctrl + K` 快速启动，按标签、关键字、状态、代理、内核、分组、默认书签管理
+- 插件、快照与备份恢复：支持按实例隔离加载插件、实例快照与 ZIP 导出导入，以及本地、OpenList、S3 多渠道定时备份恢复
+- 敏感凭据与本地存储：OpenList Token、S3 凭据仅存 `backup.local.yaml`（界面脱敏），所有实例数据保存在本地自主可控
 
 ## 界面预览
 
@@ -224,11 +223,11 @@ Ant Browser 适合以下场景：
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=black-ant%2Fant-browser&type=date&legend=top-left">
+<a href="https://www.star-history.com/?repos=TokenTea%2FAnt-Browser&type=date&legend=top-left">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=black-ant/ant-browser&type=date&theme=dark&legend=top-left" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=black-ant/ant-browser&type=date&legend=top-left" />
-    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=black-ant/ant-browser&type=date&legend=top-left" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=TokenTea/Ant-Browser&type=date&theme=dark&legend=top-left" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=TokenTea/Ant-Browser&type=date&legend=top-left" />
+    <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=TokenTea/Ant-Browser&type=date&legend=top-left" />
   </picture>
 </a>
 
@@ -245,7 +244,7 @@ Ant Browser 适合以下场景：
 
 ### 下载与运行
 
-1. 前往 Releases 页面下载最新版本：<https://github.com/black-ant/Ant-Browser/releases>
+1. 前往 Releases 页面下载最新版本：<https://github.com/TokenTea/Ant-Browser/releases>
 2. 安装版直接运行 `AntBrowser-Setup-*.exe`
 3. 便携版解压后运行 `ant-chrome.exe`
 4. Linux 包下载后可直接安装 `ant-browser_<version>_<arch>.deb`，或解压 `tar.gz` 后运行 `ant-chrome`
@@ -268,45 +267,6 @@ Ant Browser 适合以下场景：
 - `bat\dev.bat limited`：在 `live` 基础上为 watcher 与其子进程附加 Windows Job Object 内存限制
 - Linux shell 入口：`./scripts/dev.sh` 默认使用 `stable`，也可传入 `live` 或 `help`
 - 如需为依赖下载配置代理，可在启动前设置 `DEV_PROXY_URL`、`DEV_NO_PROXY`、`DEV_GOPROXY`
-
-### 自动化脚本包
-
-自动化脚本现在分成两层：
-
-- 仓库里的可提交 demo 脚本库：`backend/internal/automation/demo-library/`
-- 本地运行时 / 用户自定义脚本：`data/automation/scripts/`
-
-规则是：
-
-- 只有 demo 脚本库里的脚本会提交到 git
-- `data/automation/scripts/` 下的运行时脚本统一忽略，不提交 git
-- 默认只同步三个 demo：`dual-instance-runtime-switch`、`news-query-txt`、`web-image-generate-download`
-
-脚本包采用“一脚本一目录”的可搬运结构：
-
-```text
-<script-id>/
-├── automation.script.json
-├── index.cjs
-└── 其他辅助文件
-```
-
-其中：
-
-- `automation.script.json`：脚本元数据和默认参数
-- `index.cjs`：入口脚本，`entryFile` 也可以改成相对路径，例如 `scripts/index.cjs`
-- 其他辅助文件：脚本依赖的本地模块、模板、静态资源
-
-运行时落盘结构和分发结构不同。应用内部会把脚本写到：
-
-```text
-data/automation/scripts/<script-id>/
-├── config
-├── index.cjs
-└── 其他辅助文件
-```
-
-这里的 `config` 是应用内部持久化格式；对外复制、导入、脚本库管理一律使用 `automation.script.json` 包结构。
 
 ### Windows 发布打包（源码）
 
@@ -420,9 +380,11 @@ Windows 升级或卸载旧版本时，安装器会先将旧安装目录中的 `b
 
 ## Roadmap
 
-- 完善自动化模块能力
-- 持续补充使用文档和接口说明
-- 增强实例模板、批量管理和检索体验
+1. **阶段一（当前重心：外壳层稳定性与地区一致）**：强化地区画像、代理出口 IP 归属、时区与语言偏好的一致性校验及错配提醒；持续加固默认零 CDP 体验、默认浏览器回调与宿主泄露观测边界；保持标准 Chromium `user-data-dir` 结构兼容。
+2. **阶段二（架构解耦）**：抽象轻量内核驱动适配层，支持原生 Chromium、锁定版 `fingerprint-chromium` 与候选开源指纹内核按需切换。
+3. **阶段三（中长期：自主可控精简内核）**：基于标准 Chromium 与精简 BSD-3-Clause 补丁集，按季度维护专注“纯人工多开稳定”的自有内核，重点补齐 `speechSynthesis` 语音包隔离、系统字体按地区隔离、屏幕/DPI/地理位置与跨版本硬件画像稳定。
+
+完整规划与内核调研细节见 [产品定位与指纹内核策略](docs/product-vision-and-fingerprint-strategy.md)。
 
 ## 贡献
 
@@ -434,19 +396,22 @@ Windows 升级或卸载旧版本时，安装器会先将旧安装目录中的 `b
 
 如果是较大改动，建议先开 Issue 对齐需求再提交 PR。
 
-## 开发与发布文档
+## 项目文档导航
 
+- 产品定位与指纹内核策略：[`docs/product-vision-and-fingerprint-strategy.md`](docs/product-vision-and-fingerprint-strategy.md)
+- 桌面 GUI 设计合约：[`DESIGN.md`](DESIGN.md)
+- 全版本变更日志：[`CHANGELOG.md`](CHANGELOG.md)
+- 代理协议与连接栈规范：[`docs/audits/vpn-protocol-audit-report.md`](docs/audits/vpn-protocol-audit-report.md)
 - Windows 开发与发布：[`bat/README.md`](bat/README.md)
 - Linux 打包：[`publish/linux/README.md`](publish/linux/README.md)
 - macOS unsigned 打包：[`publish/mac/README.md`](publish/mac/README.md)
 - 公共发布快照：[`tools/public-release/README.md`](tools/public-release/README.md)
-- 代理协议与连接栈：[`docs/audits/vpn-protocol-audit-report.md`](docs/audits/vpn-protocol-audit-report.md)
 
 ## 支持与反馈
 
-- Releases：<https://github.com/black-ant/Ant-Browser/releases>
-- Issues：<https://github.com/black-ant/Ant-Browser/issues>
-- 感谢以下社区的支持：<https://linux.do/>
+- Releases：<https://github.com/TokenTea/Ant-Browser/releases>
+- Issues：<https://github.com/TokenTea/Ant-Browser/issues>
+- 致谢上游与开源生态：[black-ant/Ant-Browser](https://github.com/black-ant/Ant-Browser)、[adryfish/fingerprint-chromium](https://github.com/adryfish/fingerprint-chromium)、<https://linux.do/>
 
 ## License
 

@@ -1,4 +1,4 @@
-import { Button, FormItem, Input, Modal, Select, Switch, Textarea } from '../../../../shared/components'
+import { Button, Combobox, FormItem, Input, Modal, Select, Switch, Tabs, TabsList, TabsTrigger, Textarea } from '../../../../shared/components'
 import type { BrowserProxy } from '../../types'
 import {
   CHAIN_QUICK_IMPORT_TEMPLATE,
@@ -109,7 +109,24 @@ export function ProxyPoolImportModal({
       open={open}
       onClose={onClose}
       title="导入代理配置"
-      width="720px"
+      size="lg"
+      height="min(680px, 86vh)"
+      subheader={(
+        <Tabs value={importMode} onValueChange={(value) => onImportModeChange(value as ProxyImportMode)}>
+          <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 p-1">
+            {importModeTabs.map(tab => (
+              <TabsTrigger
+                key={tab.value}
+                value={tab.value}
+                className="h-auto flex-col items-start justify-center px-3 py-2 text-left"
+              >
+                <span className="block text-[13px] font-semibold leading-5">{tab.label}</span>
+                <span className="mt-0.5 block text-[12px] font-normal text-[#667085]">{tab.hint}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={fetchingImportUrl}>
@@ -122,35 +139,15 @@ export function ProxyPoolImportModal({
       }
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[var(--color-bg-secondary)] p-1">
-          {importModeTabs.map(tab => {
-            const active = importMode === tab.value
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => onImportModeChange(tab.value)}
-                className={active
-                  ? 'rounded-xl bg-[var(--color-text-primary)] px-4 py-3 text-left text-white shadow-sm'
-                  : 'rounded-xl px-4 py-3 text-left text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-primary)] hover:text-[var(--color-text-primary)]'
-                }
-              >
-                <span className="block text-sm font-semibold">{tab.label}</span>
-                <span className={active ? 'mt-1 block text-xs text-white/75' : 'mt-1 block text-xs text-[var(--color-text-muted)]'}>{tab.hint}</span>
-              </button>
-            )
-          })}
-        </div>
-
         {importMode === 'clash' && (
           <>
             <FormItem label="订阅 URL（可选）">
-              <div className="grid grid-cols-[minmax(0,1fr)_150px_auto] gap-2">
+              <div className="grid grid-cols-[minmax(0,1fr)_150px_auto] items-center gap-2">
                 <Input
                   value={importUrl}
                   onChange={(event) => onImportUrlChange(event.target.value)}
                   placeholder="订阅 URL"
-                  className="flex-1"
+                  className="flex-1 min-w-0"
                 />
                 <Select
                   value={importFetchProxyId}
@@ -182,12 +179,14 @@ export function ProxyPoolImportModal({
                 </p>
               )}
             </FormItem>
-            <Textarea
-              value={importText}
-              onChange={(event) => onImportTextChange(event.target.value)}
-              rows={12}
-              placeholder={`proxies:\n  - name: vless-v6\n    type: vless\n    server: example.com\n    port: 443\n    uuid: your-uuid\n    ...`}
-            />
+            <FormItem label="Clash YAML 内容">
+              <Textarea
+                value={importText}
+                onChange={(event) => onImportTextChange(event.target.value)}
+                rows={10}
+                placeholder={`proxies:\n  - name: vless-v6\n    type: vless\n    server: example.com\n    port: 443\n    uuid: your-uuid\n    ...`}
+              />
+            </FormItem>
           </>
         )}
         {importMode === 'direct' && (
@@ -399,19 +398,12 @@ export function ProxyPoolImportModal({
           </div>
         )}
         <FormItem label="分组名称（可选）">
-          <Input
+          <Combobox
             value={importGroupName}
-            onChange={(event) => onImportGroupNameChange(event.target.value)}
-            placeholder="分组名称"
-            list="proxy-groups-datalist"
+            onChange={onImportGroupNameChange}
+            options={groups}
+            placeholder="输入或选择分组名称"
           />
-          {groups.length > 0 && (
-            <datalist id="proxy-groups-datalist">
-              {groups.map((group) => (
-                <option key={group} value={group} />
-              ))}
-            </datalist>
-          )}
           <p className="text-xs text-[var(--color-text-muted)] mt-1">
             填写后本次导入的代理将归入该分组，可按分组筛选
           </p>
@@ -430,24 +422,23 @@ export function ProxyPoolImportModal({
         )}
         {importMode === 'clash' && (
           <FormItem label="定时刷新">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <Switch
                 checked={importAutoRefresh}
                 onChange={onImportAutoRefreshChange}
               />
-              {importAutoRefresh && (
-                <Select
-                  value={String(importRefreshIntervalM)}
-                  onChange={(event) => onImportRefreshIntervalMChange(Number(event.target.value) || 1440)}
-                  className="w-40"
-                  options={[
-                    { value: '60', label: '每 1 小时' },
-                    { value: '360', label: '每 6 小时' },
-                    { value: '720', label: '每 12 小时' },
-                    { value: '1440', label: '每 24 小时' },
-                  ]}
-                />
-              )}
+              <Select
+                value={String(importRefreshIntervalM)}
+                disabled={!importAutoRefresh}
+                onChange={(event) => onImportRefreshIntervalMChange(Number(event.target.value) || 1440)}
+                className="w-40"
+                options={[
+                  { value: '60', label: '每 1 小时' },
+                  { value: '360', label: '每 6 小时' },
+                  { value: '720', label: '每 12 小时' },
+                  { value: '1440', label: '每 24 小时' },
+                ]}
+              />
             </div>
             <p className="text-xs text-[var(--color-text-muted)] mt-1">
               {importAutoRefresh

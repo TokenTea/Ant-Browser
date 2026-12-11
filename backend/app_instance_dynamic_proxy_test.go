@@ -17,10 +17,7 @@ func TestSelectDynamicBrowserProxyCandidatesFiltersAndSorts(t *testing.T) {
 		{ProxyId: "fast", ProxyConfig: "http://fast:8080", GroupName: "mobile", LastTestOk: true, LastTestedAt: testedAt, LastLatencyMs: 100},
 		{ProxyId: "other-group", ProxyConfig: "http://other:8080", GroupName: "desktop", LastTestOk: true, LastTestedAt: testedAt, LastLatencyMs: 50},
 	}
-	for index := range proxies {
-		proxies[index].LastTestConnectorType = config.BrowserConnectorXray
-	}
-	candidates := selectDynamicBrowserProxyCandidates(proxies, " MOBILE ", defaultDynamicProxyMaxTestAge, config.BrowserConnectorXray)
+	candidates := selectDynamicBrowserProxyCandidates(proxies, " MOBILE ", defaultDynamicProxyMaxTestAge)
 	if len(candidates) != 2 || candidates[0].ProxyId != "fast" || candidates[1].ProxyId != "slow" {
 		t.Fatalf("dynamic candidates = %#v, want [fast slow]", candidates)
 	}
@@ -36,31 +33,15 @@ func TestDynamicProxyCandidatesUseConfiguredSpeedInterval(t *testing.T) {
 		LastTestOk:    true,
 		LastLatencyMs: 50,
 		LastTestedAt:  time.Now().Add(-45 * time.Minute).Format(time.RFC3339),
-		LastTestConnectorType: config.BrowserConnectorXray,
 	}}
 
-	if got := selectDynamicBrowserProxyCandidates(proxies, "", app.dynamicProxyMaxTestAge(), app.defaultProxyConnectorType()); len(got) != 1 {
+	if got := selectDynamicBrowserProxyCandidates(proxies, "", app.dynamicProxyMaxTestAge()); len(got) != 1 {
 		t.Fatalf("configured 120-minute interval rejected a 45-minute result: %#v", got)
 	}
 
 	app.config.ProxyCheck.SpeedIntervalMinutes = 30
-	if got := selectDynamicBrowserProxyCandidates(proxies, "", app.dynamicProxyMaxTestAge(), app.defaultProxyConnectorType()); len(got) != 0 {
+	if got := selectDynamicBrowserProxyCandidates(proxies, "", app.dynamicProxyMaxTestAge()); len(got) != 0 {
 		t.Fatalf("configured 30-minute interval accepted a 45-minute result: %#v", got)
-	}
-}
-
-func TestSelectDynamicBrowserProxyCandidatesRejectsOtherConnector(t *testing.T) {
-	proxies := []BrowserProxy{{
-		ProxyId:               "proxy-1",
-		ProxyConfig:           "http://127.0.0.1:8080",
-		LastTestOk:            true,
-		LastLatencyMs:         50,
-		LastTestedAt:          time.Now().Format(time.RFC3339),
-		LastTestConnectorType: config.BrowserConnectorMihomo,
-	}}
-
-	if candidates := selectDynamicBrowserProxyCandidates(proxies, "", defaultDynamicProxyMaxTestAge, config.BrowserConnectorXray); len(candidates) != 0 {
-		t.Fatalf("other connector result was selected: %#v", candidates)
 	}
 }
 
@@ -71,10 +52,6 @@ func TestResolveDynamicBrowserStartProxyFallsBackToNextCandidate(t *testing.T) {
 	app.config.Browser.Proxies = []config.BrowserProxy{
 		{ProxyId: "invalid", ProxyConfig: "bad://invalid", LastTestOk: true, LastTestedAt: testedAt, LastLatencyMs: 10},
 		{ProxyId: "valid", ProxyConfig: "http://127.0.0.1:8080", LastTestOk: true, LastTestedAt: testedAt, LastLatencyMs: 20},
-	}
-	for index := range app.config.Browser.Proxies {
-		item := &app.config.Browser.Proxies[index]
-		item.LastTestConnectorType = app.defaultProxyConnectorType()
 	}
 	app.browserMgr = browser.NewManager(app.config, "")
 	profile := &BrowserProfile{ProfileId: "dynamic-profile", ProxyMode: browser.ProxyModeDynamic}

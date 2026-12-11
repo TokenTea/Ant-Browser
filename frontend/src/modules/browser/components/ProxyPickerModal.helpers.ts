@@ -179,8 +179,17 @@ export function buildChainProxyConfig(form: ChainEditForm): string {
   return `${CHAIN_SOCKS5_PREFIX}${encodedPayload}`
 }
 
-export function formatProxyConfigForDisplay(proxyConfig: string): string {
+export function formatProxyConfigForDisplay(proxyConfig: string, allProxies?: Array<{ proxyId: string; proxyName: string }>): string {
   const raw = (proxyConfig || '').trim()
+  if (raw.toLowerCase().startsWith('chain://')) {
+    const hopIds = raw.slice('chain://'.length).split(',').map(id => id.trim()).filter(Boolean)
+    if (allProxies && allProxies.length > 0) {
+      const byId = new Map(allProxies.map(p => [p.proxyId.trim().toLowerCase(), p.proxyName || p.proxyId]))
+      const names = hopIds.map(id => byId.get(id.toLowerCase()) || id)
+      return `代理链 · ${names.join(' → ')}`
+    }
+    return `代理链 (${hopIds.length} 跳)`
+  }
   if (!raw || !raw.toLowerCase().startsWith(CHAIN_SOCKS5_PREFIX)) {
     return raw
   }

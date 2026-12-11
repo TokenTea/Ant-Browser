@@ -1,5 +1,17 @@
-import { AlertCircle, CheckCircle2, Download, ExternalLink, FolderOpen, History, MonitorSmartphone, Power, Puzzle, RefreshCw, RotateCw, Search, Settings, Trash2, Users } from 'lucide-react'
-import { Badge, Button, Card, Input } from '../../../shared/components'
+import { AlertCircle, CheckCircle2, ChevronDown, Download, ExternalLink, FolderOpen, History, MonitorSmartphone, MoreHorizontal, Power, Puzzle, RefreshCw, RotateCw, Search, Settings, Trash2, Users } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Input,
+  PageHeader,
+} from '../../../shared/components'
 import type { BrowserExtension, BrowserExtensionLookupResult, BrowserProxy } from '../types'
 import { useProxySpeedFreshness } from '../proxySpeedFreshness'
 import { useProxySpeedStore } from '../proxySpeedStore'
@@ -10,18 +22,18 @@ export function ProxyStatePill({ useProxy, proxy }: { useProxy: boolean; proxy?:
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness()
   const speedResults = useProxySpeedStore((state) => state.results)
   if (!useProxy) {
-    return <span className="rounded-full bg-[var(--color-bg-muted)] px-2 py-0.5 text-xs text-[var(--color-text-muted)]">直连下载</span>
+    return <Badge variant="default" size="sm">直连下载</Badge>
   }
   if (!proxy) {
-    return <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs text-red-600">代理未选择</span>
+    return <Badge variant="error" size="sm">代理未选择</Badge>
   }
   const result = speedResults[proxy.proxyId]
   const fresh = result && isProxySpeedResultFresh(result.testedAt, now, speedResultMaxAgeMs)
   const status = fresh ? (result.ok ? `${result.latencyMs}ms` : '不可用') : '未测试'
   return (
-    <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs text-green-700">
+    <Badge variant="success" size="sm">
       使用代理：{proxy.proxyName || proxy.proxyId} · {status}
-    </span>
+    </Badge>
   )
 }
 
@@ -52,39 +64,57 @@ export function ExtensionManagementHeader({
   onRefresh,
 }: ExtensionManagementHeaderProps) {
   return (
-    <Card padding="none" className="shadow-[var(--shadow-sm)]">
-      <div className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">插件包管理</h1>
-        <div className="flex flex-wrap items-center gap-2 md:justify-end">
-          <Button size="sm" onClick={onOpenProxy}>
-            <Settings className="h-4 w-4" />
-            {proxyButtonText}
+    <PageHeader
+      title="扩展插件"
+      actions={(
+        <>
+          <Button variant="secondary" onClick={onOpenProxy} title={proxyButtonText}>
+            <Settings className="h-4 w-4 shrink-0" />
+            <span className="max-w-[160px] truncate">{proxyButtonText}</span>
           </Button>
-          <Button size="sm" variant="secondary" onClick={onOpenDownloadDirectory} loading={downloadDirectoryLoading}>
-            <FolderOpen className="h-4 w-4" />
-            下载目录安装
-          </Button>
-          <span className="h-5 w-px bg-[var(--color-border-muted)]" aria-hidden="true" />
-          <Button size="sm" variant="secondary" onClick={onImportFile} loading={importing === 'file'}>
-            <Download className="h-4 w-4" />
-            导入包
-          </Button>
-          <Button size="sm" variant="secondary" onClick={onImportDirectory} loading={importing === 'directory'}>
-            <Download className="h-4 w-4" />
-            导入目录
-          </Button>
-          <span className="h-5 w-px bg-[var(--color-border-muted)]" aria-hidden="true" />
-          <Button size="sm" variant="secondary" onClick={onOpenHistory}>
-            <History className="h-4 w-4" />
-            历史
-          </Button>
-          <Button size="sm" variant="secondary" onClick={onRefresh} loading={loading}>
+          <Button variant="secondary" onClick={onRefresh} loading={loading}>
             <RefreshCw className="h-4 w-4" />
             刷新
           </Button>
-        </div>
-      </div>
-    </Card>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">
+                <span>更多</span>
+                <ChevronDown className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                disabled={downloadDirectoryLoading}
+                onSelect={onOpenDownloadDirectory}
+              >
+                <FolderOpen className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <span>下载目录安装</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={importing === 'file'}
+                onSelect={onImportFile}
+              >
+                <Download className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <span>导入包</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={importing === 'directory'}
+                onSelect={onImportDirectory}
+              >
+                <Download className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <span>导入目录</span>
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={onOpenHistory}>
+                <History className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <span>安装历史</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
+    />
   )
 }
 
@@ -125,7 +155,7 @@ export function ExtensionInstallCard({
 
   return (
     <Card>
-      <div className="flex flex-col gap-3 md:flex-row">
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
         <Input
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
@@ -133,20 +163,22 @@ export function ExtensionInstallCard({
             if (event.key === 'Enter') onLookup()
           }}
           placeholder="Chrome Web Store 链接或 32 位插件 ID"
-          className="flex-1"
+          className="flex-1 min-w-0"
         />
-        <Button type="button" size="sm" onClick={onLookup} loading={querying}>
-          <Search className="h-4 w-4" />
-          查询
-        </Button>
-        <Button type="button" size="sm" variant="secondary" onClick={onOpenWebStoreQuery}>
-          <ExternalLink className="h-4 w-4" />
-          网页查询
-        </Button>
-        <Button type="button" size="sm" variant="secondary" onClick={onOpenManualInstall}>
-          <Download className="h-4 w-4" />
-          手动安装
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button type="button" size="md" onClick={onLookup} loading={querying}>
+            <Search className="h-4 w-4" />
+            查询
+          </Button>
+          <Button type="button" size="md" variant="secondary" onClick={onOpenWebStoreQuery}>
+            <ExternalLink className="h-4 w-4" />
+            网页查询
+          </Button>
+          <Button type="button" size="md" variant="secondary" onClick={onOpenManualInstall}>
+            <Download className="h-4 w-4" />
+            手动安装
+          </Button>
+        </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -157,7 +189,7 @@ export function ExtensionInstallCard({
       </div>
 
       {lookup ? (
-        <div className="mt-3 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-subtle)] p-4">
+        <div className="mt-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
           <div className="flex items-start gap-3">
             <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${lookupSucceeded ? 'bg-[var(--color-success)]/15 text-[var(--color-success)]' : 'bg-[var(--color-error)]/15 text-[var(--color-error)]'}`}>
               {lookupSucceeded ? <CheckCircle2 className="h-5 w-5" /> : <AlertCircle className="h-5 w-5" />}
@@ -247,33 +279,32 @@ export interface InstalledExtensionsListProps {
 
 export function InstalledExtensionsList({ items, busyId, busyAction, updatingId, onRestrictProfiles, onShowProfiles, onDefaultInstallToggle, onUpdate, onToggle, onDelete }: InstalledExtensionsListProps) {
   return (
-    <Card>
-      <div className="mb-3 flex items-center justify-between">
-        <div className="text-sm font-medium text-[var(--color-text-primary)]">已安装插件（{items.length}）</div>
-      </div>
-      <div className="space-y-2">
-        {items.map((item) => (
-          <InstalledExtensionCard
-            key={item.extensionId}
-            item={item}
-            busy={busyId === item.extensionId}
-            busyAction={busyId === item.extensionId ? busyAction : ''}
-            updating={updatingId === item.extensionId}
-            onRestrictProfiles={onRestrictProfiles}
-            onShowProfiles={onShowProfiles}
-            onDefaultInstallToggle={onDefaultInstallToggle}
-            onUpdate={onUpdate}
-            onToggle={onToggle}
-            onDelete={onDelete}
-          />
-        ))}
-
-        {items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-muted)] px-4 py-8 text-center text-sm text-[var(--color-text-muted)]">
+    <Card title={`已安装插件（${items.length}）`} padding="none">
+      {items.length === 0 ? (
+        <div className="p-5">
+          <div className="rounded-[8px] border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-10 text-center text-[14px] text-[var(--color-text-muted)]">
             暂无插件，先通过上方输入插件 ID 或商店链接安装。
           </div>
-        ) : null}
-      </div>
+        </div>
+      ) : (
+        <div className="divide-y divide-[var(--color-border-muted)]">
+          {items.map((item) => (
+            <InstalledExtensionCard
+              key={item.extensionId}
+              item={item}
+              busy={busyId === item.extensionId}
+              busyAction={busyId === item.extensionId ? busyAction : ''}
+              updating={updatingId === item.extensionId}
+              onRestrictProfiles={onRestrictProfiles}
+              onShowProfiles={onShowProfiles}
+              onDefaultInstallToggle={onDefaultInstallToggle}
+              onUpdate={onUpdate}
+              onToggle={onToggle}
+              onDelete={onDelete}
+            />
+          ))}
+        </div>
+      )}
     </Card>
   )
 }
@@ -294,39 +325,35 @@ export interface InstalledExtensionCardProps {
 export function InstalledExtensionCard({ item, busy, busyAction, updating, onRestrictProfiles, onShowProfiles, onDefaultInstallToggle, onUpdate, onToggle, onDelete }: InstalledExtensionCardProps) {
   const meta = getExtensionManifestMeta(item)
   const storeUrl = extensionStoreURL(item)
-  const actionButtonClass = 'min-w-[72px] will-change-transform hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]'
   return (
-    <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3 shadow-[var(--shadow-xs)]">
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-        <div className="flex min-w-0 gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-muted)]">
+    <div className="px-5 py-4 transition-colors hover:bg-[#F9FAFB]">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex min-w-0 flex-1 gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
             {item.iconDataUrl ? (
               <img src={item.iconDataUrl} alt="" className="h-9 w-9 object-contain" />
             ) : (
               <Puzzle className="h-6 w-6 text-[var(--color-text-muted)]" />
             )}
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-[var(--color-text-primary)]">{item.name || item.extensionId}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="text-[14px] font-semibold text-[var(--color-text-primary)]">{item.name || item.extensionId}</span>
               <Badge variant={item.enabled ? 'success' : 'error'} size="sm" dot>
                 {item.enabled ? '已启用' : '已停用'}
               </Badge>
-              {item.version ? <span className="text-xs text-[var(--color-text-muted)]">v{item.version}</span> : null}
-              {meta.manifestVersion ? <span className="text-xs text-[var(--color-text-muted)]">MV{meta.manifestVersion}</span> : null}
-              <label className="flex items-center gap-1.5 text-xs text-[var(--color-text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={item.defaultInstall}
-                  disabled={busy}
-                  onChange={() => onDefaultInstallToggle(item)}
-                  className="h-3.5 w-3.5 rounded accent-[var(--color-accent)]"
-                />
-                默认安装
-              </label>
+              {item.version ? <span className="font-mono-data text-[12px] text-[var(--color-text-muted)]">v{item.version}</span> : null}
+              {meta.manifestVersion ? <span className="font-mono-data text-[12px] text-[var(--color-text-muted)]">MV{meta.manifestVersion}</span> : null}
+              <Checkbox
+                checked={item.defaultInstall}
+                disabled={busy}
+                onChange={() => onDefaultInstallToggle(item)}
+                label="默认安装"
+                className="text-[13px] text-[var(--color-text-secondary)]"
+              />
             </div>
-            {item.description ? <div className="mt-1 line-clamp-2 text-sm text-[var(--color-text-secondary)]">{item.description}</div> : null}
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--color-text-muted)]">
+            {item.description ? <div className="mt-1 line-clamp-2 text-[13px] text-[var(--color-text-secondary)]">{item.description}</div> : null}
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-[var(--color-text-muted)]">
               <span className="break-all font-mono">{item.extensionId}</span>
               <span>{formatExtensionSource(item.sourceUrl)}</span>
               <span>安装：{formatExtensionTime(item.installedAt)}</span>
@@ -335,40 +362,50 @@ export function InstalledExtensionCard({ item, busy, busyAction, updating, onRes
             {meta.permissions.length > 0 || meta.hostPermissionCount > 0 ? (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {meta.permissions.map((permission) => (
-                  <span key={permission} className="rounded-full bg-[var(--color-bg-muted)] px-2 py-0.5 text-xs text-[var(--color-text-muted)]">{permission}</span>
+                  <span key={permission} className="rounded-[5px] bg-[#EEF0F4] px-2 py-0.5 text-[12px] text-[#344054]">{permission}</span>
                 ))}
-                {meta.hostPermissionCount > 0 ? <span className="rounded-full bg-[var(--color-bg-muted)] px-2 py-0.5 text-xs text-[var(--color-text-muted)]">站点权限 {meta.hostPermissionCount}</span> : null}
+                {meta.hostPermissionCount > 0 ? <span className="rounded-[5px] bg-[#EEF0F4] px-2 py-0.5 text-[12px] text-[#344054]">站点权限 {meta.hostPermissionCount}</span> : null}
               </div>
             ) : null}
           </div>
         </div>
-        <div className="flex shrink-0 gap-2">
-          {storeUrl ? (
-            <Button type="button" size="sm" variant="secondary" onClick={() => window.open(storeUrl, '_blank')} className={actionButtonClass}>
-              <ExternalLink className="h-4 w-4" />
-              商店
-            </Button>
-          ) : null}
-          <Button type="button" size="sm" variant="secondary" onClick={() => onRestrictProfiles(item)} className="min-w-[96px] will-change-transform hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]">
+        <div className="flex items-center gap-2 shrink-0">
+          <Button type="button" size="sm" variant="secondary" onClick={() => onRestrictProfiles(item)}>
             <Users className="h-4 w-4" />
             设置实例
           </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onShowProfiles(item)} className="min-w-[96px] will-change-transform hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98]">
-            <MonitorSmartphone className="h-4 w-4" />
-            打开实例
-          </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onUpdate(item)} disabled={updating} className={actionButtonClass}>
-            <RotateCw className={`h-4 w-4 ${updating ? 'animate-spin' : ''}`} />
-            更新
-          </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onToggle(item)} disabled={busy} className={actionButtonClass}>
+          <Button type="button" size="sm" variant="secondary" onClick={() => onToggle(item)} disabled={busy}>
             <Power className={`h-4 w-4 ${busy && busyAction === 'toggle' ? 'animate-pulse' : ''}`} />
             {item.enabled ? '停用' : '启用'}
           </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onDelete(item)} disabled={busy} className={actionButtonClass}>
-            <Trash2 className={`h-4 w-4 ${busy && busyAction === 'delete' ? 'animate-pulse' : ''}`} />
-            删除
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="icon-sm" variant="secondary" title="更多操作">
+                <MoreHorizontal className="h-4 w-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              <DropdownMenuItem onSelect={() => onShowProfiles(item)}>
+                <MonitorSmartphone className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <span>打开实例</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={updating} onSelect={() => onUpdate(item)}>
+                <RotateCw className={`h-4 w-4 text-[var(--color-text-muted)] ${updating ? 'animate-spin' : ''}`} />
+                <span>更新</span>
+              </DropdownMenuItem>
+              {storeUrl && (
+                <DropdownMenuItem onSelect={() => window.open(storeUrl, '_blank')}>
+                  <ExternalLink className="h-4 w-4 text-[var(--color-text-muted)]" />
+                  <span>打开商店页</span>
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem danger disabled={busy} onSelect={() => onDelete(item)}>
+                <Trash2 className="h-4 w-4" />
+                <span>删除插件</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
     </div>

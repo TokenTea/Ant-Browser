@@ -1,35 +1,5 @@
-﻿import type { BrowserProxy, ProxyBridgeWarmupResult, ProxyCoreDownloadInfoResult, ProxyCoreStatusResult, ProxyIPHealthResult, ProxyLocationResolveResult, ProxyMissingCleanupResult, ProxySourceRefreshResult, ProxySpeedTestResult, ProxyVirtualGroupHealth, ProxyVirtualGroupProbeResult, SourceAlignRecord } from '../types'
+﻿import type { BrowserProxy, ProxyBridgeWarmupResult, ProxyIPHealthResult, ProxyLocationResolveResult, ProxyMissingCleanupResult, ProxySourceRefreshResult, ProxySpeedTestResult, SourceAlignRecord } from '../types'
 import { ensureMockFallbackAllowed, getBindings, getGoApp, getMockProxies, nowISOString, setMockProxies } from './runtime'
-
-import type { BrowserProxyVirtualGroup } from '../types'
-
-let mockProxyVirtualGroups: BrowserProxyVirtualGroup[] = []
-
-function normalizeBrowserProxyVirtualGroup(value: unknown): BrowserProxyVirtualGroup | null {
-  if (!value || typeof value !== 'object') return null
-  const source = value as Record<string, unknown>
-  return {
-    groupId: typeof source.groupId === 'string' ? source.groupId.trim() : '',
-    groupName: typeof source.groupName === 'string' ? source.groupName.trim() : '',
-    strategy: source.strategy === 'sticky' ? 'sticky' : 'round_robin',
-    selectedProxyId: typeof source.selectedProxyId === 'string' ? source.selectedProxyId.trim() : '',
-    preferredProxyId: typeof source.preferredProxyId === 'string' ? source.preferredProxyId.trim() : '',
-    memberProxyIds: Array.isArray(source.memberProxyIds)
-      ? source.memberProxyIds.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
-      : [],
-    memberGroupNames: Array.isArray(source.memberGroupNames)
-      ? source.memberGroupNames.filter((item): item is string => typeof item === 'string').map(item => item.trim()).filter(Boolean)
-      : [],
-    sortOrder: typeof source.sortOrder === 'number' ? source.sortOrder : 0,
-    createdAt: typeof source.createdAt === 'string' ? source.createdAt : undefined,
-    updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : undefined,
-  }
-}
-
-function normalizeBrowserProxyVirtualGroups(value: unknown): BrowserProxyVirtualGroup[] {
-  if (!Array.isArray(value)) return []
-  return value.map(normalizeBrowserProxyVirtualGroup).filter((item): item is BrowserProxyVirtualGroup => item !== null)
-}
 
 /** 读取订阅源的对齐记录（最新在前；后端随 config.yaml 持久化） */
 export async function fetchSourceAlignRecords(sourceId: string): Promise<SourceAlignRecord[]> {
@@ -111,88 +81,6 @@ export async function fetchBrowserProxyGroups(): Promise<string[]> {
   return []
 }
 
-export async function fetchBrowserProxyVirtualGroups(): Promise<BrowserProxyVirtualGroup[]> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyVirtualGroupList) {
-    return normalizeBrowserProxyVirtualGroups(
-      await withBackendStartupRetry(() => bindings.BrowserProxyVirtualGroupList()),
-    )
-  }
-  const goApp = getGoApp()
-  if (goApp?.BrowserProxyVirtualGroupList) {
-    return normalizeBrowserProxyVirtualGroups(
-      await withBackendStartupRetry(() => goApp.BrowserProxyVirtualGroupList()),
-    )
-  }
-  return normalizeBrowserProxyVirtualGroups(mockProxyVirtualGroups)
-}
-
-export async function fetchBrowserProxyVirtualGroupHealth(): Promise<ProxyVirtualGroupHealth[]> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyVirtualGroupHealthList) {
-    const list = await withBackendStartupRetry(() => bindings.BrowserProxyVirtualGroupHealthList())
-    return Array.isArray(list) ? (list as ProxyVirtualGroupHealth[]) : []
-  }
-  return []
-}
-
-export async function probeBrowserProxyVirtualGroup(groupId: string): Promise<ProxyVirtualGroupProbeResult | null> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyVirtualGroupProbe) {
-    return (await bindings.BrowserProxyVirtualGroupProbe(groupId)) as ProxyVirtualGroupProbeResult
-  }
-  return null
-}
-
-export async function resetBrowserProxyVirtualGroupHealth(groupId: string): Promise<boolean> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyVirtualGroupResetHealth) {
-    await bindings.BrowserProxyVirtualGroupResetHealth(groupId)
-    return true
-  }
-  return false
-}
-
-export async function saveBrowserProxyVirtualGroup(group: BrowserProxyVirtualGroup): Promise<boolean> {
-  const bindings: any = await getBindings()
-  if (bindings?.SaveBrowserProxyVirtualGroup) {
-    await bindings.SaveBrowserProxyVirtualGroup(group)
-    return true
-  }
-  const goApp = getGoApp()
-  if (goApp?.SaveBrowserProxyVirtualGroup) {
-    await goApp.SaveBrowserProxyVirtualGroup(group)
-    return true
-  }
-  const nextGroup = {
-    ...group,
-    groupId: group.groupId || `virtual-${Date.now()}`,
-    strategy: group.strategy === 'sticky' ? 'sticky' : 'round_robin',
-    selectedProxyId: group.strategy === 'sticky' ? (group.selectedProxyId || '').trim() : '',
-    memberProxyIds: group.memberProxyIds.map(proxyId => proxyId.trim()).filter(Boolean),
-  }
-  const existingIndex = mockProxyVirtualGroups.findIndex(item => item.groupId === nextGroup.groupId)
-  mockProxyVirtualGroups = existingIndex < 0
-    ? [...mockProxyVirtualGroups, nextGroup]
-    : mockProxyVirtualGroups.map((item, index) => index === existingIndex ? nextGroup : item)
-  return true
-}
-
-export async function deleteBrowserProxyVirtualGroup(groupId: string): Promise<boolean> {
-  const bindings: any = await getBindings()
-  if (bindings?.DeleteBrowserProxyVirtualGroup) {
-    await bindings.DeleteBrowserProxyVirtualGroup(groupId)
-    return true
-  }
-  const goApp = getGoApp()
-  if (goApp?.DeleteBrowserProxyVirtualGroup) {
-    await goApp.DeleteBrowserProxyVirtualGroup(groupId)
-    return true
-  }
-  mockProxyVirtualGroups = mockProxyVirtualGroups.filter(group => group.groupId !== groupId)
-  return true
-}
-
 export async function fetchBrowserProxiesByGroup(groupName: string): Promise<BrowserProxy[]> {
   const bindings: any = await getBindings()
   if (bindings?.BrowserProxyListByGroup) {
@@ -260,7 +148,7 @@ export async function saveBrowserProxies(proxies: BrowserProxy[]): Promise<boole
 
 /**
  * 清理订阅刷新后标记为异常的节点。
- * dryRun=true 只做引用检查与统计，不落盘；后端会跳过仍被实例绑定或虚拟分组引用的行。
+ * dryRun=true 只做引用检查与统计，不落盘；后端会跳过仍被实例或订阅拉取绑定的行。
  */
 export async function cleanupMissingProxies(sourceId = '', dryRun = false): Promise<ProxyMissingCleanupResult> {
   const bindings: any = await getBindings()
@@ -537,42 +425,4 @@ export async function browserProxyBatchCheckIPHealth(proxyIds: string[], concurr
     rawData: {},
     updatedAt: nowISOString(),
   }))
-}
-
-export async function browserProxyCoreDownload(core: string, goos: string, goarch: string, proxyConfig = ''): Promise<boolean> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyCoreDownload) {
-    await bindings.BrowserProxyCoreDownload({ core, goos, goarch, proxyConfig })
-    return true
-  }
-  return false
-}
-
-export async function browserProxyCoreStatus(core: string, goos: string, goarch: string): Promise<ProxyCoreStatusResult> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyCoreStatus) {
-    return (await bindings.BrowserProxyCoreStatus({ core, goos, goarch })) || {
-      core, goos, goarch, installed: false, configured: false, active: false, binaryPath: '', source: '', message: '状态查询失败',
-    }
-  }
-  return { core, goos, goarch, installed: false, configured: false, active: false, binaryPath: '', source: '', message: '未连接后端' }
-}
-
-export async function browserProxyCoreDownloadInfo(core: string, goos: string, goarch: string, proxyConfig = ''): Promise<ProxyCoreDownloadInfoResult> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyCoreDownloadInfo) {
-    return (await bindings.BrowserProxyCoreDownloadInfo({ core, goos, goarch, proxyConfig })) || {
-      core, goos, goarch, version: '', repo: '', releaseUrl: '', downloadUrl: '', assetName: '', installDir: '', binaryName: '', message: '下载信息查询失败',
-    }
-  }
-  return { core, goos, goarch, version: '', repo: '', releaseUrl: '', downloadUrl: '', assetName: '', installDir: '', binaryName: '', message: '未连接后端' }
-}
-
-export async function browserProxyCoreOpenLocal(core: string, goos: string, goarch: string): Promise<boolean> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserProxyCoreOpenLocal) {
-    await bindings.BrowserProxyCoreOpenLocal({ core, goos, goarch })
-    return true
-  }
-  return false
 }

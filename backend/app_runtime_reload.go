@@ -2,7 +2,6 @@ package backend
 
 import (
 	"ant-chrome/backend/internal/config"
-	"ant-chrome/backend/internal/launchcode"
 	"ant-chrome/backend/internal/logger"
 	"fmt"
 	"runtime/debug"
@@ -33,24 +32,8 @@ func (a *App) ReloadConfig() error {
 		}
 		a.ReconcileProxyReferences()
 	}
-	if a.xrayMgr != nil {
-		a.xrayMgr.Config = cfg
-	}
-	if a.clashMgr != nil {
-		a.clashMgr.Config = cfg
-	}
-	if a.singboxMgr != nil {
-		a.singboxMgr.Config = cfg
-	}
-	if a.launchServer != nil {
-		a.launchServer.SetAPIAuthConfig(launchcode.APIAuthConfig{
-			Enabled: cfg.LaunchServer.Auth.Enabled,
-			APIKey:  cfg.LaunchServer.Auth.APIKey,
-			Header:  cfg.LaunchServer.Auth.Header,
-		})
-	}
-	if a.automationMgr != nil {
-		a.automationMgr.SetConfig(cfg)
+	if a.mihomoMgr != nil {
+		a.mihomoMgr.Config = cfg
 	}
 	a.restartSpeedScheduler()
 

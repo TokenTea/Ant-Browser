@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-var backupTryCloseBrowserViaCDP = tryCloseBrowserViaCDP
 var backupTerminateBrowserProcessesByUserDataDir = terminateBrowserProcessesByUserDataDir
 
 func (a *App) backupRunningProfileNames() []string {
@@ -44,10 +43,8 @@ func (a *App) backupRunningProfileNames() []string {
 }
 
 func (a *App) backupStopRuntimeForMaintenance() error {
-	// 维护期间停止会访问数据库或代理内核的运行态服务，
-	// 自动化任务由应用生命周期继续管理。
+	// 维护期间停止会访问数据库或代理内核的运行态服务。
 	type runtimeProfile struct {
-		debugPort   int
 		userDataDir string
 	}
 
@@ -70,15 +67,11 @@ func (a *App) backupStopRuntimeForMaintenance() error {
 			if profile == nil && cmd == nil {
 				continue
 			}
-			if cmd == nil && profile == nil {
-				continue
-			}
-			if profile != nil && !browserProfileHasRuntime(a, profile, cmd) && cmd == nil && !profile.Running && profile.Pid <= 0 && profile.DebugPort <= 0 && profile.WindowMarkerCode == "" {
+			if profile != nil && !browserProfileHasRuntime(a, profile, cmd) && cmd == nil && !profile.Running && profile.Pid <= 0 && profile.WindowMarkerCode == "" {
 				continue
 			}
 			item := runtimeProfile{}
 			if profile != nil {
-				item.debugPort = profile.DebugPort
 				item.userDataDir = a.browserMgr.ResolveUserDataDir(profile)
 			}
 			profiles = append(profiles, item)
@@ -92,11 +85,6 @@ func (a *App) backupStopRuntimeForMaintenance() error {
 		a.browserMgr.Mutex.Unlock()
 	}
 
-	for _, profile := range profiles {
-		if profile.debugPort > 0 {
-			_ = backupTryCloseBrowserViaCDP(profile.debugPort, 5*time.Second)
-		}
-	}
 	for _, cmd := range commands {
 		if err := a.stopProcessCmd(cmd); err != nil {
 			stopErrors = append(stopErrors, err)
@@ -119,14 +107,8 @@ func (a *App) backupStopRuntimeForMaintenance() error {
 		a.speedScheduler = nil
 	}
 
-	if a.xrayMgr != nil {
-		a.xrayMgr.StopBridges()
-	}
-	if a.clashMgr != nil {
-		a.clashMgr.StopAll()
-	}
-	if a.singboxMgr != nil {
-		a.singboxMgr.StopBridges()
+	if a.mihomoMgr != nil {
+		a.mihomoMgr.StopAll()
 	}
 	a.clearProfileProxyBridges()
 
@@ -136,7 +118,7 @@ func (a *App) backupStopRuntimeForMaintenance() error {
 			if profile == nil {
 				continue
 			}
-			if profile.Running || profile.Pid > 0 || profile.DebugPort > 0 || profile.WindowMarkerCode != "" || a.browserMgr.BrowserProcesses[profileID] != nil {
+			if profile.Running || profile.Pid > 0 || profile.WindowMarkerCode != "" || a.browserMgr.BrowserProcesses[profileID] != nil {
 				a.markProfileStoppedLocked(profileID, profile)
 			}
 		}
@@ -163,14 +145,8 @@ func (a *App) backupReloadAfterMutation() error {
 		a.browserProcessMonitors = make(map[string]*browserProcessMonitor)
 		a.browserMgr.Mutex.Unlock()
 	}
-	if a.xrayMgr != nil {
-		a.xrayMgr.Config = a.config
-	}
-	if a.clashMgr != nil {
-		a.clashMgr.Config = a.config
-	}
-	if a.singboxMgr != nil {
-		a.singboxMgr.Config = a.config
+	if a.mihomoMgr != nil {
+		a.mihomoMgr.Config = a.config
 	}
 
 	if err := a.migrateToSQLite(); err != nil {

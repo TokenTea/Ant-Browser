@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"sort"
@@ -41,30 +42,15 @@ type BrowserPageProbeResult struct {
 func ProbeBrowserPageConnectivity(
 	proxyId string,
 	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	cfg *BrowserPageProbeConfig,
-) BrowserPageProbeResult {
-	return ProbeBrowserPageConnectivityWithConnector(proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, config.BrowserConnectorXray, cfg)
-}
-
-func ProbeBrowserPageConnectivityWithConnector(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
+	mihomoMgr *MihomoManager,
 	cfg *BrowserPageProbeConfig,
 ) BrowserPageProbeResult {
 	normalized := normalizeBrowserPageProbeConfig(cfg)
-	client, err := buildProxyHTTPClient("", proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, normalized.Timeout)
+	client, releaseClient, err := buildProbeHTTPClientContext(context.Background(), "", proxyId, proxies, mihomoMgr, normalized.Timeout)
 	if err != nil {
 		return BrowserPageProbeResult{ProxyId: proxyId, Ok: false, Error: err.Error(), Concurrency: normalized.Concurrency}
 	}
+	defer releaseClient()
 	return runBrowserPageProbe(proxyId, client, normalized)
 }
 
@@ -76,8 +62,8 @@ func normalizeBrowserPageProbeConfig(cfg *BrowserPageProbeConfig) BrowserPagePro
 	}
 	urls := make([]string, 0, len(cfg.URLs))
 	for _, rawURL := range cfg.URLs {
-		if url := strings.TrimSpace(rawURL); url != "" {
-			urls = append(urls, url)
+		if u := strings.TrimSpace(rawURL); u != "" {
+			urls = append(urls, u)
 		}
 	}
 	if len(urls) > 0 {
@@ -102,12 +88,12 @@ func runBrowserPageProbe(proxyId string, client *http.Client, cfg BrowserPagePro
 	var wg sync.WaitGroup
 
 	for i := 0; i < cfg.Concurrency; i++ {
-		url := cfg.URLs[i%len(cfg.URLs)]
+		targetURL := cfg.URLs[i%len(cfg.URLs)]
 		wg.Add(1)
-		go func(targetURL string) {
+		go func(u string) {
 			defer wg.Done()
 			requestStartedAt := time.Now()
-			resp, err := client.Get(targetURL)
+			resp, err := client.Get(u)
 			latencyMs := time.Since(requestStartedAt).Milliseconds()
 			if err != nil {
 				mu.Lock()
@@ -135,7 +121,7 @@ func runBrowserPageProbe(proxyId string, client *http.Client, cfg BrowserPagePro
 			}
 			latencies = append(latencies, latencyMs)
 			totalBytes += bytesRead
-		}(url)
+		}(targetURL)
 	}
 	wg.Wait()
 

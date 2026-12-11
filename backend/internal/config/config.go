@@ -6,51 +6,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const (
-	DefaultLaunchServerPort         = 19876
-	DefaultLaunchServerAPIKeyHeader = "X-Ant-Api-Key"
-	DefaultAutomationInstallPolicy  = "on_demand"
-	DefaultAutomationNodeSource     = "auto"
-	DefaultAutomationNodeVersion    = "22.15.1"
-	DefaultAutomationPWVersion      = "1.59.0"
-)
-
-const (
-	AutomationNodeSourceAuto    = "auto"
-	AutomationNodeSourceSystem  = "system"
-	AutomationNodeSourceBundled = "bundled"
-)
-
-// LaunchServerConfig Launch HTTP 服务配置
-type LaunchServerConfig struct {
-	Port int                    `yaml:"port"`
-	Auth LaunchServerAuthConfig `yaml:"auth"`
-}
-
-type LaunchServerAuthConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	APIKey  string `yaml:"api_key"`
-	Header  string `yaml:"header"`
-}
-
-type AutomationConfig struct {
-	Enabled               bool   `yaml:"enabled"`
-	InstallPolicy         string `yaml:"install_policy,omitempty"`
-	RuntimeVersion        string `yaml:"runtime_version,omitempty"`
-	HeadlessDefault       bool   `yaml:"headless_default,omitempty"`
-	KeepRuntimeOnDisable  bool   `yaml:"keep_runtime_on_disable,omitempty"`
-	AllowTypeScriptBuild  bool   `yaml:"allow_typescript_build,omitempty"`
-	ArtifactsDir          string `yaml:"artifacts_dir,omitempty"`
-	NodeSource            string `yaml:"node_source,omitempty"`
-	SystemNodePath        string `yaml:"system_node_path,omitempty"`
-	NodeVersion           string `yaml:"node_version,omitempty"`
-	PlaywrightCoreVersion string `yaml:"playwright_core_version,omitempty"`
-	// RunRetentionDays 自动化运行记录保留天数；<=0 使用默认值 7。
-	RunRetentionDays int `yaml:"run_retention_days,omitempty"`
-	// ArtifactRetentionDays 自动化产物（截图/图片等）保留天数；<=0 使用默认值 7。
-	ArtifactRetentionDays int `yaml:"artifact_retention_days,omitempty"`
-}
-
 // ProxySourceRefreshConfig 订阅源定时刷新（后端调度器）。
 type ProxySourceRefreshConfig struct {
 	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
@@ -102,8 +57,6 @@ type Config struct {
 	Browser            BrowserConfig            `yaml:"browser"`
 	ProxyCheck         ProxyCheckConfig         `yaml:"proxy_check"`
 	ProxySourceRefresh ProxySourceRefreshConfig `yaml:"proxy_source_refresh,omitempty"`
-	LaunchServer       LaunchServerConfig       `yaml:"launch_server"`
-	Automation         AutomationConfig         `yaml:"automation"`
 	Backup             BackupConfig             `yaml:"backup"`
 	Update             UpdateConfig             `yaml:"update,omitempty"`
 }
@@ -132,25 +85,6 @@ type ProxyCheckConfig struct {
 	SpeedTargetID        string             `yaml:"speed_target_id" json:"speedTargetId"`
 	IPHealthTargetID     string             `yaml:"ip_health_target_id" json:"ipHealthTargetId"`
 	Targets              []ProxyCheckTarget `yaml:"targets" json:"targets"`
-
-	// 虚拟分组健康状态（降级/升级）相关配置。
-	VirtualGroupHealthEnabled        *bool `yaml:"virtual_group_health_enabled,omitempty" json:"virtualGroupHealthEnabled,omitempty"`
-	VirtualGroupProbeIntervalMinutes int   `yaml:"virtual_group_probe_interval_minutes" json:"virtualGroupProbeIntervalMinutes"`
-	DegradeFailureThreshold          int   `yaml:"degrade_failure_threshold" json:"degradeFailureThreshold"`
-	RestoreSuccessThreshold          int   `yaml:"restore_success_threshold" json:"restoreSuccessThreshold"`
-	RuntimeFailoverEnabled           *bool `yaml:"runtime_failover_enabled,omitempty" json:"runtimeFailoverEnabled,omitempty"`
-	RuntimeFailoverCooldownMinutes   int   `yaml:"runtime_failover_cooldown_minutes" json:"runtimeFailoverCooldownMinutes"`
-	RuntimeFailoverMaxAttempts       int   `yaml:"runtime_failover_max_attempts" json:"runtimeFailoverMaxAttempts"`
-}
-
-// IsVirtualGroupHealthEnabled 未显式配置时默认开启。
-func (c ProxyCheckConfig) IsVirtualGroupHealthEnabled() bool {
-	return c.VirtualGroupHealthEnabled == nil || *c.VirtualGroupHealthEnabled
-}
-
-// IsRuntimeFailoverEnabled 未显式配置时默认开启（仅响应桥接死亡强信号）。
-func (c ProxyCheckConfig) IsRuntimeFailoverEnabled() bool {
-	return c.RuntimeFailoverEnabled == nil || *c.RuntimeFailoverEnabled
 }
 
 type ProxyCheckTarget struct {
@@ -284,23 +218,19 @@ type BrowserConfig struct {
 	StartReadyTimeoutMs    int      `yaml:"start_ready_timeout_ms,omitempty"`
 	StartStableWindowMs    int      `yaml:"start_stable_window_ms,omitempty"`
 	// MaxConcurrentInstances 同时运行实例数上限；0 表示不限制，超出后启动请求排队等待空闲名额。
-	MaxConcurrentInstances int                        `yaml:"max_concurrent_instances,omitempty"`
-	DefaultBookmarks       []BrowserBookmark          `yaml:"default_bookmarks,omitempty"`
-	DeletedBookmarkURLs    []string                   `yaml:"deleted_bookmark_urls,omitempty"`
-	Cores                  []BrowserCore              `yaml:"cores,omitempty"`
-	Proxies                []BrowserProxy             `yaml:"proxies,omitempty"`
-	ProxyVirtualGroups     []BrowserProxyVirtualGroup `yaml:"proxy_virtual_groups,omitempty"`
-	Profiles               []BrowserProfileConfig     `yaml:"profiles,omitempty"`
+	MaxConcurrentInstances int                    `yaml:"max_concurrent_instances,omitempty"`
+	DefaultBookmarks       []BrowserBookmark      `yaml:"default_bookmarks,omitempty"`
+	DeletedBookmarkURLs    []string               `yaml:"deleted_bookmark_urls,omitempty"`
+	Cores                  []BrowserCore          `yaml:"cores,omitempty"`
+	Proxies                []BrowserProxy         `yaml:"proxies,omitempty"`
+	Profiles               []BrowserProfileConfig `yaml:"profiles,omitempty"`
 	// AlignRecords 订阅源对齐记录（sourceId -> 最近 3 条），由刷新自动对齐与对齐工作台写入。
-	AlignRecords         map[string][]SourceAlignRecord `yaml:"align_records,omitempty" json:"align_records,omitempty"`
-	ChromeBinaryPath     string                         `yaml:"chrome_binary_path,omitempty"`
-	ClashBinaryPath      string                         `yaml:"clash_binary_path,omitempty"`
-	XrayBinaryPath       string                         `yaml:"xray_binary_path,omitempty"`
-	SingBoxBinaryPath    string                         `yaml:"singbox_binary_path,omitempty"`
-	MieruBinaryPath      string                         `yaml:"mieru_binary_path,omitempty"`
-	CoreRoot             string                         `yaml:"core_root,omitempty"`
-	DefaultCoreId        string                         `yaml:"default_core_id,omitempty"`
-	DefaultConnectorType string                         `yaml:"default_connector_type,omitempty"`
+	AlignRecords     map[string][]SourceAlignRecord `yaml:"align_records,omitempty" json:"align_records,omitempty"`
+	ChromeBinaryPath string                         `yaml:"chrome_binary_path,omitempty"`
+	MihomoBinaryPath string                         `yaml:"mihomo_binary_path,omitempty"`
+	ClashBinaryPath  string                         `yaml:"clash_binary_path,omitempty"`
+	CoreRoot         string                         `yaml:"core_root,omitempty"`
+	DefaultCoreId    string                         `yaml:"default_core_id,omitempty"`
 	// BridgeCustomDNS 全局自定义桥接 DNS：非空时覆盖节点/订阅 DNS，
 	// 支持每行一个地址或整段 Clash dns: YAML；留空则使用节点自带的订阅 DNS。
 	BridgeCustomDNS string `yaml:"bridge_custom_dns,omitempty" json:"bridgeCustomDns,omitempty"`
@@ -331,7 +261,6 @@ type BrowserProxy struct {
 	ProxyId                string `yaml:"proxy_id" json:"proxyId"`
 	ProxyName              string `yaml:"proxy_name" json:"proxyName"`
 	ProxyConfig            string `yaml:"proxy_config" json:"proxyConfig"`
-	PreferredKernel        string `yaml:"preferred_kernel,omitempty" json:"preferredKernel,omitempty"`
 	DnsServers             string `yaml:"dns_servers,omitempty" json:"dnsServers,omitempty"`
 	GroupName              string `yaml:"group_name,omitempty" json:"groupName,omitempty"`
 	SortOrder              int    `yaml:"sort_order,omitempty" json:"sortOrder,omitempty"`
@@ -349,40 +278,23 @@ type BrowserProxy struct {
 	SourceLastRefreshError string `yaml:"source_last_refresh_error,omitempty" json:"sourceLastRefreshError,omitempty"`
 	// SourceMissing 订阅刷新后该节点已不在来源列表中（名称/国家都匹配不上）。
 	// 节点保留在池内、实例绑定不变，仅标记异常供 UI 与排查使用。
-	SourceMissing         bool   `yaml:"source_missing,omitempty" json:"sourceMissing,omitempty"`
-	SourceMissingSince    string `yaml:"source_missing_since,omitempty" json:"sourceMissingSince,omitempty"`
-	LastLatencyMs         int64  `yaml:"-" json:"lastLatencyMs"`
-	LastTestOk            bool   `yaml:"-" json:"lastTestOk"`
-	LastTestedAt          string `yaml:"-" json:"lastTestedAt"`
-	LastTestEngine        string `yaml:"-" json:"lastTestEngine,omitempty"`
-	LastTestConnectorType string `yaml:"-" json:"lastTestConnectorType,omitempty"`
-	LastTestFingerprint   string `yaml:"-" json:"-"`
-	SpeedTestFingerprint  string `yaml:"-" json:"speedTestFingerprint"`
-	LastIPHealthJSON      string `yaml:"-" json:"lastIPHealthJson,omitempty"`
-}
-
-type BrowserProxyVirtualGroup struct {
-	GroupId   string `yaml:"group_id" json:"groupId"`
-	GroupName string `yaml:"group_name" json:"groupName"`
-	Strategy  string `yaml:"strategy,omitempty" json:"strategy,omitempty"`
-	// SelectedProxyId 当前实际使用的成员代理（降级切换会改写它）。
-	SelectedProxyId string `yaml:"selected_proxy_id,omitempty" json:"selectedProxyId,omitempty"`
-	// PreferredProxyId 用户偏好节点，降级切换时不改写，节点恢复后用于回切。
-	PreferredProxyId string   `yaml:"preferred_proxy_id,omitempty" json:"preferredProxyId,omitempty"`
-	MemberProxyIds   []string `yaml:"member_proxy_ids,omitempty" json:"memberProxyIds,omitempty"`
-	MemberGroupNames []string `yaml:"member_group_names,omitempty" json:"memberGroupNames,omitempty"`
-	SortOrder        int      `yaml:"sort_order,omitempty" json:"sortOrder,omitempty"`
-	CreatedAt        string   `yaml:"created_at,omitempty" json:"createdAt,omitempty"`
-	UpdatedAt        string   `yaml:"updated_at,omitempty" json:"updatedAt,omitempty"`
+	SourceMissing        bool   `yaml:"source_missing,omitempty" json:"sourceMissing,omitempty"`
+	SourceMissingSince   string `yaml:"source_missing_since,omitempty" json:"sourceMissingSince,omitempty"`
+	LastLatencyMs        int64  `yaml:"-" json:"lastLatencyMs"`
+	LastTestOk           bool   `yaml:"-" json:"lastTestOk"`
+	LastTestedAt         string `yaml:"-" json:"lastTestedAt"`
+	LastTestEngine       string `yaml:"-" json:"lastTestEngine,omitempty"`
+	LastTestFingerprint  string `yaml:"-" json:"-"`
+	SpeedTestFingerprint string `yaml:"-" json:"speedTestFingerprint"`
+	LastIPHealthJSON     string `yaml:"-" json:"lastIPHealthJson,omitempty"`
 }
 
 type BrowserEnvironment struct {
-	CoreId        string `yaml:"core_id" json:"coreId"`
-	CoreName      string `yaml:"core_name" json:"coreName"`
-	CorePath      string `yaml:"core_path" json:"corePath"`
-	ProxyConfig   string `yaml:"proxy_config" json:"proxyConfig"`
-	ConnectorType string `yaml:"connector_type" json:"connectorType"`
-	IsDefault     bool   `yaml:"is_default" json:"isDefault"`
+	CoreId      string `yaml:"core_id" json:"coreId"`
+	CoreName    string `yaml:"core_name" json:"coreName"`
+	CorePath    string `yaml:"core_path" json:"corePath"`
+	ProxyConfig string `yaml:"proxy_config" json:"proxyConfig"`
+	IsDefault   bool   `yaml:"is_default" json:"isDefault"`
 }
 
 type BrowserProfileConfig struct {
@@ -404,7 +316,6 @@ type BrowserProfileConfig struct {
 	LaunchArgs         []string `yaml:"launch_args" json:"launchArgs"`
 	Tags               []string `yaml:"tags" json:"tags"`
 	Keywords           []string `yaml:"keywords,omitempty" json:"keywords,omitempty"`
-	RemoteDebugEnabled bool     `yaml:"remote_debug_enabled,omitempty" json:"remoteDebugEnabled,omitempty"`
 	CreatedAt          string   `yaml:"created_at" json:"createdAt"`
 	UpdatedAt          string   `yaml:"updated_at" json:"updatedAt"`
 }

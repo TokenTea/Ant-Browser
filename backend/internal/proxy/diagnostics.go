@@ -4,22 +4,18 @@ import (
 	"ant-chrome/backend/internal/config"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 )
 
-// BuildDiagnosticOptions 控制代理诊断构建行为。
+// BuildDiagnosticOptions configures offline proxy build diagnostics.
 type BuildDiagnosticOptions struct {
-	XrayMgr       *XrayManager
-	SingBoxMgr    *SingBoxManager
-	ClashMgr      *ClashManager
-	MieruMgr      *MieruManager
-	ConnectorType string
-	// Config 用于判定"订阅 DNS 注入桥接"开关，保证诊断的 NodeKey 与真实桥接一致。
-	Config *config.Config
+	MihomoMgr *MihomoManager
+	Config    *config.Config
 }
 
-// ProxyBuildDiagnostic 是不启动桥接进程的代理构建诊断结果。
+// ProxyBuildDiagnostic holds sanitized build & runtime diagnostic metadata without launching a subprocess.
 type ProxyBuildDiagnostic struct {
 	ProxyId         string                 `json:"proxyId"`
 	ProxyName       string                 `json:"proxyName"`
@@ -39,7 +35,7 @@ type ProxyBuildDiagnostic struct {
 	Errors          []string               `json:"errors"`
 }
 
-// ProxyRuntimeDiagnostic 描述桥接运行时文件位置和最近日志。
+// ProxyRuntimeDiagnostic describes the shared Mihomo runtime files and slot state.
 type ProxyRuntimeDiagnostic struct {
 	WorkDir     string            `json:"workDir"`
 	ConfigPath  string            `json:"configPath"`
@@ -52,7 +48,7 @@ type ProxyRuntimeDiagnostic struct {
 	LastError   string            `json:"lastError"`
 }
 
-// BuildProxyDiagnostic 复用真实解析路径生成诊断信息，但不会启动或写入桥接进程。
+// BuildProxyDiagnostic validates and inspects a proxy or multi-hop chain without mutating runtime state.
 func BuildProxyDiagnostic(proxyConfig string, proxies []config.BrowserProxy, proxyId string, options BuildDiagnosticOptions) ProxyBuildDiagnostic {
 	proxyId = strings.TrimSpace(proxyId)
 	item, found := findProxyForDiagnostic(proxies, proxyId)
@@ -88,220 +84,75 @@ func BuildProxyDiagnostic(proxyConfig string, proxies []config.BrowserProxy, pro
 
 	src = normalizeNodeScheme(src)
 	result.RawConfigMasked = maskProxyConfig(src)
-	connectorType := config.NormalizeBrowserConnectorType(options.ConnectorType)
-	resolution, err := ResolveProxyKernelForConnector(src, proxies, proxyId, connectorType)
-	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return result
-	}
-	// 与 ensureNodeBridge 同口径计算桥接 DNS，否则诊断里的 NodeKey/Runtime 会指向错误目录
-	dnsServers := BridgeDNSServers(options.Config, src, proxies, proxyId)
-	switch resolution.Kernel {
-	case ProxyKernelMihomo:
-		buildMihomoDiagnostic(src, dnsServers, options.ClashMgr, &result)
-		return result
-	case ProxyKernelSingBox:
-		buildSingBoxDiagnostic(src, dnsServers, options.SingBoxMgr, &result)
-		return result
-	case ProxyKernelXray:
-		buildXrayDiagnostic(src, dnsServers, options.XrayMgr, &result)
-		return result
-	case ProxyKernelMieru:
-		buildMieruDiagnostic(src, options.MieruMgr, &result)
-		return result
-	case ProxyKernelNative:
-		result.Engine = "native"
+	if !RequiresBridge(src, proxies, proxyId) {
+		result.Engine = ProxyKernelNative
 		result.Ok = true
 		result.StandardProxy = maskProxyConfig(src)
 		return result
 	}
-	result.Errors = append(result.Errors, fmt.Sprintf("无法为协议 %s 选择代理内核", resolution.Protocol))
+
+	result.Engine = ProxyKernelMihomo
+	dnsServers := BridgeDNSServers(options.Config, src, proxies, proxyId)
+	result.NodeKey = ComputeTargetBridgeKey(src, proxies, dnsServers)
+
+	_, mappings, _, err := BuildMihomoProxiesForTarget(sanitizeMihomoIdentifier(result.NodeKey, 12, "diag"), src, proxies, proxyId)
+	if err != nil {
+		result.Errors = append(result.Errors, err.Error())
+		return result
+	}
+	result.Ok = true
+	if len(mappings) > 0 {
+		result.Outbound = sanitizeDiagnosticMap(mappings[len(mappings)-1])
+		for _, m := range mappings {
+			result.Outbounds = append(result.Outbounds, sanitizeDiagnosticMap(m))
+		}
+	}
+	if options.MihomoMgr != nil {
+		workDir := options.MihomoMgr.WorkDir()
+		rt := ProxyRuntimeDiagnostic{
+			WorkDir:    workDir,
+			ConfigPath: filepath.Join(workDir, "config.yaml"),
+			LogPath:    filepath.Join(workDir, "mihomo.log"),
+			RecentLogs: map[string]string{},
+		}
+		if tail := readLogTail(rt.LogPath, 2000); tail != "" {
+			rt.RecentLogs["log"] = tail
+		}
+		if port, alive := options.MihomoMgr.GetActiveSlotPort(result.NodeKey); alive {
+			rt.BridgeAlive = true
+			rt.BridgePort = port
+		}
+		result.Runtime = rt
+	}
 	return result
 }
 
-// buildMieruDiagnostic 生成 mieru 节点诊断：只解析节点并构建客户端配置，不启动 mieru 进程。
-// 端口参数仅为让配置通过构建校验，诊断过程不监听端口。
-func buildMieruDiagnostic(src string, manager *MieruManager, result *ProxyBuildDiagnostic) {
-	result.Engine = "mieru"
-	node, err := ParseMieruClashNode(src)
+func readLogTail(path string, maxBytes int64) string {
+	if strings.TrimSpace(path) == "" || maxBytes <= 0 {
+		return ""
+	}
+	f, err := os.Open(path)
 	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return
+		return ""
 	}
-	result.NodeKey = computeNodeKey(src)
-	clientConfig, err := buildMieruClientConfig(node, 1080, 2090)
-	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.Size() == 0 {
+		return ""
 	}
-	result.Ok = true
-	result.Outbound = sanitizeDiagnosticMap(clientConfig)
-	if manager == nil {
-		return
+	start := int64(0)
+	if info.Size() > maxBytes {
+		start = info.Size() - maxBytes
 	}
-	if _, binErr := manager.ResolveBinaryPath(); binErr != nil {
-		result.Errors = append(result.Errors, binErr.Error())
-		return
+	if _, err := f.Seek(start, 0); err != nil {
+		return ""
 	}
-	result.Runtime = buildRuntimeDiagnostic(manager.resolveWorkdir(result.NodeKey), "client.json", "mieru-stderr.log", "", "")
-}
-
-func buildMihomoDiagnostic(src string, dnsServers string, manager *ClashManager, result *ProxyBuildDiagnostic) {
-	result.Engine = "mihomo"
-	node, err := buildMihomoNode(src)
-	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return
+	buf := make([]byte, info.Size()-start)
+	n, err := f.Read(buf)
+	if err != nil && n == 0 {
+		return ""
 	}
-	result.Ok = true
-	result.NodeKey = ComputeBridgeKey(src, dnsServers, ProxyKernelMihomo)
-	result.Outbound = sanitizeDiagnosticMap(node)
-	if manager != nil {
-		workDir := manager.resolveMihomoWorkdir(result.NodeKey)
-		result.Runtime = buildRuntimeDiagnostic(workDir, "mihomo-config.yaml", "mihomo-stderr.log", "", "")
-		fillMihomoBridgeState(manager, result.NodeKey, &result.Runtime)
-	}
-}
-
-func buildSingBoxDiagnostic(src string, dnsServers string, manager *SingBoxManager, result *ProxyBuildDiagnostic) {
-	result.Engine = "sing-box"
-	outbound, err := BuildSingBoxOutbound(src)
-	if err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return
-	}
-	result.Ok = true
-	result.NodeKey = ComputeBridgeKey(src, dnsServers, ProxyKernelSingBox)
-	result.Outbound = sanitizeDiagnosticMap(outbound)
-	if manager != nil {
-		workDir := manager.resolveWorkdir(result.NodeKey)
-		result.Runtime = buildRuntimeDiagnostic(workDir, "singbox-config.json", "singbox-stderr.log", "singbox.log", "")
-		fillSingBoxBridgeState(manager, result.NodeKey, &result.Runtime)
-	}
-}
-
-func buildXrayDiagnostic(src string, dnsServers string, manager *XrayManager, result *ProxyBuildDiagnostic) {
-	result.Engine = "xray"
-	if IsChainSocks5Proxy(src) {
-		chainCfg, err := ParseChainSocks5Config(src)
-		if err != nil {
-			result.Errors = append(result.Errors, err.Error())
-			return
-		}
-		result.Outbounds = []interface{}{
-			sanitizeDiagnosticMap(chainSocks5Outbound(chainCfg.First, "first-hop", "")),
-			sanitizeDiagnosticMap(chainSocks5Outbound(chainCfg.Second, "second-hop", "first-hop")),
-		}
-		result.Routes = []interface{}{map[string]interface{}{"type": "field", "inboundTag": []string{"socks-in"}, "outboundTag": "second-hop"}}
-	} else if outbound, shouldBridge, err := buildDirectProxyBridgeOutbound(src); err != nil {
-		result.Errors = append(result.Errors, err.Error())
-		return
-	} else if shouldBridge {
-		result.Outbounds = []interface{}{sanitizeDiagnosticMap(outbound)}
-		result.Routes = []interface{}{map[string]interface{}{"type": "field", "inboundTag": []string{"socks-in"}, "outboundTag": "proxy-out"}}
-	} else {
-		standardProxy, outbound, err := ParseProxyNode(src)
-		if err != nil {
-			result.Errors = append(result.Errors, err.Error())
-			return
-		}
-		if standardProxy != "" {
-			result.Engine = "none"
-			result.StandardProxy = maskProxyConfig(standardProxy)
-			result.Ok = true
-			return
-		}
-		if outbound == nil {
-			result.Errors = append(result.Errors, "节点解析失败")
-			return
-		}
-		result.Outbounds = []interface{}{sanitizeDiagnosticMap(outbound)}
-		result.Routes = []interface{}{map[string]interface{}{"type": "field", "inboundTag": []string{"socks-in"}, "outboundTag": "proxy-out"}}
-	}
-
-	result.Ok = true
-	result.Inbound = buildXrayDiagnosticInbound()
-	result.NodeKey = ComputeBridgeKey(src, dnsServers, ProxyKernelXray)
-	if manager != nil {
-		workDir := manager.resolveWorkdir(result.NodeKey)
-		result.Runtime = buildRuntimeDiagnostic(workDir, "xray-config.json", "xray-stderr.log", "", "xray-error.log")
-		fillXrayBridgeState(manager, result.NodeKey, &result.Runtime)
-	}
-}
-
-func buildXrayDiagnosticInbound() map[string]interface{} {
-	return map[string]interface{}{
-		"tag":      "socks-in",
-		"listen":   "127.0.0.1",
-		"protocol": "socks",
-		"settings": map[string]interface{}{
-			"udp": true,
-		},
-		"sniffing": xrayBrowserSniffingConfig(),
-	}
-}
-
-func buildRuntimeDiagnostic(workDir string, configName string, stderrName string, logName string, errorName string) ProxyRuntimeDiagnostic {
-	runtime := ProxyRuntimeDiagnostic{WorkDir: workDir, RecentLogs: map[string]string{}}
-	if workDir == "" {
-		return runtime
-	}
-	runtime.ConfigPath = filepath.Join(workDir, configName)
-	runtime.StderrPath = filepath.Join(workDir, stderrName)
-	if logName != "" {
-		runtime.LogPath = filepath.Join(workDir, logName)
-	}
-	if errorName != "" {
-		runtime.ErrorPath = filepath.Join(workDir, errorName)
-	}
-	if tail := readLogTail(runtime.StderrPath, 2000); tail != "" {
-		runtime.RecentLogs["stderr"] = tail
-	}
-	if tail := readLogTail(runtime.LogPath, 2000); tail != "" {
-		runtime.RecentLogs["log"] = tail
-	}
-	if tail := readLogTail(runtime.ErrorPath, 2000); tail != "" {
-		runtime.RecentLogs["error"] = tail
-	}
-	return runtime
-}
-
-func fillXrayBridgeState(manager *XrayManager, key string, runtime *ProxyRuntimeDiagnostic) {
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
-	bridge := manager.Bridges[key]
-	if bridge == nil {
-		return
-	}
-	runtime.BridgeAlive = bridge.Running && !bridge.Stopping
-	runtime.BridgePort = bridge.Port
-	runtime.LastError = bridge.LastError
-}
-
-func fillSingBoxBridgeState(manager *SingBoxManager, key string, runtime *ProxyRuntimeDiagnostic) {
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
-	bridge := manager.Bridges[key]
-	if bridge == nil {
-		return
-	}
-	runtime.BridgeAlive = bridge.Running && !bridge.Stopping
-	runtime.BridgePort = bridge.Port
-	runtime.LastError = bridge.LastError
-}
-
-func fillMihomoBridgeState(manager *ClashManager, key string, runtime *ProxyRuntimeDiagnostic) {
-	manager.mu.Lock()
-	defer manager.mu.Unlock()
-	bridge := manager.NodeBridges[key]
-	if bridge == nil {
-		return
-	}
-	runtime.BridgeAlive = bridge.Running
-	runtime.BridgePort = bridge.Port
-	if bridge.ExitErr != nil {
-		runtime.LastError = bridge.ExitErr.Error()
-	}
+	return strings.TrimSpace(string(buf[:n]))
 }
 
 func findProxyForDiagnostic(proxies []config.BrowserProxy, proxyId string) (config.BrowserProxy, bool) {
@@ -334,14 +185,14 @@ func sanitizeDiagnosticValue(value interface{}) interface{} {
 		return sanitizeDiagnosticMap(item)
 	case []interface{}:
 		out := make([]interface{}, len(item))
-		for i, value := range item {
-			out[i] = sanitizeDiagnosticValue(value)
+		for i, v := range item {
+			out[i] = sanitizeDiagnosticValue(v)
 		}
 		return out
 	case []map[string]interface{}:
 		out := make([]interface{}, len(item))
-		for i, value := range item {
-			out[i] = sanitizeDiagnosticMap(value)
+		for i, v := range item {
+			out[i] = sanitizeDiagnosticMap(v)
 		}
 		return out
 	default:

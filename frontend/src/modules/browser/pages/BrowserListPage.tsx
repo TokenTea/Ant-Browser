@@ -15,7 +15,6 @@ import { useBrowserListSettings } from './browserList/useBrowserListSettings'
 import { useBrowserListData } from './browserList/useBrowserListData'
 import { useBrowserProfileActions } from './browserList/useBrowserProfileActions'
 import { warmupProfileProxyBeforeStart } from '../utils/proxyWarmup'
-import { ProfilePackagePasswordModal } from '../../backup/components/ProfilePackagePasswordModal'
 import {
   copyBrowserProfile,
   deleteBrowserProfile,
@@ -47,10 +46,6 @@ export function BrowserListPage() {
   const [batchLoading, setBatchLoading] = useState(false)
   const [profilePackageBusy, setProfilePackageBusy] = useState(false)
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
-  const [pendingProfileExportIds, setPendingProfileExportIds] = useState<string[]>([])
-  const [pendingProfileImport, setPendingProfileImport] = useState<{ zipPath: string; actions: BrowserProfilePackageImportAction[] } | null>(null)
-  const [portableSessionPasswordMode, setPortableSessionPasswordMode] = useState<'export' | 'import' | null>(null)
-  const [portableSessionPasswordError, setPortableSessionPasswordError] = useState('')
   const [deleteConfirm, setDeleteConfirm] = useState<{
     open: boolean
     mode: 'single' | 'batch'
@@ -135,7 +130,6 @@ export function BrowserListPage() {
     profiles,
     loading,
     proxies,
-    proxyVirtualGroups,
     groups,
     startingIds,
     stoppingIds,
@@ -215,12 +209,6 @@ export function BrowserListPage() {
         if (!startedProfile?.running) {
           failed++
           failureMessages.push(`${profile.profileName}：实例未进入运行状态。`)
-        } else if (startedProfile.remoteDebugEnabled && !startedProfile.debugReady) {
-          pending++
-          pendingMessages.push(`${profile.profileName}：${startedProfile.runtimeWarning || '浏览器已打开，正在后台接管。'}`)
-        } else if (startedProfile.remoteDebugEnabled && startedProfile.debugPort <= 0) {
-          failed++
-          failureMessages.push(`${profile.profileName}：调试端口无效，实例不可操作。`)
         } else {
           success++
         }
@@ -315,9 +303,7 @@ export function BrowserListPage() {
       toast.error(`请先停止实例再导出：${runningNames.slice(0, 3).join('、')}${runningNames.length > 3 ? ' 等' : ''}`)
       return
     }
-    setPortableSessionPasswordError('')
-    setPendingProfileExportIds(ids)
-    setPortableSessionPasswordMode('export')
+    void executeProfileExport(ids)
   }
 
   const handleBatchExport = async () => {
@@ -329,38 +315,18 @@ export function BrowserListPage() {
     requestProfileExport([profile.profileId])
   }
 
-  const executeProfileExport = async (password: string) => {
-    if (pendingProfileExportIds.length === 0) return
+  const executeProfileExport = async (ids: string[]) => {
+    if (ids.length === 0) return
     setProfilePackageBusy(true)
-    setPortableSessionPasswordError('')
     try {
-      const result = await exportBrowserProfilePackage(pendingProfileExportIds, password)
+      const result = await exportBrowserProfilePackage(ids)
       if (result.cancelled) return
-      setPortableSessionPasswordMode(null)
-      setPendingProfileExportIds([])
-      if (result.portableSessionWarning) {
-        toast.warning(result.portableSessionWarning)
-      } else {
-        toast.success(`已导出 ${result.profileCount} 个实例，并迁移 ${result.portableSessionProfileCount || 0} 个实例的登录态`)
-      }
+      toast.success(`已导出 ${result.profileCount} 个实例`)
     } catch (error: any) {
-      if (password) {
-        setPortableSessionPasswordError(error?.message || '导出实例失败')
-      } else {
-        setPortableSessionPasswordMode(null)
-        setPendingProfileExportIds([])
-        toast.error(error?.message || '导出实例失败')
-      }
+      toast.error(error?.message || '导出实例失败')
     } finally {
       setProfilePackageBusy(false)
     }
-  }
-
-  const skipPortableSessionPassword = () => {
-    if (portableSessionPasswordMode !== 'export' || profilePackageBusy) return
-    setPortableSessionPasswordMode(null)
-    setPortableSessionPasswordError('')
-    void executeProfileExport('')
   }
 
   const handleOpenUserDataDir = async (profile: BrowserProfile) => {
@@ -378,7 +344,7 @@ export function BrowserListPage() {
     }
   }
 
-  const executeProfileImport = async (zipPath: string, actions: BrowserProfilePackageImportAction[], confirmConflict = false, portableSessionPassword = '') => {
+  const executeProfileImport = async (zipPath: string, actions: BrowserProfilePackageImportAction[], confirmConflict = false) => {
     if (!zipPath.trim()) {
       setProfileImportPreview(null)
       setProfilePackageBusy(false)
@@ -387,11 +353,8 @@ export function BrowserListPage() {
     setProfilePackageBusy(true)
     setProfileImportPreview(null)
     try {
-      const result = await importBrowserProfilePackageWithOptions(zipPath, 'new', confirmConflict, actions, portableSessionPassword)
+      const result = await importBrowserProfilePackageWithOptions(zipPath, 'new', confirmConflict, actions)
       if (result.cancelled) return
-      setPortableSessionPasswordMode(null)
-      setPendingProfileImport(null)
-      setPortableSessionPasswordError('')
       const warnings = result.warnings || []
       const createdCount = result.createdCount ?? Math.max(0, result.importedCount - (result.overwrittenCount || 0))
       const overwrittenCount = result.overwrittenCount ?? 0
@@ -405,9 +368,6 @@ export function BrowserListPage() {
       setSelectedIds(new Set())
       await loadProfiles()
     } catch (error: any) {
-      if (portableSessionPassword) {
-        setPortableSessionPasswordError(error?.message || '导入登录态失败')
-      }
       toast.error(error?.message || '导入实例失败')
     } finally {
       setProfilePackageBusy(false)
@@ -429,25 +389,6 @@ export function BrowserListPage() {
     } catch (error: any) {
       toast.error(error?.message || '导入实例失败')
       setProfilePackageBusy(false)
-    }
-  }
-
-  const closePortableSessionPasswordModal = () => {
-    if (profilePackageBusy) return
-    setPortableSessionPasswordMode(null)
-    setPortableSessionPasswordError('')
-    setPendingProfileExportIds([])
-    setPendingProfileImport(null)
-    setProfilePackageBusy(false)
-  }
-
-  const confirmPortableSessionPassword = (password: string) => {
-    if (portableSessionPasswordMode === 'export') {
-      void executeProfileExport(password)
-      return
-    }
-    if (portableSessionPasswordMode === 'import' && pendingProfileImport) {
-      void executeProfileImport(pendingProfileImport.zipPath, pendingProfileImport.actions, true, password)
     }
   }
 
@@ -543,7 +484,7 @@ export function BrowserListPage() {
         ids.forEach(id => next.delete(id))
         return next
       })
-      toast.success(ids.length > 1 ? `已删除 ${ids.length} 个实例` : '配置已删除')
+      toast.success(ids.length > 1 ? `已删除 ${ids.length} 个实例` : '实例已删除')
       setDeleteConfirm({ open: false, mode: 'single', count: 0 })
       loadProfiles()
     } catch (error: any) {
@@ -605,7 +546,7 @@ export function BrowserListPage() {
 
 
   return (
-    <div className="min-h-full space-y-3 animate-fade-in">
+    <div className="min-h-full w-full max-w-[1440px] space-y-5 animate-fade-in">
       <BrowserListHeader
         profileCount={profiles.length}
         filteredProfileCount={filteredProfiles.length}
@@ -646,7 +587,6 @@ export function BrowserListPage() {
         viewMode={viewMode}
         profiles={filteredProfiles}
         proxies={proxies}
-        virtualGroups={proxyVirtualGroups}
         selectedIds={selectedIds}
         resolveProfileCore={resolveProfileCore}
         getProfileCoreLabel={getProfileCoreLabel}
@@ -674,7 +614,6 @@ export function BrowserListPage() {
         open={!!proxyPickerProfile}
         currentProxyId={proxyPickerProfile?.proxyId || directProxyID}
         title={proxyPickerProfile ? `切换代理：${proxyPickerProfile.profileName}` : '切换代理'}
-        showVirtualGroups
         onSelect={(proxy) => {
           if (proxyPickerProfile) {
             void saveProfileProxy(proxyPickerProfile, proxy)
@@ -782,25 +721,9 @@ export function BrowserListPage() {
         }}
         onConfirmProfileImport={(actions) => {
           if (profileImportPreview) {
-            if (profileImportPreview.portableSessionAvailable) {
-              setPendingProfileImport({ zipPath: profileImportPreview.zipPath, actions })
-              setPortableSessionPasswordError('')
-              setProfileImportPreview(null)
-              setPortableSessionPasswordMode('import')
-              return
-            }
             void executeProfileImport(profileImportPreview.zipPath, actions, true)
           }
         }}
-      />
-      <ProfilePackagePasswordModal
-        open={portableSessionPasswordMode !== null}
-        mode={portableSessionPasswordMode || 'export'}
-        busy={profilePackageBusy}
-        error={portableSessionPasswordError}
-        onClose={closePortableSessionPasswordModal}
-        onConfirm={confirmPortableSessionPassword}
-        onSkip={portableSessionPasswordMode === 'export' ? skipPortableSessionPassword : undefined}
       />
     </div>
   )

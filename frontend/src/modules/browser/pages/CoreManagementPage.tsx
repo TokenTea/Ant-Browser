@@ -1,6 +1,19 @@
 ﻿import { useEffect, useState, useCallback } from 'react'
-import { FolderOpen } from 'lucide-react'
-import { Badge, Button, Card, ConfirmModal, Table, toast } from '../../../shared/components'
+import { FolderOpen, MoreHorizontal } from 'lucide-react'
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmModal,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  PageHeader,
+  Table,
+  toast,
+} from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components/Table'
 import type { BrowserCore, BrowserCoreInput, BrowserCoreValidateResult, BrowserSettings, BrowserCoreExtended, BrowserProxy } from '../types'
 import { fetchBrowserCores, saveBrowserCore, deleteBrowserCore, setDefaultBrowserCore, validateBrowserCorePath, openCorePath, fetchBrowserSettings, saveBrowserSettings, fetchCoreExtendedInfo, scanBrowserCores, importLocalBrowserCore, BrowserCoreDownload, fetchBrowserProxies, redownloadBrowserCore } from '../api'
@@ -31,7 +44,6 @@ export function CoreManagementPage() {
     restoreLastSession: false,
     startReadyTimeoutMs: 3000,
     startStableWindowMs: 1200,
-    defaultConnectorType: 'xray',
     bridgeCustomDns: '',
   })
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
@@ -172,32 +184,35 @@ export function CoreManagementPage() {
 
   // 表格列定义
   const columns: TableColumn<CoreDisplayInfo>[] = [
-    { key: 'coreName', title: '内核名称', width: '150px' },
-    { key: 'corePath', title: '内核路径', width: '180px' },
+    { key: 'coreName', title: '内核名称', width: '190px' },
+    { key: 'corePath', title: '内核路径', render: (val) => <span className="font-mono-data text-[13px] text-[#475467]">{val || '-'}</span> },
     {
       key: 'chromeVersion',
       title: 'Chrome 版本',
-      width: '130px',
-      render: (val) => val || '-',
+      width: '140px',
+      render: (val) => <span className="font-mono-data text-[13px] text-[#475467]">{val || '-'}</span>,
     },
     {
       key: 'instanceCount',
       title: '使用实例',
-      width: '90px',
-      render: (val) => <Badge variant="default">{val}</Badge>,
+      width: '96px',
+      align: 'center',
+      render: (val) => <Badge variant="default" size="sm">{val}</Badge>,
     },
     {
       key: 'isDefault',
       title: '默认',
-      width: '70px',
-      render: (val) => val ? <Badge variant="info">默认</Badge> : null,
+      width: '80px',
+      align: 'center',
+      render: (val) => val ? <Badge variant="info" size="sm">默认</Badge> : <span className="text-[#98A2B3]">-</span>,
     },
     {
       key: 'pathValid',
       title: '状态',
-      width: '80px',
+      width: '88px',
+      align: 'center',
       render: (val) => (
-        <Badge variant={val ? 'success' : 'error'}>
+        <Badge variant={val ? 'success' : 'error'} size="sm" dot>
           {val ? '有效' : '无效'}
         </Badge>
       ),
@@ -205,7 +220,8 @@ export function CoreManagementPage() {
     {
       key: 'actions',
       title: '操作',
-      width: '220px',
+      width: '160px',
+      align: 'right',
       render: (_, record) => {
         const deleteReason = record.instanceCount > 0
           ? `已有 ${record.instanceCount} 个实例使用此内核，不能删除`
@@ -213,29 +229,38 @@ export function CoreManagementPage() {
             ? '默认内核不能删除'
             : ''
         return (
-          <div className="flex gap-2">
-            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); handleOpenPath(record.corePath) }} title="打开目录">
+          <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+            <Button size="icon-sm" variant="ghost" onClick={() => handleOpenPath(record.corePath)} title="打开目录">
               <FolderOpen className="w-4 h-4" />
             </Button>
-            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); handleEdit(record) }}>
+            <Button size="sm" variant="ghost" onClick={() => handleEdit(record)}>
               编辑
             </Button>
-            <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); handleRedownload(record) }}>
-              重新下载
-            </Button>
-            {!record.isDefault && (
-              <Button size="sm" variant="ghost" onClick={(e) => { e.stopPropagation(); handleSetDefault(record.coreId) }}>
-                设为默认
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="danger"
-              disabled={Boolean(deleteReason)}
-              onClick={(e) => { e.stopPropagation(); handleDeleteClick(record) }}
-            >
-              删除
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon-sm" variant="ghost" title="更多操作">
+                  <MoreHorizontal className="w-4 h-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-40">
+                {!record.isDefault && (
+                  <DropdownMenuItem onSelect={() => handleSetDefault(record.coreId)}>
+                    设为默认内核
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onSelect={() => handleRedownload(record)}>
+                  重新下载
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  danger
+                  disabled={Boolean(deleteReason)}
+                  onSelect={() => { if (!deleteReason) handleDeleteClick(record) }}
+                >
+                  {deleteReason ? '删除（使用中）' : '删除内核'}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         )
       },
@@ -473,7 +498,7 @@ export function CoreManagementPage() {
     setSavingSettings(true)
     try {
       const newSettings: BrowserSettings = {
-        maxConcurrentInstances: 0,
+        maxConcurrentInstances: settings.maxConcurrentInstances ?? 0,
         userDataRoot: settingsForm.userDataRoot.trim(),
         defaultFingerprintArgs: settingsForm.defaultFingerprintArgs.split('\n').map(s => s.trim()).filter(Boolean),
         defaultLaunchArgs: settingsForm.defaultLaunchArgs.split('\n').map(s => s.trim()).filter(Boolean),
@@ -482,7 +507,6 @@ export function CoreManagementPage() {
         restoreLastSession: settingsForm.restoreLastSession,
         startReadyTimeoutMs: Math.max(1000, Number(settingsForm.startReadyTimeoutMs) || 3000),
         startStableWindowMs: Math.max(0, Number(settingsForm.startStableWindowMs) || 1200),
-        defaultConnectorType: settings.defaultConnectorType || 'xray',
         bridgeCustomDns: settingsForm.bridgeCustomDns,
       }
       await saveBrowserSettings(newSettings)
@@ -498,20 +522,18 @@ export function CoreManagementPage() {
 
 
   return (
-    <div className="space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">内核管理</h1>
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-            <Button size="sm" variant="secondary" onClick={handleOpenDownload}>下载内核</Button>
-            <span className="h-5 w-px bg-[var(--color-border-muted)]" aria-hidden="true" />
-            <Button size="sm" variant="secondary" onClick={handleImportLocal} loading={importing}>导入本地</Button>
-            <Button size="sm" variant="secondary" onClick={handleScan} loading={scanning}>扫描内核</Button>
-            <span className="h-5 w-px bg-[var(--color-border-muted)]" aria-hidden="true" />
-            <Button size="sm" onClick={handleAdd}>新增内核</Button>
-          </div>
-        </div>
-      </Card>
+    <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
+      <PageHeader
+        title="内核管理"
+        actions={(
+          <>
+            <Button variant="secondary" onClick={handleOpenDownload}>下载内核</Button>
+            <Button variant="secondary" onClick={handleImportLocal} loading={importing}>导入本地</Button>
+            <Button variant="secondary" onClick={handleScan} loading={scanning}>扫描内核</Button>
+            <Button onClick={handleAdd}>新增内核</Button>
+          </>
+        )}
+      />
 
       {importProgress && (
         <div className="flex items-center justify-between rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] px-3 py-2 text-sm">
@@ -529,6 +551,8 @@ export function CoreManagementPage() {
           data={displayList}
           rowKey="coreId"
           loading={loading}
+          tableMinWidth={860}
+          maxHeight="none"
           emptyText="暂无内核，请添加内核"
         />
       </Card>

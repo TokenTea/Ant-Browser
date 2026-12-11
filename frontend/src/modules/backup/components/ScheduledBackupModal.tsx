@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import { CheckCircle2, Clock3, XCircle } from 'lucide-react'
 
-import { Button, FormItem, Input, Modal, Switch, toast } from '../../../shared/components'
+import { Button, FormItem, Modal, Select, Switch, toast } from '../../../shared/components'
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => {
+  const val = String(hour).padStart(2, '0')
+  return { value: val, label: `${val} 时` }
+})
+
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, minute) => {
+  const val = String(minute).padStart(2, '0')
+  return { value: val, label: `${val} 分` }
+})
 import {
   defaultScheduledBackupSettings,
   fetchScheduledBackupSettings,
@@ -135,6 +145,9 @@ export function ScheduledBackupModal({ open, onClose, refreshToken = 0, onReques
   }
 
   const busy = loading || saving
+  const [hourPart = '03', minutePart = '00'] = (draft.dailyTime || '03:00').split(':')
+  const safeHour = /^\d{2}$/.test(hourPart) ? hourPart : '03'
+  const safeMinute = /^\d{2}$/.test(minutePart) ? minutePart : '00'
 
   return (
     <Modal
@@ -143,11 +156,12 @@ export function ScheduledBackupModal({ open, onClose, refreshToken = 0, onReques
         if (!busy) onClose()
       }}
       title="定时备份"
-      width="560px"
+      size="md"
+      minHeight="440px"
       closable={!busy}
       footer={(
         <>
-          {!busy && <Button variant="secondary" onClick={onClose}>取消</Button>}
+          <Button variant="secondary" onClick={onClose} disabled={busy}>取消</Button>
           <Button onClick={() => { void handleSave() }} loading={saving} disabled={busy && !saving}>
             保存设置
           </Button>
@@ -174,19 +188,33 @@ export function ScheduledBackupModal({ open, onClose, refreshToken = 0, onReques
 
           <div className="grid grid-cols-2 gap-3">
             <FormItem label="每日执行时间" required error={errors.dailyTime}>
-              <Input
-                type="time"
-                value={draft.dailyTime}
-                onChange={event => updateDraft('dailyTime', event.target.value)}
-                error={Boolean(errors.dailyTime)}
-                disabled={saving}
-              />
+              <div className="flex items-center gap-2">
+                <Select
+                  aria-label="每日执行小时"
+                  value={safeHour}
+                  options={HOUR_OPTIONS}
+                  onValueChange={(nextHour) => updateDraft('dailyTime', `${nextHour}:${safeMinute}`)}
+                  disabled={saving}
+                  error={Boolean(errors.dailyTime)}
+                  className="flex-1"
+                />
+                <span className="shrink-0 font-mono-data text-sm text-[#667085]">:</span>
+                <Select
+                  aria-label="每日执行分钟"
+                  value={safeMinute}
+                  options={MINUTE_OPTIONS}
+                  onValueChange={(nextMinute) => updateDraft('dailyTime', `${safeHour}:${nextMinute}`)}
+                  disabled={saving}
+                  error={Boolean(errors.dailyTime)}
+                  className="flex-1"
+                />
+              </div>
             </FormItem>
             <FormItem label="最近状态">
-              <div className="flex h-9 items-center gap-2 rounded-lg border border-[var(--color-border-default)] px-3 text-sm text-[var(--color-text-secondary)]">
-                {settings.status === 'success' && <CheckCircle2 className="h-4 w-4 text-[var(--color-success)]" />}
-                {settings.status === 'failed' && <XCircle className="h-4 w-4 text-[var(--color-error)]" />}
-                {settings.status !== 'success' && settings.status !== 'failed' && <Clock3 className="h-4 w-4 text-[var(--color-text-muted)]" />}
+              <div className="flex h-9 items-center gap-2 rounded-[6px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 text-sm text-[var(--color-text-secondary)]">
+                {settings.status === 'success' && <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--color-success)]" />}
+                {settings.status === 'failed' && <XCircle className="h-4 w-4 shrink-0 text-[var(--color-error)]" />}
+                {settings.status !== 'success' && settings.status !== 'failed' && <Clock3 className="h-4 w-4 shrink-0 text-[var(--color-text-muted)]" />}
                 <span className="min-w-0 truncate" title={settings.lastError || statusLabel(settings)}>{statusLabel(settings)}</span>
               </div>
             </FormItem>

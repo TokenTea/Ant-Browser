@@ -5,10 +5,10 @@ database:
 app:
   name: Ant Browser
   window:
-    width: 1750
-    height: 1000
+    width: 1440
+    height: 900
     min_width: 1200
-    min_height: 700
+    min_height: 720
 runtime:
   max_memory_mb: 0
   gc_percent: 100
@@ -36,7 +36,8 @@ logging:
       - secret
 browser:
   user_data_root: data
-  # 全局自定义桥接 DNS：留空则使用节点/订阅 DNS；可填写每行一个地址，或整段 Clash dns: YAML
+  mihomo_binary_path: bin/mihomo.exe
+  # 全局自定义桥接 DNS：留空则使用默认直连；可填写每行一个地址，或整段 Clash dns: YAML
   bridge_custom_dns: ""
   default_fingerprint_args:
     - --fingerprint-brand=Chrome
@@ -54,18 +55,6 @@ update:
   check_interval_hours: 24
   repo: TokenTea/Ant-Browser
   verify_checksum: true
-launch_server:
-  port: 19876
-automation:
-  enabled: false
-  install_policy: on_demand
-  runtime_version: node-22.15.1-playwright-core-1.59.0
-  headless_default: false
-  keep_runtime_on_disable: true
-  node_source: auto
-  system_node_path: ""
-  node_version: 22.15.1
-  playwright_core_version: 1.59.0
 
 backup:
   channels:

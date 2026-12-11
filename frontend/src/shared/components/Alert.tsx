@@ -1,6 +1,6 @@
 import { ReactNode } from 'react'
 import { CheckCircle, XCircle, AlertCircle, Info, X } from 'lucide-react'
-import clsx from 'clsx'
+import { cn } from '../utils/cn'
 
 type AlertType = 'success' | 'error' | 'warning' | 'info'
 
@@ -41,7 +41,7 @@ export function Alert({
 
   return (
     <div
-      className={clsx(
+      className={cn(
         'flex gap-3 p-4 rounded-lg border',
         styles[type],
         className

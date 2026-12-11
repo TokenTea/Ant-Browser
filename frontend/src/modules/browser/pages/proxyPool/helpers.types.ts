@@ -1,12 +1,7 @@
 import type { BrowserProxy } from '../../types'
 
 export const BUILTIN_PROXY_IDS = new Set(['__direct__'])
-export const VIRTUAL_PROXY_GROUP_FILTER_PREFIX = '__virtual_proxy_group__:'
-
-export function buildVirtualProxyGroupFilterValue(groupId: string, groupName: string): string {
-  const identity = groupId.trim() || groupName.trim().toLowerCase()
-  return `${VIRTUAL_PROXY_GROUP_FILTER_PREFIX}${identity}`
-}
+export const CHAIN_URI_PREFIX = 'chain://'
 
 export const BUILTIN_PROXIES: BrowserProxy[] = [
   { proxyId: '__direct__', proxyName: '直连（不走代理）', proxyConfig: 'direct://' },
@@ -140,12 +135,20 @@ export interface ImportCandidate {
   groupName?: string
 }
 
+export interface ChainResolvedHop {
+  proxyId: string
+  proxyName: string
+  protocol: string
+  server: string
+  port: number
+  missing: boolean
+}
+
 export interface ProxyDisplayInfo {
   proxyId: string
   proxyName: string
   proxyConfig: string
   speedTestFingerprint?: string
-  preferredKernel: string
   groupName: string
   dnsServers?: string
   sourceId: string
@@ -159,16 +162,14 @@ export interface ProxyDisplayInfo {
   server: string
   port: number
   latencyMs?: number
-  isVirtual?: boolean
-  virtualGroupId?: string
-  virtualGroupFilterValue?: string
-  virtualStrategy?: 'round_robin' | 'sticky' | string
-  virtualMemberProxyIds?: string[]
-  virtualMemberCount?: number
+  isChain?: boolean
+  chainHopIds?: string[]
+  chainHops?: ChainResolvedHop[]
+  chainHasMissingHop?: boolean
 }
 
-export function isSelectableProxyDisplay(record: Pick<ProxyDisplayInfo, 'proxyId' | 'isVirtual'>): boolean {
-  return !record.isVirtual && !BUILTIN_PROXY_IDS.has(record.proxyId)
+export function isSelectableProxyDisplay(record: Pick<ProxyDisplayInfo, 'proxyId'>): boolean {
+  return !BUILTIN_PROXY_IDS.has(record.proxyId)
 }
 
 export interface URLImportSourceMeta {

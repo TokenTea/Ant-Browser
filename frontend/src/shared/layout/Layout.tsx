@@ -7,10 +7,10 @@ interface LayoutProps {
 
 export function Layout({ children }: LayoutProps) {
   return (
-    <div className="flex h-screen bg-[var(--color-bg-base)]">
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--color-bg-primary)]">
       <Sidebar />
-      <div className="flex-1 min-w-0 overflow-hidden">
-        <main className="h-full min-w-0 overflow-auto p-4">
+      <div className="flex flex-1 flex-col min-w-0 min-h-0 overflow-hidden">
+        <main className="flex-1 min-h-0 min-w-0 overflow-y-auto [scrollbar-gutter:stable] px-7 py-6 bg-[var(--color-bg-primary)]">
           {children}
         </main>
       </div>

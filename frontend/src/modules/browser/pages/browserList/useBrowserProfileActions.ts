@@ -128,8 +128,8 @@ export function useBrowserProfileActions({
       const restartedProfile = await restartBrowserInstance(profileId)
       mergeProfileState(restartedProfile)
       updatePendingIds(setStoppingIds, profileId, false)
-      if (restartedProfile?.runtimeWarning || (restartedProfile?.running && !restartedProfile.debugReady)) {
-        toast.warning(restartedProfile.runtimeWarning || '浏览器窗口已启动，调试接口仍在后台接管。')
+      if (restartedProfile?.runtimeWarning) {
+        toast.warning(restartedProfile.runtimeWarning)
       }
       refreshProfilesInBackground()
     } catch (error: any) {

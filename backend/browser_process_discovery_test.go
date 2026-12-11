@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestTerminateBrowserUserDataOrphansKillsPortlessMain(t *testing.T) {
+func TestTerminateBrowserUserDataOrphansKillsMainBrowser(t *testing.T) {
 	oldFind := findBrowserUserDataProcesses
 	oldTerminate := terminateBrowserUserDataProcess
 	findBrowserUserDataProcesses = func(string) ([]browserUserDataProcess, error) {
@@ -31,19 +31,18 @@ func TestTerminateBrowserUserDataOrphansKillsPortlessMain(t *testing.T) {
 		t.Fatalf("terminateBrowserUserDataOrphans returned error: %v", err)
 	}
 	if !terminated {
-		t.Fatal("terminated = false, want true for portless main browser")
+		t.Fatal("terminated = false, want true for orphan main browser")
 	}
 	if len(terminatedPIDs) != 1 || terminatedPIDs[0] != 101 {
 		t.Fatalf("terminated PIDs = %v, want [101]", terminatedPIDs)
 	}
 }
 
-func TestTerminateBrowserUserDataOrphansSkipsManagedBrowser(t *testing.T) {
+func TestTerminateBrowserUserDataOrphansSkipsChildProcessesOnly(t *testing.T) {
 	oldFind := findBrowserUserDataProcesses
 	oldTerminate := terminateBrowserUserDataProcess
 	findBrowserUserDataProcesses = func(string) ([]browserUserDataProcess, error) {
 		return []browserUserDataProcess{
-			{PID: 101, DebugPort: 9222, CommandLine: `"C:\chrome.exe" --user-data-dir="C:\data" --remote-debugging-port=9222`},
 			{PID: 102, CommandLine: `"C:\chrome.exe" --user-data-dir="C:\data" --type=gpu-process`},
 		}, nil
 	}
@@ -62,10 +61,10 @@ func TestTerminateBrowserUserDataOrphansSkipsManagedBrowser(t *testing.T) {
 		t.Fatalf("terminateBrowserUserDataOrphans returned error: %v", err)
 	}
 	if got {
-		t.Fatal("terminated = true, want false for managed browser")
+		t.Fatal("terminated = true, want false when only child processes exist")
 	}
 	if terminated {
-		t.Fatal("terminateBrowserUserDataProcess called for managed browser")
+		t.Fatal("terminateBrowserUserDataProcess called without main browser process")
 	}
 }
 

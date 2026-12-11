@@ -1,4 +1,4 @@
-import { Button, FormItem, Input, Modal, Select, Table, Textarea } from '../../../shared/components'
+import { Button, Combobox, FormItem, Input, Modal, Select, Table, Tabs, TabsList, TabsTrigger, Textarea } from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components/Table'
 import type { BrowserProxy } from '../types'
 import { DIRECT_QUICK_IMPORT_TEMPLATE } from '../pages/proxyPool/helpers'
@@ -102,7 +102,26 @@ export function ProxyImportModalView({
         open={open}
         onClose={onClose}
         title="导入代理配置"
-        width="600px"
+        size="lg"
+        height="min(680px, 86vh)"
+        subheader={(
+          <Tabs value={importMode} onValueChange={(value) => onImportModeChange(value as ProxyImportMode)}>
+            <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 p-1">
+              <TabsTrigger value="clash" className="h-auto flex-col items-start justify-center px-3 py-2 text-left">
+                <span className="block text-[13px] font-semibold leading-5">Clash 订阅 / YAML</span>
+                <span className="mt-0.5 block text-[12px] font-normal text-[#667085]">订阅链接或 YAML 文本</span>
+              </TabsTrigger>
+              <TabsTrigger value="direct" className="h-auto flex-col items-start justify-center px-3 py-2 text-left">
+                <span className="block text-[13px] font-semibold leading-5">HTTP / SOCKS5</span>
+                <span className="mt-0.5 block text-[12px] font-normal text-[#667085]">表单录入或批量行</span>
+              </TabsTrigger>
+              <TabsTrigger value="chain" className="h-auto flex-col items-start justify-center px-3 py-2 text-left">
+                <span className="block text-[13px] font-semibold leading-5">链式代理</span>
+                <span className="mt-0.5 block text-[12px] font-normal text-[#667085]">双跳或多跳串联</span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
         footer={
           <>
             <Button variant="secondary" onClick={onClose} disabled={fetchingImportUrl}>取消</Button>
@@ -111,30 +130,10 @@ export function ProxyImportModalView({
         }
       >
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
-            <Button
-              variant={importMode === 'clash' ? undefined : 'secondary'}
-              onClick={() => onImportModeChange('clash')}
-            >
-              Clash 订阅 / YAML
-            </Button>
-            <Button
-              variant={importMode === 'direct' ? undefined : 'secondary'}
-              onClick={() => onImportModeChange('direct')}
-            >
-              HTTP / SOCKS5
-            </Button>
-            <Button
-              variant={importMode === 'chain' ? undefined : 'secondary'}
-              onClick={() => onImportModeChange('chain')}
-            >
-              链式代理
-            </Button>
-          </div>
           {importMode === 'clash' && (
             <>
               <FormItem label="订阅 URL（可选）">
-                <div className="grid grid-cols-[minmax(0,1fr)_150px_auto] gap-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_150px_auto] items-center gap-2">
                   <Input
                     value={importUrl}
                     onChange={e => {
@@ -145,7 +144,7 @@ export function ProxyImportModalView({
                       }
                     }}
                     placeholder="订阅 URL"
-                    className="flex-1"
+                    className="flex-1 min-w-0"
                   />
                   <Select
                     value={importFetchProxyId}
@@ -174,12 +173,14 @@ export function ProxyImportModalView({
                   </p>
                 )}
               </FormItem>
-              <Textarea
-                value={importText}
-                onChange={e => onImportTextChange(e.target.value)}
-                rows={12}
-                placeholder={`proxies:\n  - name: vless-v6\n    type: vless\n    server: example.com\n    port: 443\n    uuid: your-uuid\n    ...`}
-              />
+              <FormItem label="Clash YAML 内容">
+                <Textarea
+                  value={importText}
+                  onChange={e => onImportTextChange(e.target.value)}
+                  rows={10}
+                  placeholder={`proxies:\n  - name: vless-v6\n    type: vless\n    server: example.com\n    port: 443\n    uuid: your-uuid\n    ...`}
+                />
+              </FormItem>
             </>
           )}
           {importMode === 'direct' && (
@@ -377,17 +378,12 @@ export function ProxyImportModalView({
           )}
 
           <FormItem label="分组名称（可选）">
-            <Input
+            <Combobox
               value={importGroupName}
-              onChange={e => onImportGroupNameChange(e.target.value)}
-              placeholder="分组名称"
-              list="proxy-groups-datalist"
+              onChange={onImportGroupNameChange}
+              options={groups}
+              placeholder="输入或选择分组名称"
             />
-            {groups.length > 0 && (
-              <datalist id="proxy-groups-datalist">
-                {groups.map(g => <option key={g} value={g} />)}
-              </datalist>
-            )}
             <p className="text-xs text-[var(--color-text-muted)] mt-1">填写后本次导入的代理将归入该分组，可按分组筛选</p>
           </FormItem>
           {importMode === 'clash' && (

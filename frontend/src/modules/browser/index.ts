@@ -9,6 +9,4 @@ export {
   ProxyPoolPage,
   CoreManagementPage,
   BookmarkSettingsPage,
-  LaunchApiDocsPage,
-  AutomationPage,
 } from './pages'

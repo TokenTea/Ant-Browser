@@ -1,5 +1,5 @@
-import { Edit2, Settings } from 'lucide-react'
-import { Button, Card } from '../../../../shared/components'
+import { Edit2 } from 'lucide-react'
+import { Badge, Button, Card } from '../../../../shared/components'
 import type { BrowserSettings } from '../../types'
 
 interface CoreSettingsCardProps {
@@ -7,34 +7,62 @@ interface CoreSettingsCardProps {
   onEdit: () => void
 }
 
-const settingsValueClass = 'min-h-8 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-subtle)] px-2.5 py-1.5 text-sm leading-5 text-[var(--color-text-primary)]'
-const settingsListClass = 'min-h-9 max-h-32 overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm leading-5 text-[var(--color-text-primary)]'
-const settingsCompactListClass = `${settingsValueClass} max-h-16 overflow-auto whitespace-pre-wrap`
-
 export function CoreSettingsCard({ settings, onEdit }: CoreSettingsCardProps) {
+  const customDns = settings.bridgeCustomDns.trim()
+
   return (
-    <Card>
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <Settings className="w-5 h-5 text-[var(--color-text-muted)]" />
-          <h3 className="text-base font-medium text-[var(--color-text-primary)]">全局设置</h3>
-        </div>
-        <Button size="sm" variant="ghost" onClick={onEdit}>
-          <Edit2 className="w-4 h-4 mr-1" />
+    <Card
+      title="全局设置"
+      actions={(
+        <Button size="sm" variant="secondary" onClick={onEdit}>
+          <Edit2 className="w-4 h-4" />
           编辑
         </Button>
-      </div>
+      )}
+    >
       <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-12">
-          <SettingsValue className="col-span-2 lg:col-span-3" label="用户数据根目录" value={settings.userDataRoot || '-'} />
-          <SettingsValue className="lg:col-span-1" label="恢复历史标签" value={settings.restoreLastSession ? '开启' : '关闭'} />
-          <SettingsValue className="lg:col-span-1" label="轻启动模式" value={settings.lightStartEnabled ? '开启' : '关闭'} />
-          <SettingsValue className="lg:col-span-1" label="桥接 DNS" value={settings.bridgeCustomDns.trim() ? '自定义' : '跟随订阅'} />
-          <SettingsValue className="lg:col-span-2" label="启动就绪超时" value={`${settings.startReadyTimeoutMs} ms`} />
-          <SettingsValue className="lg:col-span-2" label="启动稳定窗口" value={`${settings.startStableWindowMs} ms`} />
-          <SettingsList className="col-span-2 lg:col-span-2" label="默认启动页面" values={settings.defaultStartUrls} compact />
+        <dl className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EC] rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB]">
+          <MetricCell label="恢复历史标签">
+            <Badge variant={settings.restoreLastSession ? 'success' : 'default'} size="sm" dot>
+              {settings.restoreLastSession ? '开启' : '关闭'}
+            </Badge>
+          </MetricCell>
+          <MetricCell label="轻启动模式">
+            <Badge variant={settings.lightStartEnabled ? 'success' : 'default'} size="sm" dot>
+              {settings.lightStartEnabled ? '开启' : '关闭'}
+            </Badge>
+          </MetricCell>
+          <MetricCell label="桥接 DNS">
+            <Badge variant={customDns ? 'info' : 'default'} size="sm">
+              {customDns ? '自定义' : '跟随订阅'}
+            </Badge>
+          </MetricCell>
+          <MetricCell label="启动就绪超时">
+            <span className="font-mono-data text-[14px] font-medium text-[#101828]">
+              {settings.startReadyTimeoutMs} ms
+            </span>
+          </MetricCell>
+          <MetricCell label="启动稳定窗口">
+            <span className="font-mono-data text-[14px] font-medium text-[#101828]">
+              {settings.startStableWindowMs} ms
+            </span>
+          </MetricCell>
+        </dl>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 items-stretch">
+          <div className="flex h-full flex-col min-w-0">
+            <p className="mb-1.5 text-[12px] font-medium text-[#667085]">用户数据根目录</p>
+            <div
+              className="flex-1 min-h-[40px] rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 font-mono-data text-[13px] leading-5 text-[#101828] break-all"
+              title={settings.userDataRoot || '-'}
+            >
+              {settings.userDataRoot || '-'}
+            </div>
+          </div>
+          <SettingsList label="默认启动页面" values={settings.defaultStartUrls} />
         </div>
-        <div className="grid grid-cols-1 gap-3">
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 items-stretch">
           <SettingsList label="默认指纹参数" values={settings.defaultFingerprintArgs} />
           <SettingsList label="默认启动参数" values={settings.defaultLaunchArgs} />
         </div>
@@ -43,27 +71,25 @@ export function CoreSettingsCard({ settings, onEdit }: CoreSettingsCardProps) {
   )
 }
 
-function SettingsValue({ label, value, className = '' }: { label: string; value: string; className?: string }) {
+function MetricCell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className={className}>
-      <p className="text-xs text-[var(--color-text-muted)] mb-1">{label}</p>
-      <div className={`${settingsValueClass} break-all`}>
-        {value}
-      </div>
+    <div className="flex flex-col justify-between gap-1.5 px-3.5 py-2.5 min-w-0">
+      <dt className="text-[12px] font-medium text-[#667085] whitespace-nowrap">{label}</dt>
+      <dd className="flex items-center min-h-[24px]">{children}</dd>
     </div>
   )
 }
 
-function SettingsList({ label, values, className = '', compact = false }: { label: string; values: string[]; className?: string; compact?: boolean }) {
+function SettingsList({ label, values }: { label: string; values: string[] }) {
   return (
-    <div className={className}>
-      <p className="text-xs text-[var(--color-text-muted)] mb-1">{label}</p>
+    <div className="flex h-full flex-col min-w-0">
+      <p className="mb-1.5 text-[12px] font-medium text-[#667085] whitespace-nowrap">{label}</p>
       {values.length > 0 ? (
-        <pre className={compact ? settingsCompactListClass : settingsListClass}>
+        <pre className="flex-1 min-h-[40px] max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 font-mono-data text-[12.5px] leading-5 text-[#101828]">
           {values.join('\n')}
         </pre>
       ) : (
-        <div className={settingsValueClass}>
+        <div className="flex-1 min-h-[40px] rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2.5 text-[13px] leading-5 text-[#667085]">
           -
         </div>
       )}

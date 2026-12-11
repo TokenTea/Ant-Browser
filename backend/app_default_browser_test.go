@@ -4,13 +4,9 @@ import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
 	"fmt"
-	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -106,23 +102,7 @@ func TestExternalURLQueueFIFOAndCap(t *testing.T) {
 	}
 }
 
-func TestOpenExternalURLInProfileUsesNativeProcessEvenWhenDebugReady(t *testing.T) {
-	cdpHit := false
-	debugSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cdpHit = true
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer debugSrv.Close()
-
-	parsedAddr, err := url.Parse(debugSrv.URL)
-	if err != nil {
-		t.Fatalf("parse test server url: %v", err)
-	}
-	debugPort, err := strconv.Atoi(parsedAddr.Port())
-	if err != nil {
-		t.Fatalf("parse test server port: %v", err)
-	}
-
+func TestOpenExternalURLInProfileUsesNativeProcess(t *testing.T) {
 	rootDir := t.TempDir()
 	chromeDir := filepath.Join(rootDir, "chrome")
 	if err := os.MkdirAll(chromeDir, 0o755); err != nil {
@@ -142,15 +122,12 @@ func TestOpenExternalURLInProfileUsesNativeProcessEvenWhenDebugReady(t *testing.
 	app.browserMgr = browser.NewManager(app.config, rootDir)
 
 	profile := &browser.Profile{
-		ProfileId:          "p-running",
-		ProfileName:        "Running Profile",
-		UserDataDir:        "p-running",
-		CoreId:             "core-1",
-		Running:            true,
-		Pid:                os.Getpid(),
-		DebugReady:         true,
-		DebugPort:          debugPort,
-		RemoteDebugEnabled: true,
+		ProfileId:   "p-running",
+		ProfileName: "Running Profile",
+		UserDataDir: "p-running",
+		CoreId:      "core-1",
+		Running:     true,
+		Pid:         os.Getpid(),
 	}
 	app.browserMgr.Profiles[profile.ProfileId] = profile
 
@@ -172,9 +149,6 @@ func TestOpenExternalURLInProfileUsesNativeProcessEvenWhenDebugReady(t *testing.
 		t.Fatalf("OpenExternalURLInProfile() error = %v", err)
 	}
 
-	if cdpHit {
-		t.Fatal("OpenExternalURLInProfile() unexpectedly touched the CDP debug port")
-	}
 	if launchedBinary == "" {
 		t.Fatal("expected native browser process launcher to be called")
 	}
@@ -195,7 +169,6 @@ func TestOpenExternalURLInProfileUsesNativeProcessEvenWhenDebugReady(t *testing.
 func TestBuildBrowserLaunchArgsAddsLoopbackProxyBypass(t *testing.T) {
 	args := buildBrowserLaunchArgs(
 		"profile-dir",
-		0,
 		"http://127.0.0.1:18080",
 		nil,
 		nil,
@@ -210,7 +183,6 @@ func TestBuildBrowserLaunchArgsAddsLoopbackProxyBypass(t *testing.T) {
 
 	customArgs := buildBrowserLaunchArgs(
 		"profile-dir",
-		0,
 		"http://127.0.0.1:18080",
 		nil,
 		[]string{"--proxy-bypass-list=*.internal.local"},
@@ -229,7 +201,7 @@ func TestBuildBrowserLaunchArgsAddsLoopbackProxyBypass(t *testing.T) {
 		t.Fatalf("expected custom proxy-bypass-list to be preserved without duplication, got %v", customArgs)
 	}
 
-	directArgs := buildBrowserLaunchArgs("profile-dir", 0, "direct://", nil, nil, nil, nil, nil, false)
+	directArgs := buildBrowserLaunchArgs("profile-dir", "direct://", nil, nil, nil, nil, nil, false)
 	for _, arg := range directArgs {
 		if strings.HasPrefix(strings.ToLower(arg), "--proxy-bypass-list") {
 			t.Fatalf("did not expect proxy-bypass-list on direct proxy, got %v", directArgs)

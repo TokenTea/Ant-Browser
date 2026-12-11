@@ -2,7 +2,7 @@ package backend
 
 import "ant-chrome/backend/internal/logger"
 
-var detectBrowserRuntimeForStartup = detectBrowserRuntimeByActivePort
+var detectBrowserRuntimeForStartup = detectBrowserRuntimeByUserDataDir
 
 func (a *App) recoverBrowserRuntimeStates() {
 	if a == nil || a.browserMgr == nil {
@@ -17,10 +17,10 @@ func (a *App) recoverBrowserRuntimeStates() {
 		}
 		userDataDir := a.browserMgr.ResolveUserDataDir(profile)
 		detection, ok := detectBrowserRuntimeForStartup(userDataDir)
-		if !ok || !detection.DebugReady || detection.DebugPort <= 0 {
+		if !ok || detection.PID <= 0 {
 			continue
 		}
-		a.markProfileRunningLocked(profileId, profile, nil, detection.PID, detection.DebugPort, true, "")
+		a.markProfileRunningLocked(profileId, profile, nil, detection.PID, "")
 		recovered++
 	}
 	a.browserMgr.Mutex.Unlock()

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 
-import { Button, Input, Modal, Select } from '../../../shared/components'
+import { Button, Checkbox, Input, Modal, Select } from '../../../shared/components'
 import { fetchBrowserProfiles } from '../../browser/api/profiles'
 import type { BrowserProfile } from '../../browser/types'
 
@@ -156,7 +156,38 @@ export function BackupScopeModal({
       open={open}
       onClose={onClose}
       title="选择备份范围"
-      width="720px"
+      size="lg"
+      height="min(560px, 82vh)"
+      subheader={(
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              setScope('full')
+              setError('')
+            }}
+            className={`flex items-center gap-2.5 rounded-[8px] border px-3.5 py-2.5 text-left transition-colors ${scope === 'full' ? 'border-[#14171F] bg-[#F5F6F8] text-[#101828]' : 'border-[#D0D5DD] bg-[#FFFFFF] text-[#475467] hover:border-[#98A2B3]'}`}
+          >
+            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${scope === 'full' ? 'border-[#14171F]' : 'border-[#D0D5DD]'}`}>
+              {scope === 'full' && <span className="h-2 w-2 rounded-full bg-[#14171F]" />}
+            </span>
+            <span className="text-[14px] font-medium">全量备份</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setScope('profiles')
+              setError('')
+            }}
+            className={`flex items-center gap-2.5 rounded-[8px] border px-3.5 py-2.5 text-left transition-colors ${scope === 'profiles' ? 'border-[#14171F] bg-[#F5F6F8] text-[#101828]' : 'border-[#D0D5DD] bg-[#FFFFFF] text-[#475467] hover:border-[#98A2B3]'}`}
+          >
+            <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${scope === 'profiles' ? 'border-[#14171F]' : 'border-[#D0D5DD]'}`}>
+              {scope === 'profiles' && <span className="h-2 w-2 rounded-full bg-[#14171F]" />}
+            </span>
+            <span className="text-[14px] font-medium">选择实例</span>
+          </button>
+        </div>
+      )}
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -165,67 +196,36 @@ export function BackupScopeModal({
       )}
     >
       <div className="space-y-3">
-        <div className="grid gap-2 sm:grid-cols-2">
-          <label
-            className={`rounded-lg border px-3 py-3 text-left transition-colors ${scope === 'full' ? 'border-[var(--color-accent)] bg-[var(--color-accent-muted)]' : 'border-[var(--color-border-default)] hover:border-[var(--color-accent)]'}`}
-          >
-            <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
-              <input
-                type="radio"
-                name="backup-scope"
-                checked={scope === 'full'}
-                onChange={() => {
-                  setScope('full')
-                  setError('')
-                }}
-              />
-              全量备份
-            </span>
-          </label>
-          <label
-            className={`rounded-lg border px-3 py-3 text-left transition-colors ${scope === 'profiles' ? 'border-[var(--color-accent)] bg-[var(--color-accent-muted)]' : 'border-[var(--color-border-default)] hover:border-[var(--color-accent)]'}`}
-          >
-            <span className="flex items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
-              <input
-                type="radio"
-                name="backup-scope"
-                checked={scope === 'profiles'}
-                onChange={() => {
-                  setScope('profiles')
-                  setError('')
-                }}
-              />
-              选择实例
-            </span>
-          </label>
-        </div>
-
-        {scope === 'profiles' && (
-          <div className="rounded-lg border border-[var(--color-border-default)]">
+        {scope === 'full' ? (
+          <div className="rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] p-4 space-y-2 text-[13px] text-[#475467]">
+            <p className="text-[14px] font-medium text-[#101828]">全量备份包含范围</p>
+            <p>将打包全部停止中的实例配置、用户数据、代理池节点与代理链、全局设置与默认书签。</p>
+            <p className="text-[12px] text-[#667085]">如有实例正在运行，建议先停止或切换到「选择实例」进行单选导出。</p>
+          </div>
+        ) : (
+          <div className="rounded-[8px] border border-[var(--color-border-muted)] overflow-hidden">
             {!loading && profiles.length > 0 && (
-              <div className="flex items-center gap-2 border-b border-[var(--color-border-muted)] p-2">
-                <input
-                  type="checkbox"
+              <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--color-border-muted)] bg-[#F9FAFB] px-3 py-2.5">
+                <Checkbox
                   checked={allSelected}
                   onChange={() => toggleAll()}
                   disabled={selectableProfiles.length === 0}
                   aria-label={allSelected ? '取消全选实例' : '全选实例'}
                   title={allSelected ? '取消全选' : '全选'}
-                  className="h-4 w-4 shrink-0 accent-[var(--color-accent)]"
                 />
-                <div className="relative min-w-0 flex-1">
+                <div className="relative min-w-[160px] flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-muted)]" />
                   <Input
                     aria-label="搜索实例"
                     value={profileQuery}
                     onChange={event => setProfileQuery(event.target.value)}
                     placeholder="搜索实例名称或 ID"
-                    className="w-full pl-9"
+                    className="pl-9"
                   />
                 </div>
-                <span className='shrink-0 text-xs text-[var(--color-text-muted)]'>已选 {selectedIds.size}</span>
+                <span className='shrink-0 text-[12px] text-[var(--color-text-muted)]'>已选 {selectedIds.size}</span>
                 <div className='flex shrink-0 items-center gap-1.5'>
-                  <span className='text-xs text-[var(--color-text-muted)]'>排序</span>
+                  <span className='text-[12px] text-[var(--color-text-muted)]'>排序</span>
                   <Select
                     aria-label="实例排序"
                     value={profileSort}
@@ -236,41 +236,42 @@ export function BackupScopeModal({
                 </div>
               </div>
             )}
-            <div className="max-h-80 overflow-y-auto p-2">
-              {loading && <p className="px-2 py-5 text-center text-sm text-[var(--color-text-muted)]">读取实例中...</p>}
-              {!loading && profiles.length === 0 && <p className="px-2 py-5 text-center text-sm text-[var(--color-text-muted)]">暂无可备份实例</p>}
+            <div className="p-2">
+              {loading && <p className="px-2 py-8 text-center text-[14px] text-[var(--color-text-muted)]">读取实例中...</p>}
+              {!loading && profiles.length === 0 && <p className="px-2 py-8 text-center text-[14px] text-[var(--color-text-muted)]">暂无可备份实例</p>}
               {!loading && profiles.length > 0 && (
                 sortedProfiles.length > 0 ? (
                   <div className="space-y-1">
                     {sortedProfiles.map(profile => {
                       const disabled = profile.running
                       return (
-                        <label
+                        <div
                           key={profile.profileId}
-                          className={`flex items-center gap-2 rounded-md px-2 py-2 text-sm ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--color-bg-muted)]'}`}
+                          onClick={() => { if (!disabled) toggleProfile(profile.profileId) }}
+                          className={`flex items-center gap-2.5 rounded-[6px] px-2.5 py-2 text-[14px] ${disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-[var(--color-bg-primary)]'}`}
                         >
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={selectedIds.has(profile.profileId)}
                             onChange={() => toggleProfile(profile.profileId)}
+                            onClick={event => event.stopPropagation()}
                             disabled={disabled}
-                            className="h-4 w-4 accent-[var(--color-accent)]"
+                            aria-label={`选择 ${profile.profileName || profile.profileId}`}
                           />
                           <span className="min-w-0 flex-1 truncate text-[var(--color-text-primary)]">{profile.profileName || profile.profileId}</span>
-                          {disabled && <span className="shrink-0 text-xs text-[var(--color-warning)]">运行中</span>}
-                        </label>
+                          {disabled && <span className="shrink-0 text-[12px] text-[var(--color-warning)]">运行中</span>}
+                        </div>
                       )
                     })}
                   </div>
                 ) : (
-                  <p className="px-2 py-5 text-center text-sm text-[var(--color-text-muted)]">没有匹配的实例</p>
+                  <p className="px-2 py-8 text-center text-[14px] text-[var(--color-text-muted)]">没有匹配的实例</p>
                 )
               )}
             </div>
           </div>
         )}
 
-        {error && <p role="alert" className="text-sm text-[var(--color-error)]">{error}</p>}
+        {error && <p role="alert" className="text-[13px] text-[var(--color-error)]">{error}</p>}
       </div>
     </Modal>
   )

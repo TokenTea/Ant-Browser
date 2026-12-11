@@ -129,14 +129,6 @@ func (a *App) healProfileProxyBindings() int {
 			}
 			continue
 		}
-		if _, isGroup := a.findProxyVirtualGroupByID(currentID); isGroup {
-			if profile.ProxyBindError != "" {
-				profile.ProxyBindError = ""
-				profile.UpdatedAt = nowRFC3339()
-				changedCount++
-			}
-			continue
-		}
 
 		// 先走现有 7 级快照重绑；能找回的节点不清理。
 		changed, boundInPool, _ := a.browserMgr.ResolveProfileProxyBinding(profile)

@@ -357,11 +357,7 @@ func findTopLevelWindowsForProfileMarkerByUserData(target profileWindowMarkerTar
 	if err != nil {
 		return nil
 	}
-	matched, fallback := classifyProfileMarkerProcessCandidates(processes, target.debugPort)
-	candidates := matched
-	if len(candidates) == 0 {
-		candidates = fallback
-	}
+	candidates := collectProfileMarkerProcessCandidates(processes)
 	var windowsForProfile []profileWindowMarkerWindow
 	for _, processPID := range candidates {
 		windowsForProfile = append(windowsForProfile, findTopLevelWindowsForProfileMarker(processPID)...)
@@ -369,8 +365,9 @@ func findTopLevelWindowsForProfileMarkerByUserData(target profileWindowMarkerTar
 	return prioritizeProfileMarkerWindows(windowsForProfile)
 }
 
-func classifyProfileMarkerProcessCandidates(processes []browserUserDataProcess, targetDebugPort int) (matched []uint32, fallback []uint32) {
+func collectProfileMarkerProcessCandidates(processes []browserUserDataProcess) []uint32 {
 	seen := make(map[uint32]struct{})
+	candidates := make([]uint32, 0, len(processes))
 	for _, process := range processes {
 		if process.PID <= 0 {
 			continue
@@ -380,16 +377,9 @@ func classifyProfileMarkerProcessCandidates(processes []browserUserDataProcess, 
 			continue
 		}
 		seen[processPID] = struct{}{}
-		if targetDebugPort > 0 && process.DebugPort > 0 && process.DebugPort != targetDebugPort {
-			continue
-		}
-		if targetDebugPort > 0 && process.DebugPort == 0 {
-			fallback = append(fallback, processPID)
-			continue
-		}
-		matched = append(matched, processPID)
+		candidates = append(candidates, processPID)
 	}
-	return matched, fallback
+	return candidates
 }
 
 func prioritizeProfileMarkerWindows(candidates []profileWindowMarkerWindow) []profileWindowMarkerWindow {

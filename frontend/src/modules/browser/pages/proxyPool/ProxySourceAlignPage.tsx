@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, RefreshCw } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Button, Card, Select, Table, toast } from '../../../../shared/components'
+import { Button, Card, PageHeader, Select, Table, toast } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
 import type { BrowserProxy } from '../../types'
 import { fetchBrowserProxies, fetchClashImportFromURL, saveBrowserProxies } from '../../api'
@@ -166,12 +166,12 @@ export function ProxySourceAlignPage() {
       render: (_, row) => (
         <div className='min-w-0'>
           <div className='flex items-center gap-1.5'>
-            <span className='truncate text-xs text-[var(--color-text-primary)]' title={row.oldName}>{row.oldName}</span>
+            <span className='truncate text-[13px] text-[var(--color-text-primary)]' title={row.oldName}>{row.oldName}</span>
             {row.missing && (
-              <span className='shrink-0 px-1.5 py-0.5 text-[11px] rounded bg-red-500/10 text-red-500'>异常</span>
+              <span className='shrink-0 px-1.5 py-0.5 text-[12px] rounded bg-red-500/10 text-red-500'>异常</span>
             )}
           </div>
-          <div className='truncate text-[11px] text-[var(--color-text-muted)]'>{row.oldEndpoint || '配置缺少端点信息'}</div>
+          <div className='truncate text-[12px] text-[var(--color-text-muted)]'>{row.oldEndpoint || '配置缺少端点信息'}</div>
         </div>
       ),
     },
@@ -182,8 +182,8 @@ export function ProxySourceAlignPage() {
         if (row.locked) {
           return (
             <div className='min-w-0'>
-              <div className='truncate text-xs text-[var(--color-text-primary)]' title={row.sub?.poolName}>{row.sub?.poolName}</div>
-              <div className='truncate text-[11px] text-[var(--color-text-muted)]'>{row.sub?.endpoint}</div>
+              <div className='truncate text-[13px] text-[var(--color-text-primary)]' title={row.sub?.poolName}>{row.sub?.poolName}</div>
+              <div className='truncate text-[12px] text-[var(--color-text-muted)]'>{row.sub?.endpoint}</div>
             </div>
           )
         }
@@ -212,18 +212,19 @@ export function ProxySourceAlignPage() {
     {
       key: 'status',
       title: '状态',
-      width: '96px',
+      width: '108px',
+      align: 'center',
       render: (_, row) => {
         if (row.locked) {
-          return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-emerald-500/10 text-emerald-600'>已对齐</span>
+          return <span className='inline-block px-2 py-0.5 text-[12px] rounded-[5px] bg-[#ECFDF3] text-[#027A48]'>已对齐</span>
         }
         if (row.sub) {
-          return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-amber-500/10 text-amber-600'>待合并</span>
+          return <span className='inline-block px-2 py-0.5 text-[12px] rounded-[5px] bg-[#FFFAEB] text-[#B54708]'>待合并</span>
         }
         if (row.missing) {
-          return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-red-500/10 text-red-500'>保持异常</span>
+          return <span className='inline-block px-2 py-0.5 text-[12px] rounded-[5px] bg-[#FEF3F2] text-[#B42318]'>保持异常</span>
         }
-        return <span className='inline-block px-1.5 py-0.5 text-[11px] rounded bg-[var(--color-bg-muted)] text-[var(--color-text-muted)]'>将标记异常</span>
+        return <span className='inline-block px-2 py-0.5 text-[12px] rounded-[5px] bg-[#EEF0F4] text-[#475467]'>将标记异常</span>
       },
     },
   ]
@@ -262,12 +263,12 @@ export function ProxySourceAlignPage() {
   }
 
   return (
-    <div className='space-y-4 animate-fade-in'>
-      <Card padding='none' className='shadow-[var(--shadow-sm)]'>
-        <div className='flex items-center justify-between gap-3 px-4 py-3'>
-          <div className='flex min-w-0 items-center gap-2'>
+    <div className='w-full max-w-[1440px] space-y-5 animate-fade-in'>
+      <PageHeader
+        title={(
+          <span className='inline-flex items-center gap-2'>
             <Button
-              size='sm'
+              size='icon-sm'
               variant='ghost'
               onClick={() => navigate('/browser/proxy-pool')}
               title='返回代理池'
@@ -275,21 +276,19 @@ export function ProxySourceAlignPage() {
             >
               <ArrowLeft className='h-4 w-4' />
             </Button>
-            <h1 className='text-xl font-semibold text-[var(--color-text-primary)]'>对齐工作台</h1>
-            <span className='hidden text-xs text-[var(--color-text-muted)] lg:inline'>
-              订阅改名后的人工核对与合并：旧节点 ID 保留，实例绑定不动
-            </span>
-          </div>
-          {sources.length > 0 && (
-            <Select
-              className='w-64'
-              value={source?.sourceId || ''}
-              onChange={(event) => setSourceId(event.target.value)}
-              options={sources.map(item => ({ value: item.sourceId, label: sourceHostLabel(item.sourceUrl) }))}
-            />
-          )}
-        </div>
-      </Card>
+            <span>对齐工作台</span>
+          </span>
+        )}
+        subtitle='订阅改名后的人工核对与合并：旧节点 ID 保留，实例绑定不动'
+        actions={sources.length > 0 ? (
+          <Select
+            className='w-64'
+            value={source?.sourceId || ''}
+            onChange={(event) => setSourceId(event.target.value)}
+            options={sources.map(item => ({ value: item.sourceId, label: sourceHostLabel(item.sourceUrl) }))}
+          />
+        ) : undefined}
+      />
 
       {poolLoading ? (
         <Card padding='none'>
@@ -336,8 +335,8 @@ export function ProxySourceAlignPage() {
                   columns={alignColumns}
                   data={alignTableRows}
                   rowKey='key'
-                  maxHeight='420px'
-                  tableMinWidth='720px'
+                  maxHeight='none'
+                  tableMinWidth={720}
                   emptyText='该订阅源暂无节点'
                 />
                 {addedPreview.length > 0 && (
@@ -353,7 +352,7 @@ export function ProxySourceAlignPage() {
                     </div>
                   </div>
                 )}
-                <p className='text-[11px] text-[var(--color-text-muted)]'>
+                <p className='text-[12px] text-[var(--color-text-muted)]'>
                   左列为池内历史节点（固定不变）；右列通过下拉指定对应的订阅最新节点。合并 = 旧节点沿用原 ID、名字与配置更新为新版（实例绑定不动）；未合并旧节点保持异常；确认前不会改动任何数据。
                 </p>
               </>

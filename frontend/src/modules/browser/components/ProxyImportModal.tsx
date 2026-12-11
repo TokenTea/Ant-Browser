@@ -221,7 +221,6 @@ export function ProxyImportModal({
         proxyId: existingProxy?.proxyId || nextProxyID(),
         proxyName: p.proxyName,
         proxyConfig: p.proxyConfig,
-        preferredKernel: existingProxy?.preferredKernel || undefined,
         dnsServers: importMode === 'clash' ? importDnsServers.trim() || undefined : undefined,
         groupName: p.groupName.trim() || undefined,
         sourceId: sourceID || undefined,

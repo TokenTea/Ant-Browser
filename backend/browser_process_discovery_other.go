@@ -84,7 +84,6 @@ func parseBrowserProcessListOutput(output string, targetDir string) []browserUse
 		}
 		result = append(result, browserUserDataProcess{
 			PID:         pid,
-			DebugPort:   parseRemoteDebuggingPort(commandLine),
 			CommandLine: commandLine,
 		})
 	}

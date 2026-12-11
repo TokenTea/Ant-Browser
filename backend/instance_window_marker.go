@@ -62,7 +62,6 @@ type profileWindowMarkerTarget struct {
 	profileID        string
 	profileName      string
 	pid              int
-	debugPort        int
 	userDataDir      string
 	chromeBinaryPath string
 	iconResourcePath string
@@ -245,7 +244,6 @@ func (a *App) currentProfileWindowMarkerTarget(profileID string) (profileWindowM
 		profileID:        profileSnapshot.ProfileId,
 		profileName:      profileSnapshot.ProfileName,
 		pid:              profileSnapshot.Pid,
-		debugPort:        profileSnapshot.DebugPort,
 		userDataDir:      userDataDir,
 		chromeBinaryPath: chromeBinaryPath,
 		iconResourcePath: profileWindowMarkerIconResourcePath(a.appRoot),

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Tag, Trash2, X } from 'lucide-react'
-import { Badge, Button, Card, toast } from '../../../shared/components'
+import { Badge, Button, Card, Checkbox, Input, Loading, PageHeader, Select, toast } from '../../../shared/components'
 import type { BrowserProfile } from '../types'
 import { batchRemoveProfileTags, batchSetProfileTags, fetchBrowserProfiles, renameBrowserTag } from '../api'
 
@@ -53,7 +53,7 @@ function TagPanel({ tags, selected, profilesByTag, totalCount, onSelect, onCreat
   }
 
   return (
-    <div className="w-52 shrink-0 overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] flex flex-col">
+    <div className="w-44 xl:w-52 shrink-0 overflow-hidden rounded-md border border-[var(--color-border)] bg-[var(--color-bg-surface)] flex flex-col">
       <div className="px-4 py-3 border-b border-[var(--color-border)] flex items-center justify-between">
         <span className="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">标签列表</span>
         <button
@@ -64,7 +64,7 @@ function TagPanel({ tags, selected, profilesByTag, totalCount, onSelect, onCreat
           <Plus className="w-3.5 h-3.5" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto py-2">
+      <div className="flex-1 min-h-0 overflow-y-auto py-2">
         <button
           onClick={() => onSelect(null)}
           className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between transition-colors ${selected === null
@@ -158,42 +158,42 @@ function ActionBar({ selectedCount, allTags, onAddTags, onRemoveTags, onClear }:
   }
 
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5 bg-[var(--color-primary)]/5 border border-[var(--color-primary)]/20 rounded-md text-sm">
+    <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-[var(--color-primary)]/5 border border-[var(--color-primary)]/20 rounded-[8px] text-[14px]">
       <span className="text-[var(--color-primary)] font-medium shrink-0">已选 {selectedCount} 个</span>
-      <div className="flex items-center gap-1.5 flex-1 flex-wrap">
+      <div className="flex items-center gap-3 flex-1 min-w-0 flex-wrap">
         {/* 添加标签 */}
-        <div className="flex items-center gap-1">
-          <input
+        <div className="flex items-center gap-2">
+          <Input
             value={addInput}
             onChange={e => setAddInput(e.target.value)}
             onKeyDown={e => e.key === 'Enter' && handleAdd()}
             placeholder="输入标签，逗号分隔"
-            className="px-2 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-bg-input)] text-[var(--color-text-primary)] placeholder-[var(--color-text-muted)] focus:outline-none focus:border-[var(--color-primary)] w-40"
+            className="w-48"
           />
-          <Button size="sm" onClick={handleAdd} disabled={!addInput.trim()}>
-            <Plus className="w-3.5 h-3.5" />添加标签
+          <Button size="md" onClick={handleAdd} disabled={!addInput.trim()}>
+            <Plus className="w-4 h-4" />添加标签
           </Button>
         </div>
         {/* 移除标签 */}
         {allTags.length > 0 && (
-          <div className="flex items-center gap-1">
-            <select
+          <div className="flex items-center gap-2">
+            <Select
               value={removeTag}
               onChange={e => setRemoveTag(e.target.value)}
-              className="px-2 py-1 text-xs rounded border border-[var(--color-border)] bg-[var(--color-bg-input)] text-[var(--color-text-primary)] focus:outline-none focus:border-[var(--color-primary)]"
+              className="w-44"
             >
               <option value="">选择要移除的标签</option>
               {allTags.map(t => <option key={t} value={t}>{t}</option>)}
-            </select>
-            <Button size="sm" variant="secondary" onClick={() => { if (removeTag) { onRemoveTags([removeTag]); setRemoveTag('') } }} disabled={!removeTag}>
-              <Trash2 className="w-3.5 h-3.5" />移除
+            </Select>
+            <Button size="md" variant="secondary" onClick={() => { if (removeTag) { onRemoveTags([removeTag]); setRemoveTag('') } }} disabled={!removeTag}>
+              <Trash2 className="w-4 h-4" />移除
             </Button>
           </div>
         )}
       </div>
-      <button onClick={onClear} className="shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]">
+      <Button size="icon-sm" variant="ghost" onClick={onClear} title="清空勾选">
         <X className="w-4 h-4" />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -316,7 +316,12 @@ export function TagManagementPage() {
   }
 
   return (
-    <div className="flex h-full animate-fade-in">
+    <div className="flex h-full w-full max-w-[1440px] flex-col gap-5 animate-fade-in">
+      <PageHeader
+        title="标签管理"
+        subtitle="右键左侧标签可重命名，勾选右侧实例可批量增删标签"
+      />
+      <div className="flex flex-1 min-h-0">
       {/* 左侧标签面板 */}
       <TagPanel
         tags={allTags}
@@ -329,7 +334,7 @@ export function TagManagementPage() {
       />
 
       {/* 右侧内容区 */}
-      <div className="flex-1 flex flex-col overflow-hidden pl-5 gap-4">
+      <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden pl-4 gap-4">
         {/* 批量操作栏 */}
         <ActionBar
           selectedCount={selectedIds.size}
@@ -340,53 +345,51 @@ export function TagManagementPage() {
         />
 
         {/* 实例表格 */}
-        <Card padding="none" className="!rounded-md flex-1 overflow-hidden">
-          <div className="overflow-auto h-full">
-            <table className="min-w-full">
-              <thead className="sticky top-0 z-10">
+        <Card padding="none" className="flex flex-1 min-h-[240px] flex-col" bodyClassName="flex flex-1 min-h-0 flex-col">
+          <div className="flex-1 min-h-0 overflow-auto">
+            <table className="w-full border-collapse">
+              <thead className="sticky top-0 z-10 bg-[#F9FAFB]">
                 <tr>
-                  <th className="px-4 py-3 bg-[var(--color-bg-muted)] w-10">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 rounded cursor-pointer accent-[var(--color-accent)]"
+                  <th className="px-4 py-3 text-left bg-[#F9FAFB] border-b border-[var(--color-border-muted)] w-12">
+                    <Checkbox
+                      aria-label="全选实例"
                       checked={isAllSelected}
-                      ref={el => { if (el) el.indeterminate = isIndeterminate }}
+                      indeterminate={isIndeterminate}
                       onChange={toggleAll}
                     />
                   </th>
-                  <th className="px-4 py-3 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider bg-[var(--color-bg-muted)] text-left">实例名称</th>
-                  <th className="px-4 py-3 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider bg-[var(--color-bg-muted)] text-left">当前标签</th>
-                  <th className="px-4 py-3 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider bg-[var(--color-bg-muted)] text-left">状态</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-[12px] font-medium text-[var(--color-text-muted)] bg-[#F9FAFB] border-b border-[var(--color-border-muted)] text-left">实例名称</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-[12px] font-medium text-[var(--color-text-muted)] bg-[#F9FAFB] border-b border-[var(--color-border-muted)] text-left">当前标签</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-[12px] font-medium text-[var(--color-text-muted)] bg-[#F9FAFB] border-b border-[var(--color-border-muted)] text-left">状态</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border-muted)] bg-[var(--color-bg-surface)]">
                 {loading ? (
-                  <tr><td colSpan={4} className="px-4 py-10 text-center text-sm text-[var(--color-text-muted)]">加载中...</td></tr>
+                  <tr><td colSpan={4} className="px-4 py-12 text-center text-[14px] text-[var(--color-text-muted)]">加载中...</td></tr>
                 ) : displayProfiles.length === 0 ? (
-                  <tr><td colSpan={4} className="px-4 py-10 text-center text-sm text-[var(--color-text-muted)]">暂无实例</td></tr>
+                  <tr><td colSpan={4} className="px-4 py-12 text-center text-[14px] text-[var(--color-text-muted)]">暂无实例</td></tr>
                 ) : displayProfiles.map(p => (
                   <tr
                     key={p.profileId}
-                    className={`transition-colors cursor-pointer ${selectedIds.has(p.profileId) ? 'bg-[var(--color-primary)]/5' : 'hover:bg-[var(--color-bg-muted)]/50'}`}
+                    className={`transition-colors cursor-pointer ${selectedIds.has(p.profileId) ? 'bg-[#EFF6FF]/60' : 'hover:bg-[var(--color-bg-primary)]'}`}
                     onClick={() => toggleOne(p.profileId)}
                   >
-                    <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        className="w-4 h-4 rounded cursor-pointer accent-[var(--color-accent)]"
+                    <td className="px-4 py-3.5" onClick={e => e.stopPropagation()}>
+                      <Checkbox
+                        aria-label={`选择 ${p.profileName}`}
                         checked={selectedIds.has(p.profileId)}
                         onChange={() => toggleOne(p.profileId)}
                       />
                     </td>
-                    <td className="px-4 py-3 text-sm font-medium text-[var(--color-text-primary)]">{p.profileName}</td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap gap-1">
+                    <td className="px-4 py-3.5 text-[14px] font-medium text-[var(--color-text-primary)]">{p.profileName}</td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-wrap gap-1.5">
                         {p.tags?.length ? p.tags.map(t => (
                           <Badge key={t} variant={t === selectedTag ? 'info' : 'default'}>{t}</Badge>
-                        )) : <span className="text-xs text-[var(--color-text-muted)]">无标签</span>}
+                        )) : <span className="text-[13px] text-[var(--color-text-muted)]">无标签</span>}
                       </div>
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3.5">
                       <Badge variant={p.running ? 'success' : 'warning'} dot>{p.running ? '运行中' : '已停止'}</Badge>
                     </td>
                   </tr>
@@ -396,13 +399,8 @@ export function TagManagementPage() {
           </div>
         </Card>
 
-        {saving && (
-          <div className="fixed inset-0 bg-black/20 z-50 flex items-center justify-center">
-            <div className="bg-[var(--color-bg-elevated)] rounded-lg px-6 py-4 text-sm text-[var(--color-text-primary)] shadow-xl">
-              保存中...
-            </div>
-          </div>
-        )}
+        {saving && <Loading fullscreen text="保存中..." />}
+      </div>
       </div>
     </div>
   )

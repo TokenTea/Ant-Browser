@@ -38,12 +38,9 @@ func TestBackupDetectsRuntimeWhenProfileStateIsStale(t *testing.T) {
 }
 
 func TestBackupStopRuntimeForMaintenanceClearsProfileRuntimeState(t *testing.T) {
-	oldTryClose := backupTryCloseBrowserViaCDP
 	oldTerminate := backupTerminateBrowserProcessesByUserDataDir
-	backupTryCloseBrowserViaCDP = func(int, time.Duration) bool { return false }
 	backupTerminateBrowserProcessesByUserDataDir = func(string, time.Duration) (bool, error) { return false, nil }
 	t.Cleanup(func() {
-		backupTryCloseBrowserViaCDP = oldTryClose
 		backupTerminateBrowserProcessesByUserDataDir = oldTerminate
 	})
 
@@ -54,8 +51,6 @@ func TestBackupStopRuntimeForMaintenanceClearsProfileRuntimeState(t *testing.T) 
 		ProfileName:      "实例 1",
 		Running:          true,
 		Pid:              1234,
-		DebugPort:        9222,
-		DebugReady:       true,
 		WindowMarkerCode: "7",
 	}
 	manager.Profiles[profile.ProfileId] = profile
@@ -65,7 +60,7 @@ func TestBackupStopRuntimeForMaintenanceClearsProfileRuntimeState(t *testing.T) 
 
 	app.backupStopRuntimeForMaintenance()
 
-	if profile.Running || profile.Pid != 0 || profile.DebugPort != 0 || profile.DebugReady || profile.WindowMarkerCode != "" {
+	if profile.Running || profile.Pid != 0 || profile.WindowMarkerCode != "" {
 		t.Fatalf("profile runtime state was not cleared: %+v", profile)
 	}
 	if len(manager.BrowserProcesses) != 0 {
@@ -77,13 +72,9 @@ func TestBackupStopRuntimeForMaintenanceClearsProfileRuntimeState(t *testing.T) 
 }
 
 func TestBackupStopRuntimeForMaintenanceStopsSpeedScheduler(t *testing.T) {
-
-	oldTryClose := backupTryCloseBrowserViaCDP
 	oldTerminate := backupTerminateBrowserProcessesByUserDataDir
-	backupTryCloseBrowserViaCDP = func(int, time.Duration) bool { return false }
 	backupTerminateBrowserProcessesByUserDataDir = func(string, time.Duration) (bool, error) { return false, nil }
 	t.Cleanup(func() {
-		backupTryCloseBrowserViaCDP = oldTryClose
 		backupTerminateBrowserProcessesByUserDataDir = oldTerminate
 	})
 
@@ -130,14 +121,11 @@ func TestBackupStopRuntimeForMaintenanceCancelsBackgroundTasks(t *testing.T) {
 }
 
 func TestBackupStopRuntimeForMaintenanceKeepsStateWhenTerminationFails(t *testing.T) {
-	oldTryClose := backupTryCloseBrowserViaCDP
 	oldTerminate := backupTerminateBrowserProcessesByUserDataDir
-	backupTryCloseBrowserViaCDP = func(int, time.Duration) bool { return false }
 	backupTerminateBrowserProcessesByUserDataDir = func(string, time.Duration) (bool, error) {
 		return false, errors.New("termination blocked")
 	}
 	t.Cleanup(func() {
-		backupTryCloseBrowserViaCDP = oldTryClose
 		backupTerminateBrowserProcessesByUserDataDir = oldTerminate
 	})
 
@@ -148,7 +136,6 @@ func TestBackupStopRuntimeForMaintenanceKeepsStateWhenTerminationFails(t *testin
 		UserDataDir: "profile-1",
 		Running:     true,
 		Pid:         1234,
-		DebugPort:   9222,
 	}
 	manager.Profiles[profile.ProfileId] = profile
 	app := NewApp(root)
@@ -157,7 +144,7 @@ func TestBackupStopRuntimeForMaintenanceKeepsStateWhenTerminationFails(t *testin
 	if err := app.backupStopRuntimeForMaintenance(); err == nil {
 		t.Fatal("runtime stop returned nil despite process termination failure")
 	}
-	if !profile.Running || profile.Pid != 1234 || profile.DebugPort != 9222 {
+	if !profile.Running || profile.Pid != 1234 {
 		t.Fatalf("runtime state was cleared after stop failure: %+v", profile)
 	}
 }

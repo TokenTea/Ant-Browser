@@ -21,22 +21,6 @@ var startBrowserWindowProcess = func(chromeBinaryPath string, args []string) (*e
 	return cmd, nil
 }
 
-func tryCloseBrowserViaCDP(debugPort int, timeout time.Duration) bool {
-	if debugPort <= 0 || !canConnectDebugPort(debugPort, 250*time.Millisecond) {
-		return false
-	}
-
-	_ = cdpBrowserCall(debugPort, "Browser.close", nil)
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !canConnectDebugPort(debugPort, 250*time.Millisecond) {
-			return true
-		}
-		time.Sleep(150 * time.Millisecond)
-	}
-	return false
-}
-
 func normalizeNonEmptyStrings(items []string) []string {
 	if len(items) == 0 {
 		return nil
@@ -121,8 +105,8 @@ func profileRestoreLastSession(profile *BrowserProfile, cfg *config.Config) bool
 	}
 }
 
-func appendLaunchTargets(args []string, startURLs []string, defaultStartURLs []string, skipDefaultStartURLs bool, restoreLastSession bool) []string {
-	launchTargets, _, _ := buildBrowserLaunchTargets(startURLs, defaultStartURLs, skipDefaultStartURLs, restoreLastSession, false)
+func appendLaunchTargets(args []string, startURLs []string, defaultStartURLs []string, skipDefaultStartURLs bool) []string {
+	launchTargets := resolveConfiguredStartTargets(startURLs, defaultStartURLs, skipDefaultStartURLs)
 	return browser.BuildLaunchArgs(args, launchTargets)
 }
 
@@ -134,17 +118,11 @@ func (a *App) markProfileStoppedLocked(profileId string, profile *BrowserProfile
 	a.stopProfileWindowMarker(profileId)
 	profile.WindowMarkerCode = ""
 	profile.Running = false
-	profile.DebugReady = false
 	profile.Pid = 0
-	profile.DebugPort = 0
 	profile.RuntimeWarning = ""
 	profile.LastStopAt = time.Now().Format(time.RFC3339)
 	delete(a.browserMgr.BrowserProcesses, profileId)
-	a.clearDeferredStartTargets(profileId)
 	a.releaseProfileProxyBridge(profileId)
-	if a.launchServer != nil {
-		a.launchServer.ClearActiveProfile(profileId)
-	}
 	a.releaseInstanceLaunchSlot(profileId)
 }
 
@@ -189,17 +167,6 @@ func (a *App) openBrowserTabForRunningProfile(profile *BrowserProfile, extraLaun
 	targets := explicitTargets
 	if len(targets) == 0 {
 		targets = []string{"about:blank"}
-	}
-	if profile != nil && profile.DebugReady && profile.DebugPort > 0 {
-		for _, target := range targets {
-			if err := createBrowserStartTarget(profile.DebugPort, target); err != nil {
-				if len(explicitTargets) == 0 && len(normalizeNonEmptyStrings(extraLaunchArgs)) == 0 {
-					return nil
-				}
-				return err
-			}
-		}
-		return nil
 	}
 	err := a.openBrowserWindowForRunningProfile(profile, extraLaunchArgs, targets)
 	if err != nil && len(explicitTargets) == 0 && len(normalizeNonEmptyStrings(extraLaunchArgs)) == 0 {

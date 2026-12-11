@@ -150,7 +150,8 @@ export function BrowserListDialogs({
         open={copyModal.open}
         onClose={onCloseCopy}
         title="复制实例"
-        width="720px"
+        size="lg"
+        minHeight="500px"
         footer={
           <>
             <Button variant="secondary" onClick={onCloseCopy}>取消</Button>
@@ -172,7 +173,7 @@ export function BrowserListDialogs({
         open={deleteConfirm.open}
         onClose={onCloseDeleteConfirm}
         title="删除实例"
-        width="400px"
+        size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={onCloseDeleteConfirm} disabled={deleting}>取消</Button>
@@ -191,7 +192,8 @@ export function BrowserListDialogs({
         open={trashModalOpen}
         onClose={onCloseTrash}
         title="实例回收站"
-        width="720px"
+        size="lg"
+        height="min(540px, 82vh)"
         footer={<Button variant="secondary" onClick={onCloseTrash}>关闭</Button>}
       >
         {trashLoading ? (
@@ -249,7 +251,7 @@ export function BrowserListDialogs({
         open={permanentDeleteConfirm.open}
         onClose={onClosePermanentDelete}
         title="彻底删除实例"
-        width="420px"
+        size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={onClosePermanentDelete} disabled={!!permanentlyDeletingId}>取消</Button>

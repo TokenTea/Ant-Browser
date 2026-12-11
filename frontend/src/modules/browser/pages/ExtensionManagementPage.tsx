@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { toast } from '../../../shared/components'
+import { ConfirmModal, toast } from '../../../shared/components'
 import type { BrowserExtension, BrowserExtensionLookupResult, BrowserProxy } from '../types'
 import {
   deleteBrowserExtension,
@@ -53,6 +53,7 @@ export function ExtensionManagementPage() {
   const [lastLookupProxyLabel, setLastLookupProxyLabel] = useState('')
   const [limitExtension, setLimitExtension] = useState<BrowserExtension | null>(null)
   const [installedProfilesExtension, setInstalledProfilesExtension] = useState<BrowserExtension | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<BrowserExtension | null>(null)
 
   const installedIds = useMemo(() => new Set(items.map((item) => item.extensionId)), [items])
   const selectedProxy = useMemo(
@@ -389,7 +390,6 @@ export function ExtensionManagementPage() {
   }
 
   const handleDelete = async (item: BrowserExtension) => {
-    if (!window.confirm(`删除插件「${item.name || item.extensionId}」？`)) return
     setBusyId(item.extensionId)
     setBusyAction('delete')
     try {
@@ -447,7 +447,7 @@ export function ExtensionManagementPage() {
     : '下载代理'
 
   return (
-    <div className="space-y-4 animate-fade-in">
+    <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <ExtensionManagementHeader
         proxyButtonText={proxyButtonText}
         loading={loading}
@@ -580,7 +580,19 @@ export function ExtensionManagementPage() {
         onDefaultInstallToggle={(target) => void handleDefaultInstallToggle(target)}
         onUpdate={(target) => void handleUpdateExtension(target)}
         onToggle={(target) => void handleToggle(target)}
-        onDelete={(target) => void handleDelete(target)}
+        onDelete={(target) => setDeleteTarget(target)}
+      />
+
+      <ConfirmModal
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget) void handleDelete(deleteTarget)
+        }}
+        title="删除扩展插件"
+        content={`确定移除插件「${deleteTarget?.name || deleteTarget?.extensionId || ''}」吗？`}
+        confirmText="删除插件"
+        danger
       />
     </div>
 

@@ -10,110 +10,6 @@ export function ApplyPendingAppUpdate() {
   return window['go']['main']['App']['ApplyPendingAppUpdate']();
 }
 
-export function AutomationDemoCreateProfile() {
-  return window['go']['main']['App']['AutomationDemoCreateProfile']();
-}
-
-export function AutomationDemoCreateProfileWithOptions(arg1) {
-  return window['go']['main']['App']['AutomationDemoCreateProfileWithOptions'](arg1);
-}
-
-export function AutomationDemoDeleteProfile(arg1) {
-  return window['go']['main']['App']['AutomationDemoDeleteProfile'](arg1);
-}
-
-export function AutomationDemoHealthCheck() {
-  return window['go']['main']['App']['AutomationDemoHealthCheck']();
-}
-
-export function AutomationDemoLaunchProfile(arg1) {
-  return window['go']['main']['App']['AutomationDemoLaunchProfile'](arg1);
-}
-
-export function AutomationProbeSystemNode(arg1) {
-  return window['go']['main']['App']['AutomationProbeSystemNode'](arg1);
-}
-
-export function AutomationRuntimeSelfCheck() {
-  return window['go']['main']['App']['AutomationRuntimeSelfCheck']();
-}
-
-export function AutomationScriptDelete(arg1) {
-  return window['go']['main']['App']['AutomationScriptDelete'](arg1);
-}
-
-export function AutomationScriptExport(arg1) {
-  return window['go']['main']['App']['AutomationScriptExport'](arg1);
-}
-
-export function AutomationScriptExportBatchZip(arg1) {
-  return window['go']['main']['App']['AutomationScriptExportBatchZip'](arg1);
-}
-
-export function AutomationScriptExportDirectory(arg1) {
-  return window['go']['main']['App']['AutomationScriptExportDirectory'](arg1);
-}
-
-export function AutomationScriptExportZip(arg1) {
-  return window['go']['main']['App']['AutomationScriptExportZip'](arg1);
-}
-
-export function AutomationScriptGet(arg1) {
-  return window['go']['main']['App']['AutomationScriptGet'](arg1);
-}
-
-export function AutomationScriptImportGit(arg1, arg2, arg3) {
-  return window['go']['main']['App']['AutomationScriptImportGit'](arg1, arg2, arg3);
-}
-
-export function AutomationScriptImportLocalDirectory() {
-  return window['go']['main']['App']['AutomationScriptImportLocalDirectory']();
-}
-
-export function AutomationScriptImportLocalFile() {
-  return window['go']['main']['App']['AutomationScriptImportLocalFile']();
-}
-
-export function AutomationScriptImportLocalLibrary() {
-  return window['go']['main']['App']['AutomationScriptImportLocalLibrary']();
-}
-
-export function AutomationScriptImportRemote(arg1) {
-  return window['go']['main']['App']['AutomationScriptImportRemote'](arg1);
-}
-
-export function AutomationScriptImportText(arg1) {
-  return window['go']['main']['App']['AutomationScriptImportText'](arg1);
-}
-
-export function AutomationScriptInvokePublicAPI(arg1) {
-  return window['go']['main']['App']['AutomationScriptInvokePublicAPI'](arg1);
-}
-
-export function AutomationScriptList() {
-  return window['go']['main']['App']['AutomationScriptList']();
-}
-
-export function AutomationScriptRefresh(arg1) {
-  return window['go']['main']['App']['AutomationScriptRefresh'](arg1);
-}
-
-export function AutomationScriptRun(arg1) {
-  return window['go']['main']['App']['AutomationScriptRun'](arg1);
-}
-
-export function AutomationScriptRunList(arg1) {
-  return window['go']['main']['App']['AutomationScriptRunList'](arg1);
-}
-
-export function AutomationScriptRunWithOptions(arg1) {
-  return window['go']['main']['App']['AutomationScriptRunWithOptions'](arg1);
-}
-
-export function AutomationScriptSave(arg1) {
-  return window['go']['main']['App']['AutomationScriptSave'](arg1);
-}
-
 export function BackupCreatePackage(arg1) {
   return window['go']['main']['App']['BackupCreatePackage'](arg1);
 }
@@ -354,14 +250,6 @@ export function BrowserGetAllTags() {
   return window['go']['main']['App']['BrowserGetAllTags']();
 }
 
-export function BrowserGetCookies(arg1) {
-  return window['go']['main']['App']['BrowserGetCookies'](arg1);
-}
-
-export function BrowserInstanceGetTabs(arg1) {
-  return window['go']['main']['App']['BrowserInstanceGetTabs'](arg1);
-}
-
 export function BrowserInstanceOpenFingerprintCheck(arg1) {
   return window['go']['main']['App']['BrowserInstanceOpenFingerprintCheck'](arg1);
 }
@@ -436,10 +324,6 @@ export function BrowserProfileExtensionSave(arg1, arg2, arg3) {
 
 export function BrowserProfileFingerprintCapabilityTable(arg1, arg2) {
   return window['go']['main']['App']['BrowserProfileFingerprintCapabilityTable'](arg1, arg2);
-}
-
-export function BrowserProfileFingerprintCheck(arg1) {
-  return window['go']['main']['App']['BrowserProfileFingerprintCheck'](arg1);
 }
 
 export function BrowserProfileFingerprintMatrix(arg1, arg2, arg3) {
@@ -542,22 +426,6 @@ export function BrowserProxyCleanupMissing(arg1, arg2) {
   return window['go']['main']['App']['BrowserProxyCleanupMissing'](arg1, arg2);
 }
 
-export function BrowserProxyCoreDownload(arg1) {
-  return window['go']['main']['App']['BrowserProxyCoreDownload'](arg1);
-}
-
-export function BrowserProxyCoreDownloadInfo(arg1) {
-  return window['go']['main']['App']['BrowserProxyCoreDownloadInfo'](arg1);
-}
-
-export function BrowserProxyCoreOpenLocal(arg1) {
-  return window['go']['main']['App']['BrowserProxyCoreOpenLocal'](arg1);
-}
-
-export function BrowserProxyCoreStatus(arg1) {
-  return window['go']['main']['App']['BrowserProxyCoreStatus'](arg1);
-}
-
 export function BrowserProxyFetchClashByURL(arg1) {
   return window['go']['main']['App']['BrowserProxyFetchClashByURL'](arg1);
 }
@@ -602,22 +470,6 @@ export function BrowserProxyUpdateSourceConfig(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['BrowserProxyUpdateSourceConfig'](arg1, arg2, arg3, arg4);
 }
 
-export function BrowserProxyVirtualGroupHealthList() {
-  return window['go']['main']['App']['BrowserProxyVirtualGroupHealthList']();
-}
-
-export function BrowserProxyVirtualGroupList() {
-  return window['go']['main']['App']['BrowserProxyVirtualGroupList']();
-}
-
-export function BrowserProxyVirtualGroupProbe(arg1) {
-  return window['go']['main']['App']['BrowserProxyVirtualGroupProbe'](arg1);
-}
-
-export function BrowserProxyVirtualGroupResetHealth(arg1) {
-  return window['go']['main']['App']['BrowserProxyVirtualGroupResetHealth'](arg1);
-}
-
 export function BrowserProxyWarmupBridge(arg1) {
   return window['go']['main']['App']['BrowserProxyWarmupBridge'](arg1);
 }
@@ -628,10 +480,6 @@ export function BrowserProxyWarmupBridgeWithConfig(arg1, arg2) {
 
 export function BrowserRenameTag(arg1, arg2) {
   return window['go']['main']['App']['BrowserRenameTag'](arg1, arg2);
-}
-
-export function BrowserSetCookies(arg1, arg2) {
-  return window['go']['main']['App']['BrowserSetCookies'](arg1, arg2);
 }
 
 export function BrowserSnapshotCreate(arg1, arg2) {
@@ -690,10 +538,6 @@ export function CreateGroup(arg1) {
   return window['go']['main']['App']['CreateGroup'](arg1);
 }
 
-export function DeleteBrowserProxyVirtualGroup(arg1) {
-  return window['go']['main']['App']['DeleteBrowserProxyVirtualGroup'](arg1);
-}
-
 export function DeleteGroup(arg1) {
   return window['go']['main']['App']['DeleteGroup'](arg1);
 }
@@ -738,10 +582,6 @@ export function GetAppLogs() {
   return window['go']['main']['App']['GetAppLogs']();
 }
 
-export function GetAutomationState() {
-  return window['go']['main']['App']['GetAutomationState']();
-}
-
 export function GetBackupFileInfo(arg1) {
   return window['go']['main']['App']['GetBackupFileInfo'](arg1);
 }
@@ -766,10 +606,6 @@ export function GetInterceptor() {
   return window['go']['main']['App']['GetInterceptor']();
 }
 
-export function GetLaunchServerInfo() {
-  return window['go']['main']['App']['GetLaunchServerInfo']();
-}
-
 export function GetLogLevel() {
   return window['go']['main']['App']['GetLogLevel']();
 }
@@ -788,10 +624,6 @@ export function GetProxyCheckSettings() {
 
 export function GetRunningInstances() {
   return window['go']['main']['App']['GetRunningInstances']();
-}
-
-export function InstallAutomationRuntime() {
-  return window['go']['main']['App']['InstallAutomationRuntime']();
 }
 
 export function ListGroups() {
@@ -870,32 +702,12 @@ export function RestoreDefaultBrowser() {
   return window['go']['main']['App']['RestoreDefaultBrowser']();
 }
 
-export function SaveAutomationRuntimeSettings(arg1, arg2) {
-  return window['go']['main']['App']['SaveAutomationRuntimeSettings'](arg1, arg2);
-}
-
-export function SaveAutomationScriptPackageSettings(arg1) {
-  return window['go']['main']['App']['SaveAutomationScriptPackageSettings'](arg1);
-}
-
-export function SaveAutomationSettings(arg1, arg2) {
-  return window['go']['main']['App']['SaveAutomationSettings'](arg1, arg2);
-}
-
 export function SaveBrowserProxies(arg1) {
   return window['go']['main']['App']['SaveBrowserProxies'](arg1);
 }
 
-export function SaveBrowserProxyVirtualGroup(arg1) {
-  return window['go']['main']['App']['SaveBrowserProxyVirtualGroup'](arg1);
-}
-
 export function SaveBrowserSettings(arg1) {
   return window['go']['main']['App']['SaveBrowserSettings'](arg1);
-}
-
-export function SaveLaunchServerSettings(arg1) {
-  return window['go']['main']['App']['SaveLaunchServerSettings'](arg1);
 }
 
 export function SaveProxyCheckSettings(arg1) {
@@ -904,22 +716,6 @@ export function SaveProxyCheckSettings(arg1) {
 
 export function SetLogLevel(arg1) {
   return window['go']['main']['App']['SetLogLevel'](arg1);
-}
-
-export function StartInstance(arg1) {
-  return window['go']['main']['App']['StartInstance'](arg1);
-}
-
-export function StartInstanceWithParams(arg1, arg2) {
-  return window['go']['main']['App']['StartInstanceWithParams'](arg1, arg2);
-}
-
-export function StatusInstance(arg1) {
-  return window['go']['main']['App']['StatusInstance'](arg1);
-}
-
-export function StopInstance(arg1) {
-  return window['go']['main']['App']['StopInstance'](arg1);
 }
 
 export function TestProxyConnectivity(arg1, arg2) {
@@ -944,8 +740,4 @@ export function UpdateGroup(arg1, arg2) {
 
 export function ValidateProxyConfig(arg1, arg2) {
   return window['go']['main']['App']['ValidateProxyConfig'](arg1, arg2);
-}
-
-export function WaitInstanceDebugReady(arg1, arg2, arg3) {
-  return window['go']['main']['App']['WaitInstanceDebugReady'](arg1, arg2, arg3);
 }

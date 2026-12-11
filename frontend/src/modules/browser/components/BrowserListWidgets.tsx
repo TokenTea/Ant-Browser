@@ -32,8 +32,8 @@ export function BatchToolbar({
   if (selectedCount === 0) return null
 
   return (
-    <div className="flex items-center gap-3 px-4 py-2.5 bg-[var(--color-accent)]/10 border border-[var(--color-accent)]/20 rounded-lg">
-      <span className="text-sm font-medium text-[var(--color-accent)]">已选 {selectedCount} / {totalCount}</span>
+    <div className="flex items-center gap-3 px-4 py-2 bg-[#F8F9FB] border border-[var(--color-border-default)] rounded-lg">
+      <span className="font-mono-data text-[12px] font-medium text-[var(--color-text-primary)]">已选 {selectedCount} / {totalCount}</span>
       <div className="flex gap-1.5 ml-auto">
         <Button size="sm" variant="ghost" onClick={onSelectAll}>全选</Button>
         <Button size="sm" variant="ghost" onClick={onDeselectAll}>取消</Button>
@@ -51,7 +51,7 @@ export function BatchToolbar({
           variant="ghost"
           onClick={onBatchDelete}
           title="批量删除"
-          className="text-red-500 hover:text-red-600"
+          className="text-[#DC2626] hover:text-[#B91C1C]"
         >
           <Trash2 className="w-3.5 h-3.5" />删除
         </Button>
@@ -142,7 +142,7 @@ export function LaunchCodeCell({ profileId, code, onRefresh }: LaunchCodeCellPro
   return (
     <>
       <div className="flex items-center gap-1">
-        <code className="text-xs font-mono bg-[var(--color-bg-secondary)] px-1.5 py-0.5 rounded text-[var(--color-accent)]">{code}</code>
+        <code className="font-mono-data text-[12px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-1.5 py-0.5 rounded text-[var(--color-text-primary)]">{code}</code>
         <button onClick={handleCopy} className="p-0.5 hover:text-[var(--color-accent)] text-[var(--color-text-muted)] transition-colors" title="复制">
           <Copy className="w-3 h-3" />
         </button>
@@ -162,7 +162,7 @@ export function LaunchCodeCell({ profileId, code, onRefresh }: LaunchCodeCellPro
             setCustomCodeError('')
           }
         }}
-        title="自定义快捷 Code"
+        title="自定义快捷码"
         width="460px"
         closable={!loading}
         footer={
@@ -246,7 +246,7 @@ export function KeywordInlineRow({ keywords }: KeywordInlineRowProps) {
     <div className="flex items-start gap-3 w-full min-w-0">
       <div
         ref={containerRef}
-        className={`flex flex-wrap gap-2 flex-1 min-w-0 transition-all duration-300 ${expanded ? '' : 'overflow-hidden max-h-[32px]'}`}
+        className={`flex flex-wrap gap-2 flex-1 min-w-0 transition-all duration-150 ${expanded ? '' : 'overflow-hidden max-h-[32px]'}`}
       >
         {keywords.map((keyword, index) => (
           <button
@@ -264,7 +264,7 @@ export function KeywordInlineRow({ keywords }: KeywordInlineRowProps) {
       {isOverflowing && (
         <button
           onClick={() => setExpanded((prev) => !prev)}
-          className="shrink-0 flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] hover:text-indigo-400 mt-1 focus:outline-none"
+          className="shrink-0 flex items-center gap-1 text-xs font-medium text-[var(--color-accent)] hover:text-[#2563EB] mt-1 focus:outline-none"
         >
           {expanded ? (
             <>收回 <ChevronUp className="w-3.5 h-3.5" /></>

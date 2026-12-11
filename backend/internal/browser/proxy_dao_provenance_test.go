@@ -29,7 +29,7 @@ func TestProxySpeedResultProvenancePersistsAndInvalidates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List returned error: %v", err)
 	}
-	if len(proxies) != 1 || proxies[0].LastTestFingerprint != "fingerprint" || proxies[0].LastTestConnectorType != "xray" || proxies[0].LastTestEngine != "native" {
+	if len(proxies) != 1 || proxies[0].LastTestFingerprint != "fingerprint" || proxies[0].LastTestEngine != "native" {
 		t.Fatalf("persisted speed provenance = %#v", proxies)
 	}
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Button, Card, FormItem, Select, toast } from '../../../shared/components'
+import { Button, Card, FormItem, PageHeader, Select, toast } from '../../../shared/components'
 import { BrowserProfileCopyForm } from '../components/BrowserProfileCopyForm'
 import { createBrowserProfileCopyOptions, isBrowserProfileCopyOptionsValid } from '../copyOptions'
 import { buildBrowserProfileCopyName } from '../copyName'
@@ -58,20 +58,20 @@ export function BrowserCopyPage() {
   }
 
   return (
-    <div className="space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">配置复制</h1>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Button variant="secondary" size="sm" onClick={() => navigate('/browser/list')}>返回列表</Button>
-            <Button size="sm" onClick={handleCopy} loading={saving} disabled={!targetName.trim() || !isBrowserProfileCopyOptionsValid(copyOptions)}>生成配置</Button>
-          </div>
-        </div>
-      </Card>
+    <div className="w-full max-w-[1080px] space-y-5 animate-fade-in">
+      <PageHeader
+        title="复制实例"
+        actions={(
+          <>
+            <Button variant="secondary" onClick={() => navigate('/browser/list')}>返回列表</Button>
+            <Button onClick={handleCopy} loading={saving} disabled={!targetName.trim() || !isBrowserProfileCopyOptionsValid(copyOptions)}>创建副本</Button>
+          </>
+        )}
+      />
 
       <Card title="复制设置">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <FormItem label="源配置">
+          <FormItem label="源实例">
             <Select
               value={sourceId}
               onChange={e => setSourceId(e.target.value)}

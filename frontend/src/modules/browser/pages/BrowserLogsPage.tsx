@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { RefreshCw, Trash2 } from 'lucide-react'
-import { Badge, Button, Card } from '../../../shared/components'
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  ConfirmModal,
+  Input,
+  PageHeader,
+  Select,
+  Tabs,
+  TabsList,
+  TabsTrigger,
+} from '../../../shared/components'
 
 interface LogEntry {
   time: string
@@ -23,11 +35,18 @@ const levelVariant = (level: string) => {
 
 const levelColor = (level: string) => {
   switch (level) {
-    case 'ERROR': return 'text-red-500'
-    case 'WARN': return 'text-yellow-500'
+    case 'ERROR': return 'text-[#DC2626]'
+    case 'WARN': return 'text-[#D97706]'
     case 'DEBUG': return 'text-[var(--color-text-muted)]'
     default: return 'text-[var(--color-text-secondary)]'
   }
+}
+
+type TimeRangePreset = 'all' | '15m' | '1h' | '24h' | 'custom'
+
+function formatLocalTimestamp(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
 async function fetchLogs(): Promise<LogEntry[]> {
@@ -53,10 +72,12 @@ export function BrowserLogsPage() {
   const [fieldKeyword, setFieldKeyword] = useState('')
   const [quickFilter, setQuickFilter] = useState('ALL')
   const [durationMin, setDurationMin] = useState('')
+  const [timePreset, setTimePreset] = useState<TimeRangePreset>('all')
   const [timeFrom, setTimeFrom] = useState('')
   const [timeTo, setTimeTo] = useState('')
   const [autoScroll, setAutoScroll] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false)
   const logContainerRef = useRef<HTMLDivElement>(null)
   const initialScrollDoneRef = useRef(false)
 
@@ -134,167 +155,193 @@ export function BrowserLogsPage() {
     setKeyword('')
     setFieldKeyword('')
     setDurationMin('')
+    setTimePreset('all')
     setTimeFrom('')
     setTimeTo('')
   }
 
+  const handleTimePresetChange = (nextPreset: string) => {
+    const preset = nextPreset as TimeRangePreset
+    setTimePreset(preset)
+    if (preset === 'all') {
+      setTimeFrom('')
+      setTimeTo('')
+      return
+    }
+    if (preset === 'custom') {
+      return
+    }
+    const offsetMs = preset === '15m' ? 15 * 60_000 : preset === '1h' ? 3600_000 : 24 * 3600_000
+    setTimeFrom(formatLocalTimestamp(new Date(Date.now() - offsetMs)))
+    setTimeTo('')
+  }
+
   return (
-    <div className="space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">日志查看</h1>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Button variant="secondary" size="sm" onClick={load} loading={loading}>
+    <div className="flex h-full w-full max-w-[1440px] flex-col gap-5 animate-fade-in">
+      <PageHeader
+        title="运行日志"
+        actions={(
+          <>
+            <Button variant="secondary" onClick={load} loading={loading}>
               <RefreshCw className="w-4 h-4" />刷新
             </Button>
-            <Button variant="secondary" size="sm" onClick={handleClear}>
+            <Button variant="secondary" onClick={() => setClearConfirmOpen(true)}>
               <Trash2 className="w-4 h-4" />清空
             </Button>
+          </>
+        )}
+      />
+
+      <Card padding="sm" className="shrink-0">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Tabs value={levelFilter} onValueChange={setLevelFilter}>
+              <TabsList size="sm" aria-label="日志级别筛选">
+                {LEVELS.map(l => (
+                  <TabsTrigger key={l} value={l}>{l}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+
+            <span className="h-4 w-px bg-[#E4E7EC]" aria-hidden="true" />
+
+            <Tabs value={quickFilter} onValueChange={setQuickFilter}>
+              <TabsList size="sm" aria-label="快捷日志分类">
+                {[
+                  ['ALL', '全部'],
+                  ['ERRORS', '只看异常'],
+                  ['SLOW', '慢调用'],
+                  ['FRONTEND', '前端操作'],
+                  ['BACKEND', '后端组件'],
+                ].map(([value, label]) => (
+                  <TabsTrigger key={value} value={value}>{label}</TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+
+            <span className="ml-auto shrink-0 whitespace-nowrap font-mono-data text-[12px] text-[var(--color-text-muted)]">
+              {filtered.length} / {logs.length} 条
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+            <Input
+              value={keyword}
+              onChange={e => setKeyword(e.target.value)}
+              placeholder="搜索消息 / 组件 / 方法"
+              className="lg:col-span-2"
+            />
+            <Input
+              value={fieldKeyword}
+              onChange={e => setFieldKeyword(e.target.value)}
+              placeholder="搜索字段"
+            />
+            <Select
+              aria-label="按组件筛选"
+              value={componentFilter}
+              onChange={e => setComponentFilter(e.target.value)}
+              options={[
+                { value: 'ALL', label: '全部组件' },
+                ...components.map(component => ({ value: component, label: component })),
+              ]}
+            />
+            <Select
+              aria-label="按方法筛选"
+              value={methodFilter}
+              onChange={e => setMethodFilter(e.target.value)}
+              options={[
+                { value: 'ALL', label: '全部方法' },
+                ...methods.map(method => ({ value: method, label: method })),
+              ]}
+            />
+            <Input
+              type="number"
+              min="0"
+              value={durationMin}
+              onChange={e => setDurationMin(e.target.value)}
+              placeholder="最小耗时 ms"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <Select
+                aria-label="时间范围筛选"
+                value={timePreset}
+                onValueChange={handleTimePresetChange}
+                className="w-40"
+                options={[
+                  { value: 'all', label: '全部时间' },
+                  { value: '15m', label: '近 15 分钟' },
+                  { value: '1h', label: '近 1 小时' },
+                  { value: '24h', label: '近 24 小时' },
+                  { value: 'custom', label: '自定义区间' },
+                ]}
+              />
+              {timePreset === 'custom' && (
+                <>
+                  <Input
+                    value={timeFrom}
+                    onChange={e => setTimeFrom(e.target.value)}
+                    placeholder="开始 YYYY-MM-DD HH:mm"
+                    className="w-48 font-mono-data text-[13px]"
+                  />
+                  <span className="text-[13px] text-[var(--color-text-muted)]">到</span>
+                  <Input
+                    value={timeTo}
+                    onChange={e => setTimeTo(e.target.value)}
+                    placeholder="结束 YYYY-MM-DD HH:mm"
+                    className="w-48 font-mono-data text-[13px]"
+                  />
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-3 shrink-0">
+              <Checkbox
+                checked={autoScroll}
+                onChange={setAutoScroll}
+                label="自动滚动"
+                className="text-[13px] text-[var(--color-text-muted)]"
+              />
+              <Button variant="secondary" size="md" onClick={resetFilters}>重置筛选</Button>
+            </div>
           </div>
         </div>
       </Card>
 
-      <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {LEVELS.map(l => (
-            <button
-              key={l}
-              onClick={() => setLevelFilter(l)}
-              className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                levelFilter === l
-                  ? 'bg-[var(--color-accent)] text-white'
-                  : 'bg-[var(--color-bg-muted)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-              }`}
-            >
-              {l}
-            </button>
-          ))}
-
-          {[
-            ['ALL', '全部'],
-            ['ERRORS', '只看异常'],
-            ['SLOW', '慢调用'],
-            ['FRONTEND', '前端操作'],
-            ['BACKEND', '后端组件'],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              onClick={() => setQuickFilter(value)}
-              className={`px-2.5 py-1 text-xs rounded-md transition-colors ${
-                quickFilter === value
-                  ? 'bg-[var(--color-text-primary)] text-white'
-                  : 'bg-[var(--color-bg-muted)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-
-          <span className="ml-auto text-xs text-[var(--color-text-muted)]">
-            {filtered.length} / {logs.length} 条
-          </span>
-        </div>
-
-        <div className="mt-3 grid grid-cols-1 gap-2 lg:grid-cols-6">
-          <input
-            value={keyword}
-            onChange={e => setKeyword(e.target.value)}
-            placeholder="搜索消息 / 组件 / 方法"
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)] lg:col-span-2"
-          />
-          <input
-            value={fieldKeyword}
-            onChange={e => setFieldKeyword(e.target.value)}
-            placeholder="搜索字段"
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          />
-          <select
-            value={componentFilter}
-            onChange={e => setComponentFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          >
-            <option value="ALL">全部组件</option>
-            {components.map(component => (
-              <option key={component} value={component}>{component}</option>
-            ))}
-          </select>
-          <select
-            value={methodFilter}
-            onChange={e => setMethodFilter(e.target.value)}
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          >
-            <option value="ALL">全部方法</option>
-            {methods.map(method => (
-              <option key={method} value={method}>{method}</option>
-            ))}
-          </select>
-          <input
-            type="number"
-            min="0"
-            value={durationMin}
-            onChange={e => setDurationMin(e.target.value)}
-            placeholder="最小耗时 ms"
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          />
-        </div>
-
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          <input
-            type="datetime-local"
-            value={timeFrom}
-            onChange={e => setTimeFrom(e.target.value)}
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          />
-          <span className="text-xs text-[var(--color-text-muted)]">到</span>
-          <input
-            type="datetime-local"
-            value={timeTo}
-            onChange={e => setTimeTo(e.target.value)}
-            className="px-3 py-1.5 text-sm rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] text-[var(--color-text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
-          />
-          <label className="ml-auto flex items-center gap-1.5 text-xs text-[var(--color-text-muted)] cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={autoScroll}
-              onChange={e => setAutoScroll(e.target.checked)}
-              className="w-3.5 h-3.5"
-            />
-            自动滚动
-          </label>
-          <Button variant="secondary" size="sm" onClick={resetFilters}>重置筛选</Button>
-        </div>
-      </div>
-
       {/* 日志列表 */}
-      <Card padding="none">
+      <Card
+        padding="none"
+        className="flex flex-1 min-h-[240px] flex-col"
+        bodyClassName="flex flex-1 min-h-0 flex-col"
+      >
         <div
           ref={logContainerRef}
-          className="overflow-auto font-mono text-xs"
-          style={{ maxHeight: 'calc(100vh - 280px)' }}
+          className="flex-1 min-h-0 overflow-auto font-mono-data text-[13px]"
         >
           {filtered.length === 0 ? (
-            <div className="py-10 text-center text-sm text-[var(--color-text-muted)]">暂无日志</div>
+            <div className="py-12 text-center text-[14px] text-[var(--color-text-muted)]">暂无日志</div>
           ) : (
-            <table className="min-w-full">
-              <thead className="sticky top-0 z-10 bg-[var(--color-bg-muted)]">
+            <table className="w-full border-collapse">
+              <thead className="sticky top-0 z-10 bg-[#F9FAFB]">
                 <tr>
-                  <th className="px-3 py-2 text-left text-[var(--color-text-muted)] font-semibold w-40">时间</th>
-                  <th className="px-3 py-2 text-left text-[var(--color-text-muted)] font-semibold w-16">级别</th>
-                  <th className="px-3 py-2 text-left text-[var(--color-text-muted)] font-semibold w-28">组件</th>
-                  <th className="px-3 py-2 text-left text-[var(--color-text-muted)] font-semibold">消息</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-left text-[12px] font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border-muted)] w-44">时间</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-left text-[12px] font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border-muted)] w-24">级别</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-left text-[12px] font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border-muted)] w-32">组件</th>
+                  <th className="whitespace-nowrap px-4 py-3 text-left text-[12px] font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border-muted)]">消息</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--color-border-muted)]">
                 {filtered.map((entry, i) => (
-                  <tr key={i} className="hover:bg-[var(--color-bg-muted)]/40">
-                    <td className="px-3 py-1.5 text-[var(--color-text-muted)] whitespace-nowrap">{entry.time}</td>
-                    <td className="px-3 py-1.5">
-                      <Badge variant={levelVariant(entry.level)} className="text-[10px]">{entry.level}</Badge>
+                  <tr key={i} className="hover:bg-[var(--color-bg-primary)]">
+                    <td className="px-4 py-2 text-[var(--color-text-muted)] whitespace-nowrap">{entry.time}</td>
+                    <td className="px-4 py-2 whitespace-nowrap">
+                      <Badge variant={levelVariant(entry.level)} size="sm">{entry.level}</Badge>
                     </td>
-                    <td className="px-3 py-1.5 text-[var(--color-text-muted)] truncate max-w-[112px]" title={entry.component}>
+                    <td className="px-4 py-2 text-[var(--color-text-muted)] truncate max-w-[140px]" title={entry.component}>
                       {entry.component}
                     </td>
-                    <td className={`px-3 py-1.5 ${levelColor(entry.level)}`}>
+                    <td className={`px-4 py-2 ${levelColor(entry.level)}`}>
                       <span>{entry.message}</span>
                       {entry.fields && Object.keys(entry.fields).length > 0 && (
                         <span className="ml-2 text-[var(--color-text-muted)]">
@@ -309,6 +356,16 @@ export function BrowserLogsPage() {
           )}
         </div>
       </Card>
+
+      <ConfirmModal
+        open={clearConfirmOpen}
+        onClose={() => setClearConfirmOpen(false)}
+        onConfirm={() => { void handleClear() }}
+        title="清空运行日志"
+        content="确定清空当前所有运行日志记录吗？清空后无法恢复。"
+        confirmText="确认清空"
+        danger
+      />
     </div>
   )
 }

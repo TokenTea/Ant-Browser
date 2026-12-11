@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -20,29 +19,14 @@ func computeNodeKey(src string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func ComputeBridgeKey(proxyConfig string, dnsServers string, engine string) string {
+// ComputeBridgeKey computes a stable, deterministic cache key for a proxy config and DNS setting.
+func ComputeBridgeKey(proxyConfig string, dnsServers string) string {
 	src := normalizeNodeScheme(proxyConfig)
 	dns := strings.TrimSpace(dnsServers)
-	// 所有引擎的桥接键都必须包含订阅 DNS：DNS 变更后必须重建桥接，
-	// 否则旧进程会继续用旧解析结果连接节点（issue #85）。
-	switch strings.ToLower(strings.TrimSpace(engine)) {
-	case ProxyKernelXray:
-		return computeNodeKey(src + string(rune(0)) + dns)
-	case ProxyKernelSingBox:
-		if dns == "" {
-			return computeNodeKey(src)
-		}
-		return computeNodeKey(src + string(rune(0)) + dns + string(rune(0)) + ProxyKernelSingBox)
-	case ProxyKernelMihomo:
-		if dns == "" {
-			return computeNodeKey(src + string(rune(0)) + "mihomo")
-		}
-		return computeNodeKey(src + string(rune(0)) + dns + string(rune(0)) + "mihomo")
-	case ProxyKernelMieru:
-		return computeNodeKey(src + string(rune(0)) + "mieru")
-	default:
-		return ""
+	if dns == "" {
+		return computeNodeKey(src + "\x00mihomo")
 	}
+	return computeNodeKey(src + "\x00" + dns + "\x00mihomo")
 }
 
 func normalizeNodeScheme(src string) string {
@@ -78,63 +62,38 @@ func resolveEnvPath(path string, appRoot string) string {
 	return path
 }
 
-func waitPortReady(host string, port int, timeout time.Duration) error {
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	deadline := time.Now().Add(timeout)
-	var lastErr error
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 200*time.Millisecond)
-		if err == nil {
-			conn.Close()
-			return nil
-		}
-		lastErr = err
-		time.Sleep(100 * time.Millisecond)
-	}
-	if lastErr != nil {
-		return fmt.Errorf("端口 %d 不可用: %w", port, lastErr)
-	}
-	return fmt.Errorf("端口 %d 不可用", port)
-}
-
-func waitSocks5Ready(host string, port int, timeout time.Duration) error {
-	return waitSocks5ReadyContext(context.Background(), host, port, timeout)
-}
-
-func waitSocks5ReadyContext(ctx context.Context, host string, port int, timeout time.Duration) error {
+func waitTCPPortReadyContext(ctx context.Context, host string, port int, timeout time.Duration) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	deadline := time.Now().Add(timeout)
-	var lastErr error
-	for time.Now().Before(deadline) {
+	address := net.JoinHostPort(host, strconv.Itoa(port))
+	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		probeTimeout := 300 * time.Millisecond
-		if remaining := time.Until(deadline); remaining < probeTimeout {
+		probeTimeout := 200 * time.Millisecond
+		if remaining := time.Until(deadline); remaining > 0 && remaining < probeTimeout {
 			probeTimeout = remaining
 		}
-		probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
-		err := checkSocks5HandshakeContext(probeCtx, addr, probeTimeout)
-		cancel()
+		dialer := &net.Dialer{Timeout: probeTimeout}
+		conn, err := dialer.DialContext(ctx, "tcp", address)
 		if err == nil {
+			_ = conn.Close()
 			return nil
 		}
-		lastErr = err
-		if err := ctx.Err(); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		if time.Now().After(deadline) {
 			return err
 		}
-		pause := 100 * time.Millisecond
-		if remaining := time.Until(deadline); remaining < pause {
+		pause := 80 * time.Millisecond
+		if remaining := time.Until(deadline); remaining > 0 && remaining < pause {
 			pause = remaining
-		}
-		if pause <= 0 {
-			break
 		}
 		timer := time.NewTimer(pause)
 		select {
@@ -149,47 +108,9 @@ func waitSocks5ReadyContext(ctx context.Context, host string, port int, timeout 
 		case <-timer.C:
 		}
 	}
-	if lastErr != nil {
-		return fmt.Errorf("socks5 端口 %d 未就绪: %w", port, lastErr)
-	}
-	return fmt.Errorf("socks5 端口 %d 未就绪", port)
 }
 
-func checkSocks5Handshake(addr string, timeout time.Duration) error {
-	return checkSocks5HandshakeContext(context.Background(), addr, timeout)
-}
-
-func checkSocks5HandshakeContext(ctx context.Context, addr string, timeout time.Duration) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	dialer := &net.Dialer{Timeout: timeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	deadline := time.Now().Add(timeout)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
-	}
-	_ = conn.SetDeadline(deadline)
-	if _, err := conn.Write([]byte{0x05, 0x01, 0x00}); err != nil {
-		return err
-	}
-	buf := make([]byte, 2)
-	if _, err := io.ReadFull(conn, buf); err != nil {
-		return err
-	}
-	if buf[0] != 0x05 || buf[1] != 0x00 {
-		return fmt.Errorf("socks5 握手响应异常: %v", buf)
-	}
-	return nil
-}
-
-// nextAvailablePort 分配一个可用端口。
-// 采用二次验证策略：分配后立即再次绑定确认未被其他进程抢占，
-// 并在 EnsureBridge 层面加重试，彻底消除 TOCTOU 竞争窗口。
+// nextAvailablePort allocates a free local TCP port on 127.0.0.1.
 func nextAvailablePort() (int, error) {
 	return nextAvailablePortWithRetry(10)
 }
@@ -201,14 +122,14 @@ func nextAvailablePortWithRetry(maxRetries int) (int, error) {
 			continue
 		}
 		port := listener.Addr().(*net.TCPAddr).Port
-		listener.Close()
+		_ = listener.Close()
 		time.Sleep(10 * time.Millisecond)
 		verifyListener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
 			continue
 		}
-		verifyListener.Close()
+		_ = verifyListener.Close()
 		return port, nil
 	}
-	return 0, fmt.Errorf("无法分配可用端口，已重试 %d 次", maxRetries)
+	return 0, fmt.Errorf("无法分配可用本地端口，已重试 %d 次", maxRetries)
 }

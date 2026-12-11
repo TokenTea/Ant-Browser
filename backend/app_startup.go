@@ -2,7 +2,6 @@ package backend
 
 import (
 	"ant-chrome/backend/internal/apppath"
-	"ant-chrome/backend/internal/automation"
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/database"
@@ -77,13 +76,10 @@ func (a *App) startup(ctx context.Context) {
 		return
 	}
 	a.startupInitLaunchCode(log)
-	a.startupInitLaunchServer(log)
-	a.startupInitAutomation()
 	a.startupInitBridgeHooks()
 	a.startupInitSpeedScheduler()
 	a.startupInitBackupScheduler()
 	a.startupInitProxySourceRefreshScheduler()
-	a.startupInitRuntimeCleanup()
 	a.NotifyPendingAppUpdate()
 	a.startupInitAutoUpdateCheck()
 	a.emitRuntimeEvent("app:ready")
@@ -180,20 +176,14 @@ func (a *App) startupInitManagers(cfg *config.Config, db *database.DB) error {
 	a.browserMgr.ProfileRuntimeDetector = func(profile *browser.Profile) bool {
 		return browserProfileHasRuntime(a, profile, nil)
 	}
-	a.xrayMgr = proxy.NewXrayManager(cfg, a.appRoot)
-	a.clashMgr = proxy.NewClashManager(cfg, a.appRoot)
-	a.singboxMgr = proxy.NewSingBoxManager(cfg, a.appRoot)
-	a.mieruMgr = proxy.NewMieruManager(cfg, a.appRoot)
+	a.mihomoMgr = proxy.NewMihomoManager(cfg, a.appRoot)
 	a.browserMgr.CoreDownloadHTTPClientFactory = func(proxyConfig string, timeout time.Duration) (*http.Client, error) {
-		client, _, err := a.unifiedProxyCoreHTTPClient(timeout, proxyConfig)
-		return client, err
+		return a.buildHTTPClient(timeout, proxyConfig, "")
 	}
 
 	conn := db.GetConn()
 	a.browserMgr.ProfileDAO = browser.NewSQLiteProfileDAO(conn)
 	a.browserMgr.ProxyDAO = browser.NewSQLiteProxyDAO(conn)
-	a.browserMgr.ProxyVirtualGroupDAO = browser.NewSQLiteProxyVirtualGroupDAO(conn)
-	a.browserMgr.ProxyVirtualGroupMemberStateDAO = browser.NewSQLiteProxyVirtualGroupMemberStateDAO(conn)
 	a.browserMgr.CoreDAO = browser.NewSQLiteCoreDAO(conn)
 	a.browserMgr.BookmarkDAO = browser.NewSQLiteBookmarkDAO(conn)
 	a.browserMgr.GroupDAO = browser.NewSQLiteGroupDAO(conn)
@@ -231,43 +221,9 @@ func (a *App) startupInitLaunchCode(log *logger.Logger) {
 	a.browserMgr.CodeProvider = a.launchCodeSvc
 }
 
-func (a *App) startupInitLaunchServer(log *logger.Logger) {
-	port := a.config.LaunchServer.Port
-	a.launchServer = launchcode.NewLaunchServer(a.launchCodeSvc, a, a.browserMgr, port)
-	a.launchServer.SetAPIAuthConfig(launchcode.APIAuthConfig{
-		Enabled: a.config.LaunchServer.Auth.Enabled,
-		APIKey:  a.config.LaunchServer.Auth.APIKey,
-		Header:  a.config.LaunchServer.Auth.Header,
-	})
-	if err := a.launchServer.Start(); err != nil {
-		log.Error("LaunchServer 启动失败", logger.F("error", err))
-		return
-	}
-	log.Debug("LaunchServer 监听地址",
-		logger.F("url", fmt.Sprintf("http://127.0.0.1:%d", a.launchServer.Port())),
-		logger.F("preferred_port", port),
-	)
-}
-
-func (a *App) startupInitAutomation() {
-	a.automationMgr = automation.NewManager(a.appRoot, a.config, func(event string, payload any) {
-		a.emitRuntimeEvent(event, payload)
-	}, automation.Options{})
-}
-
 func (a *App) startupInitBridgeHooks() {
-	if a.xrayMgr != nil {
-		a.xrayMgr.OnBridgeDied = func(key string, err error) {
-			a.handleProxyBridgeDied(profileProxyBridgeEngineXray, key, err)
-		}
-	}
-	if a.singboxMgr != nil {
-		a.singboxMgr.OnBridgeDied = func(key string, err error) {
-			a.handleProxyBridgeDied(profileProxyBridgeEngineSingBox, key, err)
-		}
-	}
-	if a.clashMgr != nil {
-		a.clashMgr.OnNodeBridgeDied = func(key string, err error) {
+	if a.mihomoMgr != nil {
+		a.mihomoMgr.OnBridgeDied = func(key string, err error) {
 			a.handleProxyBridgeDied(profileProxyBridgeEngineMihomo, key, err)
 		}
 	}
@@ -313,15 +269,6 @@ func (a *App) ensureSpeedScheduler() {
 			return a.proxySpeedResultIsCurrent(item, proxies)
 		})
 		a.speedScheduler.SetResultPersistence(false)
-		a.speedScheduler.SetPriorityFunc(func(item browser.Proxy) int {
-			return a.virtualGroupProbePriority(item.ProxyId)
-		})
-		a.speedScheduler.SetIntervalFunc(func(item browser.Proxy) time.Duration {
-			return a.virtualGroupProbeIntervalFor(item.ProxyId)
-		})
-		a.speedScheduler.SetProbeGateFunc(func(item browser.Proxy, checkedAt time.Time) bool {
-			return a.virtualGroupProbeGate(item.ProxyId, checkedAt)
-		})
 	}
 	a.speedScheduler.Start()
 }

@@ -6,33 +6,28 @@ export interface NotificationVisual {
   icon: LucideIcon
   iconClass: string
   iconBackground: string
-  rail: string
 }
 
 export const notificationVisuals: Record<NotificationType, NotificationVisual> = {
   success: {
     icon: CheckCircle,
     iconClass: 'text-[var(--color-success)]',
-    iconBackground: 'bg-[var(--color-success)]/10',
-    rail: 'bg-[var(--color-success)]',
+    iconBackground: 'bg-[#ECFDF5] ring-1 ring-inset ring-[#A7F3D0]',
   },
   warning: {
     icon: AlertCircle,
     iconClass: 'text-[var(--color-warning)]',
-    iconBackground: 'bg-[var(--color-warning)]/15',
-    rail: 'bg-[var(--color-warning)]',
+    iconBackground: 'bg-[#FFFBEB] ring-1 ring-inset ring-[#FDE68A]',
   },
   error: {
     icon: XCircle,
     iconClass: 'text-[var(--color-error)]',
-    iconBackground: 'bg-[var(--color-error)]/15',
-    rail: 'bg-[var(--color-error)]',
+    iconBackground: 'bg-[#FEF2F2] ring-1 ring-inset ring-[#FECACA]',
   },
   info: {
     icon: Info,
     iconClass: 'text-[var(--color-info)]',
-    iconBackground: 'bg-[var(--color-info)]/10',
-    rail: 'bg-[var(--color-info)]',
+    iconBackground: 'bg-[#EFF6FF] ring-1 ring-inset ring-[#BFDBFE]',
   },
 }
 

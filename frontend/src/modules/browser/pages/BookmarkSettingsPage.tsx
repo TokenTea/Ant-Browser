@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw } from 'lucide-react'
-import { Button, Card, ConfirmModal, Input, toast } from '../../../shared/components'
+import { Button, Card, Checkbox, ConfirmModal, Input, PageHeader, toast } from '../../../shared/components'
 import type { BrowserBookmark } from '../types'
 import { fetchBookmarks, resetBookmarks, saveBookmarks, syncBookmarksToProfiles } from '../api'
 
@@ -105,23 +105,23 @@ export function BookmarkSettingsPage() {
   const handleDragEnd = () => setDragIndex(null)
 
   return (
-    <div className="space-y-4 animate-fade-in">
-      <Card padding="none" className="shadow-[var(--shadow-sm)]">
-        <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <h1 className="text-xl font-semibold text-[var(--color-text-primary)]">默认书签</h1>
-          <div className="flex flex-wrap gap-2 sm:justify-end">
-            <Button variant="secondary" size="sm" onClick={() => setSyncOpen(true)} loading={syncing}>
-              <RefreshCw className="w-4 h-4 mr-1.5" />
+    <div className="w-full max-w-[1080px] space-y-5 animate-fade-in">
+      <PageHeader
+        title="默认书签"
+        actions={(
+          <>
+            <Button variant="secondary" onClick={() => setSyncOpen(true)} loading={syncing}>
+              <RefreshCw className="w-4 h-4" />
               手动同步
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => setResetOpen(true)}>
-              <RotateCcw className="w-4 h-4 mr-1.5" />
+            <Button variant="secondary" onClick={() => setResetOpen(true)}>
+              <RotateCcw className="w-4 h-4" />
               恢复默认
             </Button>
-            <Button size="sm" onClick={handleSave} loading={saving}>保存</Button>
-          </div>
-        </div>
-      </Card>
+            <Button onClick={handleSave} loading={saving}>保存</Button>
+          </>
+        )}
+      />
 
       <Card title={`书签列表（${regularItems.length} 项）`}>
         <div className="space-y-2">
@@ -132,7 +132,7 @@ export function BookmarkSettingsPage() {
               onDragStart={() => handleDragStart(index)}
               onDragOver={e => handleDragOver(e, index)}
               onDragEnd={handleDragEnd}
-              className={`flex items-center gap-2 p-2.5 rounded-xl shadow-[var(--shadow-sm)] transition-all duration-150 ${
+              className={`flex items-center gap-2 p-2.5 rounded-lg border border-[var(--color-border-muted)] transition-colors duration-150 ${
                 dragIndex === index
                   ? 'bg-[var(--color-accent-muted)] ring-1 ring-[var(--color-border-strong)]'
                   : 'bg-[var(--color-bg-muted)] hover:bg-[var(--color-bg-subtle)]'
@@ -149,24 +149,24 @@ export function BookmarkSettingsPage() {
                 value={item.url}
                 onChange={e => handleChange(index, 'url', e.target.value)}
                 placeholder="https://..."
-                className="flex-1"
+                className="flex-1 min-w-0"
               />
-              <label className="flex items-center gap-1.5 px-2 text-xs text-[var(--color-text-secondary)] whitespace-nowrap select-none">
-                <input
-                  type="checkbox"
-                  checked={Boolean(item.openOnStart)}
-                  onChange={e => handleOpenOnStartChange(index, e.target.checked)}
-                  className="h-4 w-4 rounded border-[var(--color-border-default)] accent-[var(--color-accent)]"
-                />
-                启动打开
-              </label>
-              <button
+              <Checkbox
+                checked={Boolean(item.openOnStart)}
+                onChange={checked => handleOpenOnStartChange(index, checked)}
+                label="启动打开"
+                className="px-2 text-[13px] text-[var(--color-text-secondary)]"
+              />
+              <Button
                 type="button"
+                size="icon-sm"
+                variant="ghost"
+                title="删除书签"
                 onClick={() => handleDelete(index)}
-                className="p-1.5 rounded text-[var(--color-text-muted)] hover:text-red-500 hover:bg-red-50 transition-colors shrink-0"
+                className="text-[var(--color-text-muted)] hover:text-[#DC2626] hover:bg-[#FEF2F2]"
               >
                 <Trash2 className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
           ))}
 
@@ -177,14 +177,15 @@ export function BookmarkSettingsPage() {
           )}
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="secondary"
           onClick={handleAdd}
-          className="mt-3 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[var(--color-bg-muted)] text-sm text-[var(--color-text-primary)] shadow-[var(--shadow-sm)] hover:bg-[var(--color-bg-subtle)] transition-colors"
+          className="mt-3 w-full"
         >
           <Plus className="w-4 h-4" />
           添加书签
-        </button>
+        </Button>
       </Card>
 
       <ConfirmModal

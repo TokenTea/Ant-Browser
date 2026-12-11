@@ -1,12 +1,35 @@
 package backend
 
 import (
+	"ant-chrome/backend/internal/browser"
+	"ant-chrome/backend/internal/config"
+	"ant-chrome/backend/internal/database"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+func newProxySourceTestApp(t *testing.T) *App {
+	t.Helper()
+	root := t.TempDir()
+	db, err := database.NewDB(filepath.Join(root, "app.db"))
+	if err != nil {
+		t.Fatalf("NewDB failed: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(); err != nil {
+		t.Fatalf("Migrate failed: %v", err)
+	}
+	app := NewApp(root)
+	app.db = db
+	app.config = config.DefaultConfig()
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	app.browserMgr.ProxyDAO = browser.NewSQLiteProxyDAO(db.GetConn())
+	return app
+}
 
 func newTestIDGenerator() func() string {
 	counter := 0
@@ -86,7 +109,6 @@ func TestBuildRefreshedProxyPoolNameMatchKeepsID(t *testing.T) {
 	newNode := testClashNode(t, "美国 01", map[string]interface{}{"type": "ss", "cipher": "aes-128-gcm", "password": "p1", "server": "5.6.7.8"})
 	meta := proxySourceMeta{SourceID: "src-1", SourceURL: "https://sub.example.com/list"}
 	pool := []BrowserProxy{testProxyRow("proxy-old-1", "美国 01", oldNode, "src-1")}
-	pool[0].PreferredKernel = "sing-box"
 
 	plan := buildRefreshedProxyPool(pool, meta, []clashNode{newNode}, nil, newTestIDGenerator(), time.Unix(1700000000, 0))
 
@@ -100,9 +122,6 @@ func TestBuildRefreshedProxyPoolNameMatchKeepsID(t *testing.T) {
 	if !strings.Contains(row.ProxyConfig, "5.6.7.8") {
 		t.Fatalf("配置未更新: %s", row.ProxyConfig)
 	}
-	if row.PreferredKernel != "sing-box" {
-		t.Fatalf("同协议刷新不应清空 preferred_kernel: %q", row.PreferredKernel)
-	}
 	if row.SourceMissing {
 		t.Fatal("匹配成功不应标记异常")
 	}
@@ -115,7 +134,6 @@ func TestBuildRefreshedProxyPoolCountryFallbackReplacesByID(t *testing.T) {
 	oldNode := testClashNode(t, "美国 旧", map[string]interface{}{"type": "trojan"})
 	meta := proxySourceMeta{SourceID: "src-1", SourceURL: "https://sub.example.com/list"}
 	pool := []BrowserProxy{testProxyRow("proxy-old-1", "美国 旧", oldNode, "src-1")}
-	pool[0].PreferredKernel = "mihomo"
 
 	newUS := testClashNode(t, "US-NewYork-07", map[string]interface{}{"type": "vless"})
 	newJP := testClashNode(t, "JP-01", map[string]interface{}{"type": "vless"})
@@ -131,9 +149,6 @@ func TestBuildRefreshedProxyPoolCountryFallbackReplacesByID(t *testing.T) {
 	}
 	if row.ProxyName != "US-NewYork-07" || !strings.Contains(row.ProxyConfig, "vless") {
 		t.Fatalf("应替换为同国家新节点: %s / %s", row.ProxyName, row.ProxyConfig)
-	}
-	if row.PreferredKernel != "" {
-		t.Fatalf("协议变化后 preferred_kernel 必须清空（跨栈指定会被拒绝）: %q", row.PreferredKernel)
 	}
 	if !containsProxyID(plan.merged, "proxy-new-1") && !containsProxyID(plan.merged, "proxy-new-2") {
 		t.Fatalf("JP 新节点应正常新增: %#v", plan.merged)
@@ -418,7 +433,7 @@ func TestSelectDueProxySourcesRespectsAutoRefresh(t *testing.T) {
 
 // 忽略名单同时被调度器读取与保存动作写入，必须无数据竞争（需在 go test -race 下验证）。
 func TestProxySourceIgnoredNamesConcurrentAccess(t *testing.T) {
-	app := newVirtualGroupHealthTestApp(t)
+	app := newProxySourceTestApp(t)
 	var wg sync.WaitGroup
 	for i := 0; i < 25; i++ {
 		wg.Add(1)
@@ -457,7 +472,7 @@ func TestSelectDueProxySourcesHonorsSourceInterval(t *testing.T) {
 // 端到端（真库）：导入写入的定时刷新间隔必须原样持久化；
 // 超过间隔的源到期补拉（懒加载），补拉刷新后不再重复到期。
 func TestProxySourceRefreshIntervalRoundTripAndDue(t *testing.T) {
-	app := newVirtualGroupHealthTestApp(t)
+	app := newProxySourceTestApp(t)
 	imported := []BrowserProxy{{
 		ProxyId:                "p1",
 		ProxyName:              "share 01",
@@ -505,7 +520,7 @@ func TestProxySourceRefreshIntervalRoundTripAndDue(t *testing.T) {
 // 更新管理弹窗的"编辑订阅源"：开关/间隔/拉取代理按 sourceId 批量落到该源所有行，
 // 其他源不受影响；间隔钳制到 [5,1440]；拉取代理必须存在。
 func TestBrowserProxyUpdateSourceConfig(t *testing.T) {
-	app := newVirtualGroupHealthTestApp(t)
+	app := newProxySourceTestApp(t)
 	imported := []BrowserProxy{
 		{ProxyId: "p1", ProxyName: "share 01", ProxyConfig: "ss://a", SourceID: "src-share", SourceURL: "https://s1", SourceAutoRefresh: false, SourceRefreshIntervalM: 0},
 		{ProxyId: "p2", ProxyName: "share 02", ProxyConfig: "ss://b", SourceID: "src-share", SourceURL: "https://s1", SourceAutoRefresh: true, SourceRefreshIntervalM: 30},

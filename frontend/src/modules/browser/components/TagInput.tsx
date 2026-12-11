@@ -95,7 +95,7 @@ export function TagInput({ value, onChange, suggestions = [], placeholder = '输
   return (
     <div ref={wrapRef} className="tag-input-wrap relative">
       <div
-        className="min-h-9 flex flex-wrap gap-1.5 items-center px-3 py-1.5 rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] cursor-text focus-within:border-[var(--color-accent)] transition-colors"
+        className="min-h-9 flex flex-wrap gap-1.5 items-center px-3 py-1.5 rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] cursor-text focus-within:border-[#2563EB] focus-within:ring-2 focus-within:ring-[#2563EB]/20 transition-colors"
         onClick={() => inputRef.current?.focus()}
       >
         {value.map(tag => (
@@ -120,14 +120,14 @@ export function TagInput({ value, onChange, suggestions = [], placeholder = '输
           onKeyDown={handleKeyDown}
           onFocus={() => setShowSuggestions(true)}
           placeholder={value.length === 0 ? placeholder : ''}
-          className="flex-1 min-w-24 bg-transparent text-sm text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none"
+          className="flex-1 min-w-24 bg-transparent text-[14px] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none"
         />
       </div>
 
       {open && position && createPortal(
         <div
           data-tag-input-dropdown
-          className="fixed z-[9999] max-h-56 overflow-auto rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] shadow-lg"
+          className="fixed z-[9999] max-h-56 overflow-auto rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] shadow-[var(--shadow-md)]"
           style={{ left: position.left, top: position.top, width: position.width }}
         >
           {filtered.slice(0, 8).map(s => (

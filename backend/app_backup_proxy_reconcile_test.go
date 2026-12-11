@@ -33,12 +33,6 @@ func TestBackupReconcileProxyReferencesWithDatabaseImportsAndRemapsProxies(t *te
 		ProfileId: "profile-1",
 		ProxyId:   "source-proxy",
 	}}
-	cfg.Browser.ProxyVirtualGroups = []config.BrowserProxyVirtualGroup{{
-		GroupId:         "virtual-1",
-		GroupName:       "mixed-pool",
-		SelectedProxyId: "source-proxy",
-		MemberProxyIds:  []string{"source-proxy", "new-proxy"},
-	}}
 
 	app := NewApp(root)
 	app.config = cfg
@@ -69,9 +63,5 @@ func TestBackupReconcileProxyReferencesWithDatabaseImportsAndRemapsProxies(t *te
 	}
 	if got := cfg.Browser.Profiles[0].ProxyId; got != "target-proxy" {
 		t.Fatalf("profile proxy ID = %q, want target-proxy", got)
-	}
-	group := cfg.Browser.ProxyVirtualGroups[0]
-	if len(group.MemberProxyIds) != 2 || group.MemberProxyIds[0] != "target-proxy" || group.MemberProxyIds[1] != "new-proxy" || group.SelectedProxyId != "target-proxy" {
-		t.Fatalf("virtual group proxy references = %#v, selected %q", group.MemberProxyIds, group.SelectedProxyId)
 	}
 }

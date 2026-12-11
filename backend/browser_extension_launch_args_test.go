@@ -8,7 +8,7 @@ import (
 
 func TestBuildBrowserLaunchArgsLoadsExtensionsFromStartupFlags(t *testing.T) {
 	paths := []string{`D:\data\extensions\aaa`, `D:\data\extensions\bbb`}
-	args := buildBrowserLaunchArgs("profile-dir", 9222, "direct://", nil, nil, nil, paths, nil, false)
+	args := buildBrowserLaunchArgs("profile-dir", "direct://", nil, nil, nil, paths, nil, false)
 
 	want := "--load-extension=" + strings.Join(paths, ",")
 	if !slices.Contains(args, want) {
@@ -23,7 +23,7 @@ func TestBuildBrowserLaunchArgsLoadsExtensionsFromStartupFlags(t *testing.T) {
 }
 
 func TestBuildBrowserLaunchArgsOmitsLoadExtensionWithoutPlugins(t *testing.T) {
-	args := buildBrowserLaunchArgs("profile-dir", 9222, "direct://", nil, nil, nil, nil, nil, false)
+	args := buildBrowserLaunchArgs("profile-dir", "direct://", nil, nil, nil, nil, nil, false)
 	for _, arg := range args {
 		if strings.HasPrefix(arg, "--load-extension") {
 			t.Fatalf("args = %#v, must not load extensions when none are configured", args)
@@ -31,18 +31,11 @@ func TestBuildBrowserLaunchArgsOmitsLoadExtensionWithoutPlugins(t *testing.T) {
 	}
 }
 
-func TestBuildBrowserLaunchArgsOmitsRemoteDebugWhenDisabled(t *testing.T) {
-	args := buildBrowserLaunchArgs("profile-dir", 0, "direct://", nil, nil, nil, nil, nil, false)
+func TestBuildBrowserLaunchArgsNeverIncludesRemoteDebugFlags(t *testing.T) {
+	args := buildBrowserLaunchArgs("profile-dir", "direct://", nil, nil, nil, nil, nil, false)
 	for _, arg := range args {
-		if strings.HasPrefix(arg, "--remote-debugging-port=") {
-			t.Fatalf("args = %#v, remote debug should be omitted when port is disabled", args)
+		if strings.HasPrefix(strings.ToLower(arg), "--remote-debugging") {
+			t.Fatalf("args = %#v, must never include remote debugging flags", args)
 		}
-	}
-}
-
-func TestBuildBrowserLaunchArgsIncludesRemoteDebugWhenEnabled(t *testing.T) {
-	args := buildBrowserLaunchArgs("profile-dir", 9222, "direct://", nil, nil, nil, nil, nil, false)
-	if !slices.Contains(args, "--remote-debugging-port=9222") {
-		t.Fatalf("args = %#v, want remote debug port", args)
 	}
 }

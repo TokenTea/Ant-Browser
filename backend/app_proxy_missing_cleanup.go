@@ -4,16 +4,14 @@ import (
 	"fmt"
 	"strings"
 
-	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/logger"
 )
 
 // 异常节点被跳过的原因：仍被实例绑定或虚拟分组引用时不允许自动删除，
 // 否则实例会变成悬空绑定（只能靠配置快照启动），分组也会静默少成员。
 const (
-	proxyMissingSkipInstance     = "instance"
-	proxyMissingSkipVirtualGroup = "virtual_group"
-	proxyMissingSkipFetchProxy   = "fetch_proxy"
+	proxyMissingSkipInstance   = "instance"
+	proxyMissingSkipFetchProxy = "fetch_proxy"
 )
 
 // ProxyMissingCleanupSkip 清理异常节点时被跳过的行及引用来源。
@@ -53,8 +51,8 @@ func (a *App) BrowserProxyCleanupMissing(sourceId string, dryRun bool) (ProxyMis
 	defer a.proxySourceRefreshMu.Unlock()
 
 	pool := a.getLatestProxies()
-	instanceRefs, groupRefs, fetchRefs := a.collectProxyMissingReferences(pool)
-	remaining, result := planProxyMissingCleanup(pool, sourceId, instanceRefs, groupRefs, fetchRefs)
+	instanceRefs, fetchRefs := a.collectProxyMissingReferences(pool)
+	remaining, result := planProxyMissingCleanup(pool, sourceId, instanceRefs, fetchRefs)
 	result.SourceId = sourceId
 	result.DryRun = dryRun
 
@@ -86,7 +84,6 @@ func planProxyMissingCleanup(
 	pool []BrowserProxy,
 	sourceId string,
 	instanceRefs map[string]string,
-	groupRefs map[string]string,
 	fetchRefs map[string]string,
 ) ([]BrowserProxy, ProxyMissingCleanupResult) {
 	result := ProxyMissingCleanupResult{Skipped: []ProxyMissingCleanupSkip{}}
@@ -116,14 +113,6 @@ func planProxyMissingCleanup(
 			remaining = append(remaining, row)
 			continue
 		}
-		if name, ok := groupRefs[key]; ok {
-			result.Skipped = append(result.Skipped, ProxyMissingCleanupSkip{
-				ProxyId: row.ProxyId, ProxyName: row.ProxyName, SourceId: row.SourceID,
-				Reason: proxyMissingSkipVirtualGroup, Detail: name,
-			})
-			remaining = append(remaining, row)
-			continue
-		}
 		if name, ok := fetchRefs[key]; ok {
 			result.Skipped = append(result.Skipped, ProxyMissingCleanupSkip{
 				ProxyId: row.ProxyId, ProxyName: row.ProxyName, SourceId: row.SourceID,
@@ -141,9 +130,8 @@ func planProxyMissingCleanup(
 // 分组引用必须用 ExpandProxyVirtualGroup 展开：成员既可能来自 MemberProxyIds，
 // 也可能来自 MemberGroupNames（按代理分组名批量纳入），只查前者会漏判。
 // 拉取代理同样必须收集：定时/手动刷新都用它建客户端，删掉会让订阅彻底刷不动。
-func (a *App) collectProxyMissingReferences(proxies []BrowserProxy) (instanceRefs map[string]string, groupRefs map[string]string, fetchRefs map[string]string) {
+func (a *App) collectProxyMissingReferences(proxies []BrowserProxy) (instanceRefs map[string]string, fetchRefs map[string]string) {
 	instanceRefs = make(map[string]string)
-	groupRefs = make(map[string]string)
 	fetchRefs = make(map[string]string)
 
 	for _, row := range proxies {
@@ -188,29 +176,6 @@ func (a *App) collectProxyMissingReferences(proxies []BrowserProxy) (instanceRef
 		instanceRefs[key] = label
 	}
 	a.browserMgr.Mutex.Unlock()
-
-	for _, group := range a.BrowserProxyVirtualGroupList() {
-		name := strings.TrimSpace(group.GroupName)
-		if name == "" {
-			name = strings.TrimSpace(group.GroupId)
-		}
-		addRef := func(proxyID string) {
-			key := strings.ToLower(strings.TrimSpace(proxyID))
-			if key == "" {
-				return
-			}
-			if _, exists := groupRefs[key]; exists {
-				return
-			}
-			groupRefs[key] = name
-		}
-		resolved := browser.ResolveProxyVirtualGroup(group, proxies)
-		for _, member := range browser.ExpandProxyVirtualGroup(resolved, proxies) {
-			addRef(member.ProxyId)
-		}
-		addRef(resolved.SelectedProxyId)
-		addRef(resolved.PreferredProxyId)
-	}
 	return
 }
 

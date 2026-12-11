@@ -22,25 +22,11 @@ type IPHealthConfig struct {
 	Timeout time.Duration
 }
 
-// FetchDefaultIPHealthInfo 使用传入的检测目标查询出口 IP 健康信息。
-// 返回值为第三方接口原始 JSON（map 形式），不做本地评分计算。
-func FetchDefaultIPHealthInfo(
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-) (map[string]interface{}, error) {
-	return FetchIPHealthInfo(proxyId, proxies, xrayMgr, singboxMgr, nil, nil, config.BrowserConnectorXray, nil)
-}
-
+// FetchIPHealthInfo queries exit IP health info through the proxy or chain.
 func FetchIPHealthInfo(
 	proxyId string,
 	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
+	mihomoMgr *MihomoManager,
 	cfg *IPHealthConfig,
 ) (map[string]interface{}, error) {
 	if cfg == nil {
@@ -61,10 +47,6 @@ func FetchIPHealthInfo(
 		"_targetUrl": targetURL,
 		"_parser":    parser,
 	}
-	if targetURL == "" {
-		meta["error"] = "IP 健康检测目标 URL 为空"
-		return meta, fmt.Errorf("IP 健康检测目标 URL 为空")
-	}
 
 	src := resolveProxyConfig("", proxies, proxyId)
 	if src == "" {
@@ -72,7 +54,7 @@ func FetchIPHealthInfo(
 		return meta, fmt.Errorf("未找到代理配置")
 	}
 
-	client, releaseClient, err := buildIPHealthHTTPClient(src, proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, timeout)
+	client, releaseClient, err := buildProbeHTTPClientContext(context.Background(), src, proxyId, proxies, mihomoMgr, timeout)
 	if err != nil {
 		meta["error"] = err.Error()
 		return meta, fmt.Errorf("创建 IP 健康检测客户端失败（source=%s）: %w", source, err)
@@ -154,20 +136,6 @@ func mapString(data map[string]interface{}, key string) string {
 		return text
 	}
 	return fmt.Sprint(value)
-}
-
-func buildIPHealthHTTPClient(
-	src string,
-	proxyId string,
-	proxies []config.BrowserProxy,
-	xrayMgr *XrayManager,
-	singboxMgr *SingBoxManager,
-	clashMgr *ClashManager,
-	mieruMgr *MieruManager,
-	connectorType string,
-	timeout time.Duration,
-) (*http.Client, func(), error) {
-	return buildProbeHTTPClientContext(context.Background(), src, proxyId, proxies, xrayMgr, singboxMgr, clashMgr, mieruMgr, connectorType, timeout)
 }
 
 func resolveIPHealthSource(cfg *IPHealthConfig, targetURL string) string {

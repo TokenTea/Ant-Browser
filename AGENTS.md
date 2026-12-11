@@ -2,44 +2,18 @@
 
 AI Agent 在本仓库工作的基础约束。优先级：用户当轮指令 > 本文 > Agent 默认偏好。
 
-<!-- ant-ready-start-skills:start -->
+## 仓库核心规范入口
 
-## Shared Local Skills
+- **产品定位与内核边界**：详见 `docs/product-vision-and-fingerprint-strategy.md`。
+- **桌面 GUI 设计合约**：详见根目录 `DESIGN.md`（单一精调浅色专业桌面主题、Anti-Slop 负向清单、视口与信息密度规范，优先遵循其约束）。
+- **代理引擎规范**：全平台统一精简为 Windows 单进程 Mihomo 代理引擎（运行目录下 `bin/mihomo.exe`，`browser.mihomo_binary_path` 覆盖，统一由内建 Mihomo 实例承载全协议代理与 `chain://hopId1,hopId2,...` 多跳链式代理 `dialer-proxy`）。实例启动、测速、真实连通性、IP 健康、预热与代理下载均经由当前 Mihomo 进程执行；历史 `xray`/`sing-box` 与独立内置 `metacubex/mihomo` Go 库链路已移除，禁止重新引入双连接栈或虚构多端包体。
 
-Use the shared local skills below when the task matches their scope:
+## 产品定位与开发红线
 
-- `page-style-linear-flow`: `D:\code\open_source\ant-ready-start\skills\page-style-linear-flow\SKILL.md`
-- `ui-ux-pro-max`: `D:\code\open_source\ant-ready-start\skills\ui-ux-pro-max\SKILL.md`
-- `frontend-skill`: `D:\code\open_source\ant-ready-start\skills\frontend-skill\SKILL.md`
-- `create-plan`: `D:\code\open_source\ant-ready-start\skills\create-plan\SKILL.md`
-- `create-plan-doc`: `D:\code\open_source\ant-ready-start\skills\create-plan-doc\SKILL.md`
-
-Apply it for frontend page design or refactors involving pages, admin panels, forms, tables, dashboards, detail views, wizards, modal/drawer placement, or multi-step flows.
-
-Apply `ui-ux-pro-max` for broader UI/UX design work involving visual direction, design-system shaping, palette and typography selection, component styling, landing pages, dashboards, and cross-stack interface generation when linear-flow rules alone are not enough.
-
-Apply `frontend-skill` when the task needs stronger frontend art direction, visual hierarchy, landing-page composition, sparse premium layouts, image-led sections, or restrained motion design.
-
-Apply `create-plan` when the user explicitly asks for a plan, task breakdown, implementation roadmap, rollout outline, or a step-by-step execution plan before coding.
-
-Apply `create-plan-doc` when the user explicitly asks for a plan that should also be saved into the repository as a markdown document under `docs/plan`.
-
-Core expectations:
-
-- Keep each page focused on one primary responsibility.
-- Do not mix operational tables and submit forms on the same screen.
-- Use modal/drawer for short low-risk forms; use a dedicated page or wizard for complex flows.
-- Remove filler copy, repeated headings, decorative cards, and meaningless whitespace.
-- Keep the next action obvious and preserve predictable back/cancel/save behavior.
-- 代理连接必须遵守两套连接栈规则，详见 `docs/proxy-connector-stacks.md`：`browser.default_connector_type=xray` 表示 Xray + sing-box 组合栈，Xray 负责 vmess/vless/trojan/shadowsocks/链式代理等，sing-box 负责 hysteria2/tuic/anytls 等协议；`browser.default_connector_type=mihomo` 表示独立 Mihomo 栈。实例启动、测速、真实连通性、IP 健康、预热和代理下载都必须按当前连接栈执行，不允许在 `xray` 组合栈和 `mihomo` 栈之间自动混用；不要把 sing-box 协议误判成“xray 不支持”。
-- For detailed UI checks, selectively read `D:\code\open_source\ant-ready-start\skills\page-style-linear-flow\references\checklist.md`.
-
-These shared skill instructions supplement project-specific rules in this `AGENTS.md`; keep more specific project rules authoritative for this repository.
-
-<!-- ant-ready-start-skills:end -->
-
-
-
+- **产品定位与独立维护**：本仓库已确立**完全独立维护**（不再同步上游 `black-ant/Ant-Browser`），目标是打造真实、宿主环境彻底隔离（如中文 / 日文宿主机稳定呈现纯美区特征）、用户画像长期稳定一致的多开指纹浏览器，详见 `docs/product-vision-and-fingerprint-strategy.md`。
+- **100% 零 CDP 红线**：已彻底移除自动化脚本、Launch Server 与任何 `--remote-debugging-port` / CDP 链路；禁止任何代码重新引入远程调试端口注入、CDP 连接或隐蔽调试接口。
+- **宿主隔离与内核能力边界**：新增或调整指纹参数时必须核对当前内核实际支持度（`backend/fingerprint_capabilities.json`），不依赖空开关；严防宿主语言、时区、区域或本地回调穿透到目标地区画像。
+- **GUI 与单一主题红线**：前端必须严格遵循 `DESIGN.md`，作为精密原生桌面工作台设计（非 Web 网页），保持单一精调浅色主题，严禁多皮肤切换、卡片嵌套和营销式大留白。
 
 ## 沟通
 

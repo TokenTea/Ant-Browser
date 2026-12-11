@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp, HelpCircle, RefreshCw } from 'lucide-react'
-import { Button, ConfirmModal, FormItem, Input, Modal, Select, Switch, Textarea } from '../../../shared/components'
+import { Button, Combobox, ConfirmModal, FormItem, Input, Modal, Select, Switch, Textarea } from '../../../shared/components'
 import {
   type FingerprintConfig,
   FINGERPRINT_PRESETS,
@@ -211,61 +211,21 @@ interface FingerprintSectionProps {
 
 function FingerprintSection({ title, children }: FingerprintSectionProps) {
   return (
-    <section className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-subtle)] p-4 shadow-[var(--shadow-xs)] space-y-4">
-      <h4 className="text-xs font-medium text-[var(--color-text-muted)] uppercase tracking-wide">{title}</h4>
+    <section className="rounded-[8px] border border-[var(--color-border-muted)] bg-[#F9FAFB] p-4 space-y-4">
+      <h4 className="text-[12px] font-semibold text-[var(--color-text-muted)] tracking-wide">{title}</h4>
       {children}
     </section>
   )
 }
 
 function EditableOptionInput({ value, onChange, options, placeholder }: EditableOptionInputProps) {
-  const [open, setOpen] = useState(false)
-  const query = value.trim().toLowerCase()
-  const visibleOptions = options.filter(option => {
-    if (!query) return true
-    return option.value.toLowerCase().includes(query) || option.label.toLowerCase().includes(query)
-  })
-
   return (
-    <div className="relative">
-      <Input
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
-        placeholder={placeholder}
-        className="pr-9"
-      />
-      <button
-        type="button"
-        className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
-        onMouseDown={e => e.preventDefault()}
-        onClick={() => setOpen(current => !current)}
-      >
-        <ChevronDown className="h-4 w-4" />
-      </button>
-      {open && (
-        <div className="absolute z-20 mt-1 max-h-56 w-full overflow-auto rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] shadow-lg">
-          {visibleOptions.map(option => (
-            <button
-              key={option.value}
-              type="button"
-              className="block w-full px-3 py-2 text-left text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
-              onMouseDown={e => e.preventDefault()}
-              onClick={() => {
-                onChange(option.value)
-                setOpen(false)
-              }}
-            >
-              {option.label}
-            </button>
-          ))}
-          {!visibleOptions.length && (
-            <div className="px-3 py-2 text-sm text-[var(--color-text-muted)]">可直接使用自定义值</div>
-          )}
-        </div>
-      )}
-    </div>
+    <Combobox
+      value={value}
+      onChange={onChange}
+      options={options}
+      placeholder={placeholder}
+    />
   )
 }
 
@@ -490,15 +450,15 @@ export function FingerprintPanel({ value, onChange }: FingerprintPanelProps) {
           </FormItem>
         </div>
 
-        <div className="rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-surface)] p-3 space-y-3">
+        <div className="pt-2 border-t border-[var(--color-border-muted)] space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <div className="text-sm font-medium text-[var(--color-text-primary)]">禁用某项伪装</div>
-            <div className="text-xs text-[var(--color-text-muted)]">关闭开关 = 保持伪装</div>
+            <div className="text-[14px] font-medium text-[var(--color-text-primary)]">禁用某项伪装</div>
+            <div className="text-[12px] text-[var(--color-text-muted)]">关闭开关 = 保持伪装</div>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
             {SPOOFING_OPTIONS.map(option => (
-              <label key={option.value} className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-subtle)] px-3 py-2 text-sm text-[var(--color-text-primary)]">
-                <span>禁用 {option.label}</span>
+              <label key={option.value} className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] px-3 py-2 text-[13px] text-[var(--color-text-primary)]">
+                <span className="truncate">禁用 {option.label}</span>
                 <Switch
                   checked={(config.disableSpoofing ?? []).includes(option.value)}
                   onChange={checked => toggleDisableSpoofing(option.value, checked)}
@@ -509,36 +469,37 @@ export function FingerprintPanel({ value, onChange }: FingerprintPanelProps) {
         </div>
       </FingerprintSection>
 
-      <div className="border border-[var(--color-border)] rounded-lg overflow-hidden">
-        <button
-          type="button"
-          className="w-full flex items-center justify-between px-4 py-2.5 text-sm text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] transition-colors"
-          onClick={() => setAdvancedOpen(v => !v)}
-        >
-          <span className="inline-flex items-center gap-2">
-            <span>高级模式（原始参数）</span>
-            <span
-              role="button"
-              tabIndex={0}
-              className="inline-flex h-5 w-5 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
-              onClick={event => {
-                event.stopPropagation()
-                setAdvancedHelpOpen(true)
-              }}
-              onKeyDown={event => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  setAdvancedHelpOpen(true)
-                }
-              }}
+      <div className="border border-[var(--color-border-muted)] rounded-[8px] overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 text-[14px] text-[var(--color-text-primary)] hover:bg-[#F9FAFB] transition-colors">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              className="text-left font-medium"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen(v => !v)}
+            >
+              <span>高级模式（原始参数）</span>
+            </button>
+            <button
+              type="button"
+              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
+              onClick={() => setAdvancedHelpOpen(true)}
               aria-label="查看原始参数使用方式"
+              title="查看原始参数使用方式"
             >
               <HelpCircle className="h-4 w-4" />
-            </span>
-          </span>
-          {advancedOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-        </button>
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            aria-label={advancedOpen ? '收起高级模式' : '展开高级模式'}
+            onClick={() => setAdvancedOpen(v => !v)}
+            className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
+          >
+            {advancedOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </button>
+        </div>
         {advancedOpen && (
           <div className="px-4 pb-4 pt-2 border-t border-[var(--color-border)]">
             <p className="text-xs text-[var(--color-text-muted)] mb-2">未建模参数会保留；本地实测无效的旧版细项保存时移除。</p>

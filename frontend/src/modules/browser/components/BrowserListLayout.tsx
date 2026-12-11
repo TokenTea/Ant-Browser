@@ -1,7 +1,20 @@
 import { Link } from 'react-router-dom'
-import { Archive, CheckCircle, ChevronRight, ChevronUp, Edit2, LayoutGrid, List, Play, Plus, RefreshCw, Sliders, Star, Trash2, Upload, XCircle } from 'lucide-react'
+import { CheckCircle, ChevronDown, ChevronRight, ChevronUp, Edit2, LayoutGrid, List, Plus, RefreshCw, Sliders, Star, Trash2, Upload, XCircle } from 'lucide-react'
 
-import { Button, Card, FormItem, Input, Modal, Switch, Table, Textarea } from '../../../shared/components'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FormItem,
+  Input,
+  Modal,
+  PageHeader,
+  Switch,
+  Table,
+  Textarea,
+} from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components/Table'
 
 import type { BrowserCore, BrowserCoreInput, BrowserGroupWithCount, BrowserProxy, BrowserSettings } from '../types'
@@ -51,104 +64,121 @@ export function BrowserListHeader({
   importingProfiles = false,
   onViewModeChange,
 }: BrowserListHeaderProps) {
-  const statItems = [
-    { label: '总数', value: profileCount },
-    { label: '运行', value: runningCount },
-    { label: '停止', value: Math.max(0, profileCount - runningCount) },
-  ]
+  const stoppedCount = Math.max(0, profileCount - runningCount)
 
   return (
-    <Card padding="none" className="shadow-[var(--shadow-sm)]">
-      <div className="flex flex-col gap-3 px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-          <h1 className="shrink-0 text-xl font-semibold text-[var(--color-text-primary)]">实例列表</h1>
-          <div className="flex flex-wrap items-center gap-2">
-            {statItems.map((item) => (
-              <div
-                key={item.label}
-                className="inline-flex h-7 items-center gap-2 rounded-[6px] bg-[var(--color-bg-muted)] px-2.5 text-sm"
-              >
-                <span className="text-[var(--color-text-muted)]">{item.label}</span>
-                <span className="font-semibold text-[var(--color-text-primary)]">{item.value}</span>
-              </div>
-            ))}
-            {filteredProfileCount !== profileCount && (
-              <div className="inline-flex h-7 items-center gap-2 rounded-[6px] bg-[var(--color-accent)]/10 px-2.5 text-sm">
-                <span className="text-[var(--color-text-muted)]">筛选</span>
-                <span className="font-semibold text-[var(--color-accent)]">{filteredProfileCount}</span>
-              </div>
-            )}
-          </div>
+    <PageHeader
+      title="实例列表"
+      meta={(
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[var(--color-text-secondary)]">
+          <span>
+            共 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{profileCount}</span> 个实例
+          </span>
+          <span className="text-[var(--color-border-default)]">·</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${runningCount > 0 ? 'bg-[#059669]' : 'bg-[#98A2B3]'}`} />
+            <span>运行中</span>
+            <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{runningCount}</span>
+          </span>
+          {stoppedCount > 0 && (
+            <>
+              <span className="text-[var(--color-border-default)]">·</span>
+              <span>
+                停止 <span className="font-mono-data font-medium text-[var(--color-text-primary)]">{stoppedCount}</span>
+              </span>
+            </>
+          )}
+          {filteredProfileCount !== profileCount && (
+            <>
+              <span className="text-[var(--color-border-default)]">·</span>
+              <span className="text-[#2563EB]">
+                筛选出 <span className="font-mono-data font-semibold">{filteredProfileCount}</span>
+              </span>
+            </>
+          )}
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 xl:justify-end">
-          <Button variant="secondary" size="sm" onClick={onToggleHeaderCollapsed}>
+      )}
+      actions={(
+        <>
+          <Button
+            variant="secondary"
+            onClick={onToggleHeaderCollapsed}
+            title={headerCollapsed ? '展开筛选' : '收起筛选'}
+          >
             {headerCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            {headerCollapsed ? '展开筛选' : '收起筛选'}
+            筛选
           </Button>
-          <Button variant="secondary" size="sm" onClick={onRefresh}>
+          <Button variant="secondary" onClick={onRefresh}>
             <RefreshCw className="w-4 h-4" />刷新
           </Button>
-          <Button variant="secondary" size="sm" onClick={onOpenSettings}>
-            <Sliders className="w-4 h-4" />基础配置
-          </Button>
-          <Button variant="secondary" size="sm" onClick={onOpenTrash}>
-            <Trash2 className="w-4 h-4" />回收站
-          </Button>
-          <Button variant="secondary" size="sm" onClick={onImportProfiles} loading={importingProfiles}>
-            <Upload className="w-4 h-4" />导入实例
-          </Button>
-          <Link to="/system/backup">
-            <Button variant="secondary" size="sm" title="打开全局备份与恢复">
-              <Archive className="w-4 h-4" />全局备份
-            </Button>
-          </Link>
 
-          <div className="flex h-7 items-center rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-bg-secondary)] p-0.5" role="group" aria-label="视图切换">
-            <button
-              type="button"
-              aria-label="卡片视图"
-              aria-pressed={viewMode === 'card'}
-              className={`flex h-full w-7 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${viewMode === 'card' ? 'bg-[var(--color-bg-surface)] text-[var(--color-accent)] shadow-sm' : ''}`}
-              onClick={() => onViewModeChange('card')}
-              title="卡片视图"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">
+                <span>更多</span>
+                <ChevronDown className="w-4 h-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                disabled={importingProfiles}
+                onSelect={() => onImportProfiles()}
+              >
+                <Upload className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>{importingProfiles ? '导入中...' : '导入实例'}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onOpenSettings()}>
+                <Sliders className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>基础配置</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onOpenTrash()}>
+                <Trash2 className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>回收站</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <div className="flex h-9 items-center rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-1" role="group" aria-label="视图切换">
             <button
               type="button"
               aria-label="表格视图"
               aria-pressed={viewMode === 'table'}
-              className={`flex h-full w-7 items-center justify-center rounded-[4px] text-[var(--color-text-muted)] transition-colors hover:text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] ${viewMode === 'table' ? 'bg-[var(--color-bg-surface)] text-[var(--color-accent)] shadow-sm' : ''}`}
+              className={`flex h-full w-7 items-center justify-center rounded-[4px] transition-colors ${viewMode === 'table' ? 'bg-[#F0F2F5] text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'}`}
               onClick={() => onViewModeChange('table')}
               title="表格视图"
             >
               <List className="w-4 h-4" />
             </button>
+            <button
+              type="button"
+              aria-label="卡片视图"
+              aria-pressed={viewMode === 'card'}
+              className={`flex h-full w-7 items-center justify-center rounded-[4px] transition-colors ${viewMode === 'card' ? 'bg-[#F0F2F5] text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'}`}
+              onClick={() => onViewModeChange('card')}
+              title="卡片视图"
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
           </div>
 
-          <span className="mx-1 hidden h-5 w-px bg-[var(--color-border-muted)] sm:block" />
           <Link to="/browser/edit/new" className="shrink-0">
-            <Button size="sm">
-              <Play className="w-4 h-4" />新建配置
+            <Button>
+              <Plus className="w-4 h-4" />新建实例
             </Button>
           </Link>
-        </div>
-      </div>
-
-      {!headerCollapsed && (
-        <div className="border-t border-[var(--color-border-muted)] px-4 py-3">
-          <InstanceFilterBar
-            filters={filters}
-            onChange={onFiltersChange}
-            proxies={proxies}
-            cores={cores}
-            allTags={allTags}
-            groups={groups}
-          />
-        </div>
+        </>
       )}
-    </Card>
+      toolbar={!headerCollapsed ? (
+        <InstanceFilterBar
+          filters={filters}
+          onChange={onFiltersChange}
+          proxies={proxies}
+          cores={cores}
+          allTags={allTags}
+          groups={groups}
+        />
+      ) : undefined}
+    />
   )
 }
 
@@ -197,23 +227,23 @@ export function BrowserListSettingsModal({
     {
       key: 'isDefault',
       title: '默认',
-      render: (value) => (value ? <Star className="w-4 h-4 text-yellow-500 fill-yellow-500" /> : null),
+      render: (value) => (value ? <Star className="w-4 h-4 text-[#D97706] fill-[#D97706]" /> : null),
     },
     {
       key: 'actions',
       title: '操作',
       align: 'right',
       render: (_, record) => (
-        <div className="flex justify-end gap-1">
+        <div className="inline-flex items-center justify-end gap-1">
           {!record.isDefault && (
-            <Button size="sm" variant="ghost" onClick={() => onSetDefaultCore(record.coreId)} title="设为默认">
+            <Button size="icon-sm" variant="ghost" onClick={() => onSetDefaultCore(record.coreId)} title="设为默认">
               <Star className="w-4 h-4" />
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={() => onEditCore(record)} title="编辑">
+          <Button size="icon-sm" variant="ghost" onClick={() => onEditCore(record)} title="编辑">
             <Edit2 className="w-4 h-4" />
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => onDeleteCore(record.coreId)} title="删除">
+          <Button size="icon-sm" variant="ghost" onClick={() => onDeleteCore(record.coreId)} title="删除" className="text-[#DC2626] hover:bg-[#FEF2F2]">
             <Trash2 className="w-4 h-4" />
           </Button>
         </div>
@@ -226,7 +256,7 @@ export function BrowserListSettingsModal({
       open={open}
       onClose={onClose}
       title="基础配置"
-      width="700px"
+      size="lg"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -237,16 +267,16 @@ export function BrowserListSettingsModal({
       <div className="space-y-4">
         <div>
           <div className="flex items-center justify-between mb-2">
-            <span className="text-sm font-medium text-[var(--color-text-primary)]">内核管理</span>
+            <span className="text-[14px] font-medium text-[var(--color-text-primary)]">内核管理</span>
             <div className="flex gap-2">
               <Button size="sm" onClick={onAddCore}>
                 <Plus className="w-4 h-4" />新增内核
               </Button>
             </div>
           </div>
-          <Card padding="none">
-            <Table columns={coreColumns} data={cores} rowKey="coreId" />
-          </Card>
+          <div className="overflow-hidden rounded-[8px] border border-[var(--color-border-muted)]">
+            <Table columns={coreColumns} data={cores} rowKey="coreId" maxHeight="none" />
+          </div>
         </div>
 
         <FormItem label="用户数据根目录">
@@ -321,7 +351,7 @@ export function BrowserListSettingsModal({
               }}
               className="w-32"
             />
-            <span className="text-sm text-[var(--color-text-muted)]">个（0 = 不限制）</span>
+            <span className="shrink-0 whitespace-nowrap text-[14px] text-[var(--color-text-muted)]">个（0 = 不限制）</span>
           </div>
         </FormItem>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
@@ -385,7 +415,7 @@ export function BrowserCoreEditorModal({
       open={open}
       onClose={onClose}
       title={coreForm.coreId ? '编辑内核' : '新增内核'}
-      width="500px"
+      size="md"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
@@ -407,7 +437,7 @@ export function BrowserCoreEditorModal({
               value={coreForm.corePath}
               onChange={(event) => onCoreFormChange({ corePath: event.target.value })}
               placeholder="chrome 或 D:/browsers/chrome-120"
-              className="flex-1"
+              className="flex-1 min-w-0"
             />
             <Button variant="secondary" onClick={onValidate}>验证</Button>
           </div>

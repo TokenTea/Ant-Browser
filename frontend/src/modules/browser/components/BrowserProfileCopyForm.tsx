@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { FormItem, Input } from '../../../shared/components'
+import { Checkbox, FormItem, Input } from '../../../shared/components'
 import {
   BROWSER_PROFILE_AUTOMATION_TARGET_OPTIONS,
   isBrowserProfileCopyOptionsValid,
@@ -111,7 +111,7 @@ export function BrowserProfileCopyForm({
         </div>
 
         {copyOptions.mode === 'auto_fingerprint' ? (
-          <div className="rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-4">
+          <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] p-4">
             <FormItem
               label={
                 <span className="flex items-center justify-between gap-3">
@@ -125,8 +125,9 @@ export function BrowserProfileCopyForm({
                 {BROWSER_PROFILE_AUTOMATION_TARGET_OPTIONS.map((option) => {
                   const checked = copyOptions.automationTargets.includes(option.value)
                   return (
-                    <label
+                    <div
                       key={option.value}
+                      onClick={() => toggleAutomationTarget(option.value)}
                       className={clsx(
                         'flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border px-3 py-3 transition-colors',
                         checked
@@ -134,11 +135,12 @@ export function BrowserProfileCopyForm({
                           : 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)] hover:border-[var(--color-border-strong)]',
                       )}
                     >
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-4 w-4 shrink-0 rounded border-[var(--color-border-strong)] text-black focus:ring-black"
+                      <Checkbox
                         checked={checked}
                         onChange={() => toggleAutomationTarget(option.value)}
+                        onClick={e => e.stopPropagation()}
+                        aria-label={option.label}
+                        className="mt-0.5"
                       />
                       <span className="min-w-0">
                         <span className="block text-sm font-medium leading-5 text-[var(--color-text-primary)]">
@@ -148,13 +150,18 @@ export function BrowserProfileCopyForm({
                           {option.detail}
                         </span>
                       </span>
-                    </label>
+                    </div>
                   )
                 })}
               </div>
             </FormItem>
           </div>
-        ) : null}
+        ) : (
+          <div className="rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] p-4 text-[13px] text-[#475467] space-y-1.5">
+            <p className="font-medium text-[#101828]">直接复制保留范围</p>
+            <p>将完整继承源实例的代理绑定、指纹参数、扩展插件、书签与基础配置（并自动分配新的存储目录与快捷码）。</p>
+          </div>
+        )}
       </div>
     </div>
   )

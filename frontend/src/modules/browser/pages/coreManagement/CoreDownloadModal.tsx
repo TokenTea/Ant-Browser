@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { Button, FormItem, Input, Modal, toast } from '../../../../shared/components'
+import { Button, FormItem, Input, Modal, Select, toast } from '../../../../shared/components'
 import { BrowserOpenURL } from '../../../../wailsjs/runtime/runtime'
 import type { BrowserProxy } from '../../types'
 import type { CoreDownloadForm, CoreDownloadProgress } from '../coreManagement.types'
@@ -52,7 +52,8 @@ export function CoreDownloadModal({
       open={open}
       onClose={handleClose}
       title={isRedownload ? '重新下载内核' : '下载内核'}
-      width="480px"
+      size="md"
+      minHeight="440px"
       footer={
         <>
           <Button variant="secondary" onClick={handleClose} disabled={downloading}>取消</Button>
@@ -124,7 +125,7 @@ export function CoreDownloadModal({
         </FormItem>
 
         <FormItem label="下载代理设置">
-          <select
+          <Select
             value={form.proxyMode}
             onChange={e => {
               const mode = e.target.value
@@ -134,21 +135,19 @@ export function CoreDownloadModal({
                 proxyId: mode === 'custom' && proxies.length > 0 ? proxies[0].proxyId : '',
               }))
             }}
-            className="w-full h-9 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] text-sm focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)] focus:border-[var(--color-accent)]"
             disabled={progress !== null}
           >
             <option value="system">跟随系统全局代理</option>
             <option value="direct">直连模式 (不使用代理)</option>
             {proxies.length > 0 && <option value="custom">指定应用代理配置...</option>}
-          </select>
+          </Select>
         </FormItem>
 
         {form.proxyMode === 'custom' && (
           <FormItem label="选择代理池节点" required>
-            <select
+            <Select
               value={form.proxyId}
               onChange={e => setForm(prev => ({ ...prev, proxyId: e.target.value }))}
-              className="w-full h-9 px-3 rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] text-[var(--color-text-primary)] text-sm focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)] focus:border-[var(--color-accent)]"
               disabled={progress !== null}
             >
               {proxies.map(proxy => (
@@ -156,7 +155,7 @@ export function CoreDownloadModal({
                   {proxy.proxyName} ({proxy.proxyConfig})
                 </option>
               ))}
-            </select>
+            </Select>
           </FormItem>
         )}
 

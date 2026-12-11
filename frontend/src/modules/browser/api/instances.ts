@@ -1,4 +1,4 @@
-import type { BrowserProfile, BrowserTab } from '../types'
+import type { BrowserProfile } from '../types'
 import { ensureMockFallbackAllowed, getBindings, getMockProfiles, nowISOString, setMockProfiles } from './runtime'
 
 export async function startBrowserInstance(profileId: string): Promise<BrowserProfile | null> {
@@ -13,8 +13,6 @@ export async function startBrowserInstance(profileId: string): Promise<BrowserPr
       ? {
           ...item,
           running: true,
-          debugPort: item.remoteDebugEnabled === true ? 9222 : 0,
-          debugReady: item.remoteDebugEnabled === true,
           pid: Math.floor(Math.random() * 100000),
           runtimeWarning: '',
           lastStartAt: nowISOString(),
@@ -67,7 +65,7 @@ export async function stopBrowserInstance(profileId: string): Promise<BrowserPro
 
   const nextProfiles = getMockProfiles().map((item) =>
     item.profileId === profileId
-      ? { ...item, running: false, debugReady: false, debugPort: 0, pid: 0, runtimeWarning: '', lastStopAt: nowISOString() }
+      ? { ...item, running: false, pid: 0, runtimeWarning: '', lastStopAt: nowISOString() }
       : item,
   )
   setMockProfiles(nextProfiles)
@@ -91,14 +89,6 @@ export async function openBrowserUrl(profileId: string, targetUrl: string): Prom
   }
   ensureMockFallbackAllowed()
   return true
-}
-
-export async function fetchBrowserTabs(profileId: string): Promise<BrowserTab[]> {
-  const bindings: any = await getBindings()
-  if (bindings?.BrowserInstanceGetTabs) {
-    return (await bindings.BrowserInstanceGetTabs(profileId)) || []
-  }
-  return []
 }
 
 export async function openUserDataDir(userDataDir: string): Promise<boolean> {

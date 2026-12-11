@@ -13,11 +13,6 @@ func TestResetManagedSettingsResetsManagedConfigAndSecrets(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.App.Name = "custom app"
 	cfg.Browser.UserDataRoot = filepath.Join(root, "browser-data")
-	cfg.Automation.Enabled = true
-	cfg.Automation.NodeSource = config.AutomationNodeSourceSystem
-	cfg.LaunchServer.Port = 23456
-	cfg.LaunchServer.Auth.Enabled = true
-	cfg.LaunchServer.Auth.APIKey = "launch-key"
 	cfg.Backup.Channels.OpenList.BaseURL = "https://openlist.example.com/dav"
 	cfg.Backup.Channels.OpenList.Token = "openlist-token"
 	cfg.Backup.Channels.S3.Endpoint = "https://s3.example.com"
@@ -52,14 +47,8 @@ func TestResetManagedSettingsResetsManagedConfigAndSecrets(t *testing.T) {
 	}
 
 	defaults := config.DefaultConfig()
-	if app.config.Automation != defaults.Automation {
-		t.Fatalf("automation config = %+v, want %+v", app.config.Automation, defaults.Automation)
-	}
 	if !backupConfigsEqual(app.config.Backup, defaults.Backup) {
 		t.Fatalf("backup config = %+v, want %+v", app.config.Backup, defaults.Backup)
-	}
-	if app.config.LaunchServer != defaults.LaunchServer {
-		t.Fatalf("LaunchServer config = %+v, want %+v", app.config.LaunchServer, defaults.LaunchServer)
 	}
 	if app.config.App.Name != "custom app" {
 		t.Fatalf("unmanaged app settings changed: %q", app.config.App.Name)
@@ -83,8 +72,8 @@ func TestResetManagedSettingsResetsManagedConfigAndSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load persisted config: %v", err)
 	}
-	if persisted.Automation != defaults.Automation || !backupConfigsEqual(persisted.Backup, defaults.Backup) || persisted.LaunchServer != defaults.LaunchServer {
-		t.Fatalf("persisted managed settings were not reset: automation=%+v backup=%+v launchServer=%+v", persisted.Automation, persisted.Backup, persisted.LaunchServer)
+	if !backupConfigsEqual(persisted.Backup, defaults.Backup) {
+		t.Fatalf("persisted managed settings were not reset: backup=%+v", persisted.Backup)
 	}
 	if persisted.App.Name != "custom app" || persisted.Browser.UserDataRoot != filepath.Join(root, "browser-data") {
 		t.Fatalf("persisted unmanaged settings changed: app=%+v browser.userDataRoot=%q", persisted.App, persisted.Browser.UserDataRoot)

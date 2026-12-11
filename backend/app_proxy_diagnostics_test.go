@@ -10,7 +10,6 @@ import (
 
 func TestBrowserProxyBuildDiagnosticUsesConfiguredConnectorStack(t *testing.T) {
 	cfg := config.DefaultConfig()
-	cfg.Browser.DefaultConnectorType = config.BrowserConnectorMihomo
 	app := NewApp(t.TempDir())
 	app.config = cfg
 	app.browserMgr = browser.NewManager(cfg, app.appRoot)

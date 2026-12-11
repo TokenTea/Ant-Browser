@@ -1,8 +1,8 @@
 import yaml from 'js-yaml'
-import type { BrowserProxy, BrowserProxyVirtualGroup } from '../../types'
-import type { ClashProxy, ImportCandidate, ProxyDisplayInfo } from './helpers.types'
-import { buildVirtualProxyGroupFilterValue, BUILTIN_PROXIES } from './helpers.types'
-import { parseChainSocks5Config } from './helpers.chain'
+import type { BrowserProxy } from '../../types'
+import type { ChainResolvedHop, ClashProxy, ImportCandidate, ProxyDisplayInfo } from './helpers.types'
+import { BUILTIN_PROXIES } from './helpers.types'
+import { isChainProxyConfig, parseChainHopIds, parseChainSocks5Config } from './helpers.chain'
 
 export function ensureBuiltinProxies(proxies: BrowserProxy[]): BrowserProxy[] {
   const result = [...proxies]
@@ -23,6 +23,11 @@ export function parseProxyInfo(proxyConfig: string): { type: string; server: str
     const firstHop = `${chain.first.server}:${chain.first.port}`
     const secondHop = `${chain.second.server}:${chain.second.port}`
     return { type: '链式', server: `${firstHop} → ${secondHop}`, port: chain.second.port }
+  }
+
+  if (isChainProxyConfig(cfg)) {
+    const hopIds = parseChainHopIds(cfg)
+    return { type: 'chain', server: `${hopIds.length} 跳链路`, port: 0 }
   }
 
   const urlMatch = cfg.match(/^([a-zA-Z0-9+\-]+):\/\//)
@@ -57,15 +62,50 @@ export function parseProxyInfo(proxyConfig: string): { type: string; server: str
   }
 }
 
+export function resolveChainHops(proxyConfig: string, proxies: BrowserProxy[]): ChainResolvedHop[] {
+  const hopIds = parseChainHopIds(proxyConfig)
+  const byId = new Map(
+    proxies.map((proxy) => [proxy.proxyId.trim().toLowerCase(), proxy] as const),
+  )
+  return hopIds.map((hopId) => {
+    const matched = byId.get(hopId.trim().toLowerCase())
+    if (!matched) {
+      return {
+        proxyId: hopId,
+        proxyName: `已删除节点 (${hopId})`,
+        protocol: '-',
+        server: '-',
+        port: 0,
+        missing: true,
+      }
+    }
+    const info = parseProxyInfo(matched.proxyConfig)
+    return {
+      proxyId: matched.proxyId,
+      proxyName: matched.proxyName || matched.proxyId,
+      protocol: info.type || '-',
+      server: info.server || '-',
+      port: info.port || 0,
+      missing: matched.proxyConfig.trim() === 'direct://' || isChainProxyConfig(matched.proxyConfig),
+    }
+  })
+}
+
 export function toDisplayList(proxies: BrowserProxy[]): ProxyDisplayInfo[] {
   return proxies.map((proxy) => {
     const info = parseProxyInfo(proxy.proxyConfig)
+    const chain = isChainProxyConfig(proxy.proxyConfig)
+    const chainHopIds = chain ? parseChainHopIds(proxy.proxyConfig) : undefined
+    const chainHops = chain ? resolveChainHops(proxy.proxyConfig, proxies) : undefined
+    const chainHasMissingHop = Boolean(chainHops?.some((hop) => hop.missing))
+    const serverLabel = chain && chainHops && chainHops.length > 0
+      ? chainHops.map((hop) => hop.proxyName).join(' → ')
+      : info.server
     return {
       proxyId: proxy.proxyId,
       proxyName: proxy.proxyName,
       proxyConfig: proxy.proxyConfig,
       speedTestFingerprint: proxy.speedTestFingerprint || '',
-      preferredKernel: proxy.preferredKernel || 'auto',
       groupName: proxy.groupName || '',
       dnsServers: proxy.dnsServers || '',
       sourceId: proxy.sourceId || '',
@@ -76,61 +116,13 @@ export function toDisplayList(proxies: BrowserProxy[]): ProxyDisplayInfo[] {
       sourceMissing: !!proxy.sourceMissing,
       sourceMissingSince: proxy.sourceMissingSince || '',
       ...info,
+      server: serverLabel,
+      isChain: chain,
+      chainHopIds,
+      chainHops,
+      chainHasMissingHop,
     }
   })
-}
-
-export function toVirtualDisplayList(groups: BrowserProxyVirtualGroup[], proxies: BrowserProxy[]): ProxyDisplayInfo[] {
-  const proxyIds = new Map(
-    proxies
-      .map(proxy => [proxy.proxyId.trim().toLowerCase(), proxy.proxyId.trim()] as const)
-      .filter(([key, value]) => key && value),
-  )
-
-  return groups
-    .filter(group => group.groupName.trim())
-    .map(group => {
-      const virtualGroupId = group.groupId.trim() || group.groupName.trim()
-      const memberGroupNames = new Set(
-        (group.memberGroupNames || [])
-          .map(groupName => groupName.trim().toLowerCase())
-          .filter(Boolean),
-      )
-      const memberProxyIds = Array.from(new Set([
-        ...(group.memberProxyIds || [])
-          .map(proxyId => proxyId.trim())
-          .filter(Boolean)
-          .map(proxyId => proxyIds.get(proxyId.toLowerCase()) || proxyId),
-        ...proxies
-          .filter(proxy => memberGroupNames.has((proxy.groupName || '').trim().toLowerCase()))
-          .map(proxy => proxy.proxyId.trim())
-          .filter(Boolean),
-      ]))
-      const strategy = group.strategy === 'sticky' ? 'sticky' : 'round_robin'
-      const strategyLabel = strategy === 'sticky' ? '代理保持' : '绝对轮询'
-      return {
-        proxyId: `__virtual__:${virtualGroupId}`,
-        proxyName: group.groupName.trim(),
-        proxyConfig: `virtual://${encodeURIComponent(virtualGroupId)}`,
-        speedTestFingerprint: '',
-        preferredKernel: 'auto',
-        groupName: '虚拟节点',
-        sourceId: '',
-        sourceUrl: '',
-        sourceAutoRefresh: false,
-        sourceRefreshIntervalM: 0,
-        sourceLastRefreshAt: '',
-        type: 'virtual',
-        server: `${memberProxyIds.length} 个代理节点 · ${strategyLabel}`,
-        port: 0,
-        isVirtual: true,
-        virtualGroupId: group.groupId.trim(),
-        virtualGroupFilterValue: buildVirtualProxyGroupFilterValue(group.groupId, group.groupName),
-        virtualStrategy: strategy,
-        virtualMemberProxyIds: memberProxyIds,
-        virtualMemberCount: memberProxyIds.length,
-      }
-    })
 }
 
 export function proxyToYaml(proxy: ClashProxy): string {
@@ -241,7 +233,6 @@ export function buildImportPreview(candidates: ImportCandidate[], groupName: str
       proxyId: `preview-${index}`,
       proxyName: candidate.proxyName,
       proxyConfig: candidate.proxyConfig,
-      preferredKernel: 'auto',
       groupName: candidate.groupName || groupName,
       sourceId: '',
       sourceUrl: '',

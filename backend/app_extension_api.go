@@ -2,9 +2,7 @@ package backend
 
 import (
 	"ant-chrome/backend/internal/browser"
-	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
-	"ant-chrome/backend/internal/proxy"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -228,16 +226,10 @@ func (a *App) extensionDownloadHTTPClient(useProxy bool, proxyConfig string) (*h
 	}
 	if proxyConfig == "" || strings.EqualFold(proxyConfig, "direct://") {
 		log.Info("Chrome 插件下载使用直连")
-		client, _, err := proxyCoreHTTPClient(browser.ExtensionDownloadTimeout(), "")
-		return client, err
+		return a.buildHTTPClient(browser.ExtensionDownloadTimeout(), "", "")
 	}
-	proxies := a.getLatestProxies()
-	connectorType := config.BrowserConnectorXray
-	if a != nil && a.config != nil {
-		connectorType = a.config.Browser.DefaultConnectorType
-	}
-	log.Info("Chrome 插件下载使用代理", logger.F("connector", connectorType), logger.F("proxy_prefix", proxyConfigLogPrefix(proxyConfig)))
-	return proxy.BuildProxyHTTPClient(proxyConfig, "", proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, connectorType, browser.ExtensionDownloadTimeout())
+	log.Info("Chrome 插件下载使用代理", logger.F("proxy_prefix", proxyConfigLogPrefix(proxyConfig)))
+	return a.buildHTTPClient(browser.ExtensionDownloadTimeout(), proxyConfig, "")
 }
 
 func proxyConfigLogPrefix(proxyConfig string) string {

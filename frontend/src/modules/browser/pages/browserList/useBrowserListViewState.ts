@@ -3,7 +3,7 @@ import type { BrowserCore, BrowserProfile } from '../../types'
 import { EMPTY_FILTERS, type InstanceFilters } from '../../components/InstanceFilterBar'
 import type { BrowserViewMode } from '../../components/BrowserListLayout'
 
-export const resolveProfileStatus = (running: boolean, debugReady: boolean, starting: boolean, stopping: boolean, lastError = '') => {
+export const resolveProfileStatus = (running: boolean, starting: boolean, stopping: boolean, lastError = '') => {
   if (starting) {
     return { variant: 'default' as const, label: '启动中' }
   }
@@ -12,9 +12,6 @@ export const resolveProfileStatus = (running: boolean, debugReady: boolean, star
   }
   if (!running && lastError.trim()) {
     return { variant: 'error' as const, label: '异常' }
-  }
-  if (running && !debugReady) {
-    return { variant: 'info' as const, label: '运行中（待就绪）' }
   }
   if (running) {
     return { variant: 'success' as const, label: '运行中' }
@@ -107,7 +104,7 @@ export function useBrowserListDerived(
   const isProfileBusy = (profileId: string) => isProfileStarting(profileId) || isProfileStopping(profileId)
 
   const getProfileStatus = (profile: BrowserProfile) => (
-    resolveProfileStatus(profile.running, profile.debugReady, isProfileStarting(profile.profileId), isProfileStopping(profile.profileId), profile.lastError)
+    resolveProfileStatus(profile.running, isProfileStarting(profile.profileId), isProfileStopping(profile.profileId), profile.lastError)
   )
 
   const filteredProfiles = useMemo(() => {

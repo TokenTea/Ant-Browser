@@ -1,8 +1,8 @@
 package backend
 
 import (
-	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/proxy"
+	"context"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -11,18 +11,15 @@ import (
 	"time"
 )
 
-// BrowserProxyTestSpeed 手动触发单个代理测速并持久化结果
+// BrowserProxyTestSpeed 手动触发单个代理或代理链测速并持久化结果
 func (a *App) BrowserProxyTestSpeed(proxyId string) ProxyTestResult {
 	proxies := a.getLatestProxies()
-	connectorType := a.defaultProxyConnectorType()
-	result := a.testSharedProxySpeedWithOptions(proxyId, true, proxies, connectorType, a.proxySpeedTestConfig())
-	// 手动测速是强信号：失败立刻降级、成功立刻恢复，不等阈值。
-	a.applyManualProxyProbe(result)
+	result := a.testSharedProxySpeedWithOptions(proxyId, true, proxies, a.proxySpeedTestConfig())
 	a.emitRuntimeEvent("proxy:speed:result", result)
 	return result
 }
 
-// BrowserProxyBatchTestSpeed 批量并发测速，concurrency 控制并发数（默认 5，最高 20）。
+// BrowserProxyBatchTestSpeed 批量并发测速（同一批 Mihomo 节点共享单次热重载并发探测）。
 func (a *App) BrowserProxyBatchTestSpeed(proxyIds []string, concurrency int) []ProxyTestResult {
 	if len(proxyIds) == 0 {
 		return []ProxyTestResult{}
@@ -30,40 +27,29 @@ func (a *App) BrowserProxyBatchTestSpeed(proxyIds []string, concurrency int) []P
 	concurrency = a.proxySpeedBatchConcurrency(concurrency, len(proxyIds))
 
 	proxies := a.getLatestProxies()
-	connectorType := a.defaultProxyConnectorType()
 	speedConfig := a.proxySpeedTestConfig()
+	rawMap := proxy.BatchSpeedTest(context.Background(), proxyIds, proxies, a.mihomoMgr, speedConfig, concurrency)
+
+	nowStr := time.Now().Format(time.RFC3339)
 	results := make([]ProxyTestResult, len(proxyIds))
-	type speedJob struct {
-		Idx     int
-		ProxyId string
+	for i, rawID := range proxyIds {
+		trimmed := strings.TrimSpace(rawID)
+		rawRes, ok := rawMap[trimmed]
+		if !ok {
+			rawRes = rawMap[rawID]
+		}
+		item := buildProxyTestResult(rawRes)
+		item.ProxyId = rawID
+		item.TestedAt = nowStr
+		if trimmed != "" {
+			_ = a.persistProxySpeedResult(item)
+		}
+		results[i] = item
+		a.emitRuntimeEvent("proxy:speed:result", item)
 	}
-	jobs := make(chan speedJob, len(proxyIds))
-	var wg sync.WaitGroup
-
-	for worker := 0; worker < concurrency; worker++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for job := range jobs {
-				item := a.testSharedProxySpeedWithOptions(job.ProxyId, true, proxies, connectorType, speedConfig)
-				results[job.Idx] = item
-				a.applyManualProxyProbe(item)
-
-				a.emitRuntimeEvent("proxy:speed:result", item)
-			}
-		}()
-	}
-
-	for i, proxyID := range proxyIds {
-		jobs <- speedJob{Idx: i, ProxyId: proxyID}
-	}
-	close(jobs)
-
-	wg.Wait()
 	return results
 }
 
-// 手动批量测速的并发钳制独立于“测速并发上限”设置（该设置只约束定时测速调度）。
 const (
 	manualProxySpeedBatchDefault = 5
 	manualProxySpeedBatchMax     = 20
@@ -85,26 +71,10 @@ func (a *App) proxySpeedBatchConcurrency(requested int, total int) int {
 	return requested
 }
 
-func (a *App) testProxySpeedWithConnector(proxyId string, proxies []BrowserProxy, connectorType string, speedConfig *proxy.SpeedTestConfig) proxy.TestResult {
-	return proxy.SpeedTestWithConnector(proxyId, proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, config.NormalizeBrowserConnectorType(connectorType), speedConfig)
-}
-
-func (a *App) defaultProxyConnectorType() string {
-	if a == nil || a.config == nil {
-		return config.BrowserConnectorXray
-	}
-	return config.NormalizeBrowserConnectorType(a.config.Browser.DefaultConnectorType)
-}
-
-// BrowserProxyCheckIPHealth 检测单个代理的出口 IP 健康信息
+// BrowserProxyCheckIPHealth 检测单个代理或代理链的出口 IP 健康信息
 func (a *App) BrowserProxyCheckIPHealth(proxyId string) ProxyIPHealthResult {
 	proxies := a.getLatestProxies()
-	// 虚拟分组绑定：检测目标映射为本次选中的成员代理
-	if memberID, _, picked := a.resolveVirtualGroupProxyTarget(proxyId, proxies); picked {
-		proxyId = memberID
-	}
-	connectorType := a.defaultProxyConnectorType()
-	data, err := proxy.FetchIPHealthInfo(proxyId, proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, connectorType, a.proxyIPHealthConfig())
+	data, err := proxy.FetchIPHealthInfo(proxyId, proxies, a.mihomoMgr, a.proxyIPHealthConfig())
 	result := buildProxyIPHealthResult(proxyId, data, err)
 	a.persistProxyIPHealthResult(result)
 	a.emitRuntimeEvent("proxy:iphealth:result", result)
@@ -124,7 +94,6 @@ func (a *App) BrowserProxyBatchCheckIPHealth(proxyIds []string, concurrency int)
 	}
 
 	proxies := a.getLatestProxies()
-	connectorType := a.defaultProxyConnectorType()
 	results := make([]ProxyIPHealthResult, len(proxyIds))
 	type healthJob struct {
 		Idx     int
@@ -138,11 +107,7 @@ func (a *App) BrowserProxyBatchCheckIPHealth(proxyIds []string, concurrency int)
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				jobProxyId := job.ProxyId
-				if memberID, _, picked := a.resolveVirtualGroupProxyTarget(jobProxyId, proxies); picked {
-					jobProxyId = memberID
-				}
-				data, err := proxy.FetchIPHealthInfo(jobProxyId, proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, connectorType, a.proxyIPHealthConfig())
+				data, err := proxy.FetchIPHealthInfo(job.ProxyId, proxies, a.mihomoMgr, a.proxyIPHealthConfig())
 				result := buildProxyIPHealthResult(job.ProxyId, data, err)
 				a.persistProxyIPHealthResult(result)
 				results[job.Idx] = result

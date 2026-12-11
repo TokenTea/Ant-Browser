@@ -1,10 +1,10 @@
 ﻿; Ant Browser NSIS Installer Script
-; Usage: makensis /DVERSION=1.11.0 /DSTAGINGDIR=C:\path\to\staging installer.nsi
+; Usage: makensis /DVERSION=1.12.0 /DSTAGINGDIR=C:\path\to\staging installer.nsi
 
 Unicode True
 
 !ifndef VERSION
-  !define VERSION "1.11.0"
+  !define VERSION "1.12.0"
 !endif
 !ifndef STAGINGDIR
   !define STAGINGDIR "..\publish\staging"
@@ -33,7 +33,7 @@ Unicode True
   FileWrite ${HANDLE} "$$root = [System.IO.Path]::GetFullPath($$InstallDir).TrimEnd('\') + '\'$\r$\n"
   FileWrite ${HANDLE} "$$exclude = ''$\r$\n"
   FileWrite ${HANDLE} "if (-not [string]::IsNullOrWhiteSpace($$ExcludePath)) { $$exclude = [System.IO.Path]::GetFullPath($$ExcludePath) }$\r$\n"
-  FileWrite ${HANDLE} "$$coreNames = @('xray.exe', 'sing-box.exe', 'mihomo.exe', 'clash.exe')$\r$\n"
+  FileWrite ${HANDLE} "$$coreNames = @('mihomo.exe')$\r$\n"
   FileWrite ${HANDLE} "function Get-AntBrowserProcesses {$\r$\n"
   FileWrite ${HANDLE} "  @(Get-CimInstance Win32_Process | Where-Object {$\r$\n"
   FileWrite ${HANDLE} "    $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$root, [System.StringComparison]::OrdinalIgnoreCase) -and ($$exclude -eq '' -or -not $$_.ExecutablePath.Equals($$exclude, [System.StringComparison]::OrdinalIgnoreCase))$\r$\n"
@@ -393,11 +393,10 @@ Section "Ant Browser (required)" SecMain
   Delete "${ELEVATE_FLAG_INSTALL}"
 SectionEnd
 
-Section "Proxy Runtime (xray / sing-box)" SecRuntime
+Section "Proxy Runtime (mihomo)" SecRuntime
   SectionIn RO
   SetOutPath "$INSTDIR\bin"
-  File "${STAGINGDIR}\bin\xray.exe"
-  File "${STAGINGDIR}\bin\sing-box.exe"
+  File "${STAGINGDIR}\bin\mihomo.exe"
 SectionEnd
 
 Section /o "Desktop Shortcut" SecDesktop
@@ -406,7 +405,7 @@ SectionEnd
 
 !insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
   !insertmacro MUI_DESCRIPTION_TEXT ${SecMain}    "Ant Browser main program and default config (required)"
-  !insertmacro MUI_DESCRIPTION_TEXT ${SecRuntime} "xray and sing-box proxy tools (vless/vmess/hysteria2)"
+  !insertmacro MUI_DESCRIPTION_TEXT ${SecRuntime} "mihomo proxy engine (vless/vmess/trojan/ss/hysteria2/tuic/anytls)"
   !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Create a shortcut on the desktop"
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 

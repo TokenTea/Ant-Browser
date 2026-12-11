@@ -39,9 +39,9 @@ function SpeedBadge({ testing, result }: { testing: boolean; result?: SpeedResul
   // 状态列不允许空白：没有结果时明确显示“未测速”。
   if (!result) return <span className="text-xs text-[var(--color-text-muted)] shrink-0 whitespace-nowrap">未测速</span>
   const suffix = result.engine ? ` (${result.engine})` : ''
-  if (!result.ok) return <span className="text-xs text-red-500 shrink-0 whitespace-nowrap" title={result.error || '测速失败'}>失败{suffix}</span>
-  const color = result.latencyMs < 200 ? 'text-green-500' : result.latencyMs < 500 ? 'text-yellow-500' : 'text-red-500'
-  return <span className={`text-xs font-medium shrink-0 whitespace-nowrap ${color}`}>{result.latencyMs}ms{suffix}</span>
+  if (!result.ok) return <span className="text-xs text-[var(--color-error)] shrink-0 whitespace-nowrap" title={result.error || '测速失败'}>失败{suffix}</span>
+  const color = result.latencyMs < 200 ? 'text-[var(--color-success)]' : result.latencyMs < 500 ? 'text-[var(--color-warning)]' : 'text-[var(--color-error)]'
+  return <span className={`font-mono-data text-xs font-medium shrink-0 whitespace-nowrap ${color}`}>{result.latencyMs}ms{suffix}</span>
 }
 
 export function ProxyRow({ proxy, selected, testing, speedResult, displayConfig, unavailable, onSelect, onTest, onEdit, onDelete }: ProxyRowProps) {
@@ -85,7 +85,7 @@ export function ProxyRow({ proxy, selected, testing, speedResult, displayConfig,
         onClick={onDelete}
         disabled={disableDelete}
         title={isDirect ? '直连不可删除' : '删除代理'}
-        className="shrink-0 p-1 rounded text-[var(--color-text-muted)] hover:text-red-500 hover:bg-red-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        className="shrink-0 p-1 rounded text-[var(--color-text-muted)] hover:text-[var(--color-error)] hover:bg-[var(--color-error)]/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
       >
         <Trash2 className="w-3.5 h-3.5" />
       </button>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Clock3, Settings2, Upload } from 'lucide-react'
+import { Clock3, Download, Settings2, Upload } from 'lucide-react'
 
-import { Button, Progress, toast } from '../../shared/components'
+import { Button, PageHeader, Progress, toast } from '../../shared/components'
 import { NotificationMessage } from '../../shared/notifications/NotificationMessage'
 import { BackupImportModal } from './components/BackupImportModal'
 import { ScheduledBackupModal } from './components/ScheduledBackupModal'
@@ -19,7 +19,6 @@ import type { BackupTypeSelection } from './components/BackupTypeModal'
 import { BackupScopeModal } from './components/BackupScopeModal'
 import { BackupHistoryTable } from './components/BackupHistoryTable'
 import { ProfilePackageConflictModal } from './components/ProfilePackageConflictModal'
-import { ProfilePackagePasswordModal } from './components/ProfilePackagePasswordModal'
 import { fetchOpenListSettings } from './channels/openlist/api'
 import type { OpenListConnection } from './channels/openlist/api'
 import { fetchS3Settings } from './channels/s3/api'
@@ -75,10 +74,6 @@ export function BackupPage() {
   const [actionLoading, setActionLoading] = useState<BackupActionLoading>('none')
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
   const [profileImportBusy, setProfileImportBusy] = useState(false)
-  const [pendingProfileBackup, setPendingProfileBackup] = useState<{ destinations: BackupTypeSelection; profileIds: string[] } | null>(null)
-  const [pendingProfileImport, setPendingProfileImport] = useState<{ preview: BrowserProfilePackageImportPreview; actions: BrowserProfilePackageImportAction[] } | null>(null)
-  const [portableSessionPasswordMode, setPortableSessionPasswordMode] = useState<'export' | 'import' | null>(null)
-  const [portableSessionPasswordError, setPortableSessionPasswordError] = useState('')
   const [exportProgress, setExportProgress] = useState<BackupExportProgress | null>(null)
   const [importProgress, setImportProgress] = useState<BackupExportProgress | null>(null)
   const [exportLogs, setExportLogs] = useState<BackupExportLogItem[]>([])
@@ -151,12 +146,12 @@ export function BackupPage() {
     navigate(location.pathname, { replace: true, state: null })
   }, [location.key, location.pathname, location.state, navigate])
 
-  const handleBackup = async (destinations: BackupTypeSelection, profileIds: string[], portableSessionPassword = '') => {
+  const handleBackup = async (destinations: BackupTypeSelection, profileIds: string[]) => {
     setActionLoading('export')
     setExportLogs([])
     setExportProgress({ phase: 'starting', progress: 0, message: '准备备份...' })
     try {
-      const res = await createBackupPackage(destinations, profileIds, portableSessionPassword)
+      const res = await createBackupPackage(destinations, profileIds)
       if (res.cancelled) {
         setExportProgress(null)
         setExportLogs([])
@@ -174,8 +169,7 @@ export function BackupPage() {
       const resultMessage = `${res.message || '备份完成'}${profileHint}${fileHint}`
       const partial = Boolean(res.partial || res.remoteError)
       const remoteWarning = typeof res.remoteWarning === 'string' ? res.remoteWarning.trim() : ''
-      const portableSessionWarning = typeof res.portableSessionWarning === 'string' ? res.portableSessionWarning.trim() : ''
-      const feedbackWarning = [remoteWarning, portableSessionWarning].filter(Boolean).join('；')
+      const feedbackWarning = remoteWarning
       const feedbackMessage = feedbackWarning ? `${resultMessage}：${feedbackWarning}` : resultMessage
       const feedbackPhase = partial ? 'error' : feedbackWarning ? 'warning' : 'done'
       setExportProgress({
@@ -218,13 +212,7 @@ export function BackupPage() {
   }
 
   const requestBackup = (destinations: BackupTypeSelection, profileIds: string[]) => {
-    if (profileIds.length === 0) {
-      void handleBackup(destinations, profileIds)
-      return
-    }
-    setPortableSessionPasswordError('')
-    setPendingProfileBackup({ destinations, profileIds })
-    setPortableSessionPasswordMode('export')
+    void handleBackup(destinations, profileIds)
   }
 
   const handleBackupScopeConfirm = (profileIds: string[]) => {
@@ -390,20 +378,17 @@ export function BackupPage() {
     }
   }
 
-  const executeProfileImport = async (preview: BrowserProfilePackageImportPreview, actions: BrowserProfilePackageImportAction[], portableSessionPassword = '') => {
+  const executeProfileImport = async (preview: BrowserProfilePackageImportPreview, actions: BrowserProfilePackageImportAction[]) => {
     setProfileImportPreview(null)
     setProfileImportBusy(true)
     setActionLoading('import-merge')
     setImportProgress({ phase: 'importing', progress: 40, message: '正在导入实例备份...' })
     try {
-      const result = await importBrowserProfilePackageWithOptions(preview.zipPath, 'new', true, actions, portableSessionPassword)
+      const result = await importBrowserProfilePackageWithOptions(preview.zipPath, 'new', true, actions)
       if (result.cancelled) {
         setImportProgress(null)
         return
       }
-      setPortableSessionPasswordMode(null)
-      setPendingProfileImport(null)
-      setPortableSessionPasswordError('')
       const overwrittenCount = result.overwrittenCount ?? 0
       const createdCount = result.createdCount ?? Math.max(0, result.importedCount - overwrittenCount)
       const renamedCount = result.renamedCount ?? 0
@@ -417,9 +402,6 @@ export function BackupPage() {
       setImportProgress(null)
       setHistoryRefreshToken(previous => previous + 1)
     } catch (error: any) {
-      if (portableSessionPassword) {
-        setPortableSessionPasswordError(error?.message || '导入登录态失败')
-      }
       toast.error(error?.message || '导入实例失败')
       setImportProgress(null)
     } finally {
@@ -428,42 +410,64 @@ export function BackupPage() {
     }
   }
 
-  const closePortableSessionPasswordModal = () => {
-    if (profileImportBusy || actionLoading === 'export') return
-    setPortableSessionPasswordMode(null)
-    setPortableSessionPasswordError('')
-    setPendingProfileBackup(null)
-    setPendingProfileImport(null)
-    setProfileImportBusy(false)
-  }
-
-  const confirmPortableSessionPassword = (password: string) => {
-    if (portableSessionPasswordMode === 'export' && pendingProfileBackup) {
-      const request = pendingProfileBackup
-      setPendingProfileBackup(null)
-      setPortableSessionPasswordMode(null)
-      void handleBackup(request.destinations, request.profileIds, password)
-      return
-    }
-    if (portableSessionPasswordMode === 'import' && pendingProfileImport) {
-      void executeProfileImport(pendingProfileImport.preview, pendingProfileImport.actions, password)
-    }
-  }
-
-  const skipPortableSessionPassword = () => {
-    if (portableSessionPasswordMode !== 'export' || profileImportBusy || actionLoading === 'export') return
-    const request = pendingProfileBackup
-    if (!request) return
-    setPendingProfileBackup(null)
-    setPortableSessionPasswordMode(null)
-    setPortableSessionPasswordError('')
-    void handleBackup(request.destinations, request.profileIds, '')
-  }
-
   return (
-    <div className="w-full space-y-4 animate-fade-in">
+    <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
+      <PageHeader
+        title="备份与恢复"
+        actions={(
+          <>
+            <Button
+              onClick={() => {
+                setPendingProfileIds([])
+                setBackupScopeModalOpen(true)
+              }}
+              loading={actionLoading === 'export'}
+              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
+              title="选择备份类型并开始备份"
+            >
+              <Upload className="h-4 w-4" />
+              备份
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setImportProgress(null)
+                setImportModalOpen(true)
+              }}
+              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
+              title="导入本地 ZIP 备份"
+            >
+              <Download className="h-4 w-4" />
+              导入
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                openListConfigurationCompletedRef.current = false
+                setPendingBackupTypes(null)
+                setChannelConfigModalOpen(true)
+              }}
+              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
+              title="配置备份渠道"
+            >
+              <Settings2 className="h-4 w-4" />
+              渠道
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => setScheduledBackupModalOpen(true)}
+              disabled={remoteBackupBusy || actionLoading !== 'none'}
+              title="设置 OpenList 定时备份"
+            >
+              <Clock3 className="h-4 w-4" />
+              定时
+            </Button>
+          </>
+        )}
+      />
+
       {exportProgress && (
-        <div className="space-y-3 rounded-xl border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-4 py-3 shadow-[var(--shadow-xs)]" role="status" aria-live="polite">
+        <div className="space-y-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] px-4 py-3" role="status" aria-live="polite">
           <div className="flex items-start justify-between gap-3">
             <NotificationMessage message={exportProgress.message} context='backup' className="min-w-0 flex-1 text-[var(--color-text-secondary)]" />
             <span className={exportProgress.phase === 'error' ? 'shrink-0 text-xs font-medium text-[var(--color-error)]' : exportProgress.phase === 'warning' ? 'shrink-0 text-xs font-medium text-[var(--color-warning)]' : exportProgress.phase === 'done' ? 'shrink-0 text-xs font-medium text-[var(--color-success)]' : 'shrink-0 text-xs font-medium text-[var(--color-text-muted)]'}>
@@ -486,7 +490,7 @@ export function BackupPage() {
           )}
           {exportLogs.length > 0 && (
             <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-muted)] px-3 py-2">
-              <div className="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+              <div className="mb-1.5 flex items-center justify-between gap-2 text-[12px]">
                 <span className="font-medium text-[var(--color-text-secondary)]">过程记录</span>
                 <span className="text-[var(--color-text-muted)]">{exportLogs.length} 条</span>
               </div>
@@ -494,7 +498,7 @@ export function BackupPage() {
                 {exportLogs.map(item => (
                   <div key={item.id} className="min-w-0 rounded-md bg-[var(--color-bg-surface)] px-2 py-1">
                     <div className="flex min-w-0 items-start gap-2">
-                      <span className="shrink-0 pt-0.5 font-mono text-[10px] leading-5 text-[var(--color-text-muted)]">{item.time}</span>
+                      <span className="shrink-0 pt-0.5 font-mono text-[12px] leading-5 text-[var(--color-text-muted)]">{item.time}</span>
                       <NotificationMessage
                         message={item.text}
                         context='backup'
@@ -516,60 +520,6 @@ export function BackupPage() {
         refreshToken={historyRefreshToken}
         onBusyChange={setHistoryBusy}
         onLocalDirectoryChange={setLocalBackupDirectory}
-        actions={(
-          <div className="flex max-w-full flex-wrap items-center justify-end gap-2" aria-label="备份操作">
-            <Button
-              size="sm"
-              onClick={() => {
-                setPendingProfileIds([])
-                setBackupScopeModalOpen(true)
-              }}
-              loading={actionLoading === 'export'}
-              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
-              title="选择备份类型并开始备份"
-            >
-              <Upload className="h-4 w-4" />
-              备份
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setImportProgress(null)
-                setImportModalOpen(true)
-              }}
-              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
-              title="导入本地 ZIP 备份"
-            >
-              <Upload className="h-4 w-4" />
-              导入
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                openListConfigurationCompletedRef.current = false
-                setPendingBackupTypes(null)
-                setChannelConfigModalOpen(true)
-              }}
-              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
-              title="配置备份渠道"
-            >
-              <Settings2 className="h-4 w-4" />
-              渠道
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setScheduledBackupModalOpen(true)}
-              disabled={remoteBackupBusy || actionLoading !== 'none'}
-              title="设置 OpenList 定时备份"
-            >
-              <Clock3 className="h-4 w-4" />
-              定时
-            </Button>
-          </div>
-        )}
       />
 
       <BackupImportModal
@@ -589,25 +539,9 @@ export function BackupPage() {
         onClose={() => setProfileImportPreview(null)}
         onConfirm={(actions) => {
           if (profileImportPreview) {
-            if (profileImportPreview.portableSessionAvailable) {
-              setPendingProfileImport({ preview: profileImportPreview, actions })
-              setPortableSessionPasswordError('')
-              setProfileImportPreview(null)
-              setPortableSessionPasswordMode('import')
-              return
-            }
             void executeProfileImport(profileImportPreview, actions)
           }
         }}
-      />
-      <ProfilePackagePasswordModal
-        open={portableSessionPasswordMode !== null}
-        mode={portableSessionPasswordMode || 'export'}
-        busy={profileImportBusy}
-        error={portableSessionPasswordError}
-        onClose={closePortableSessionPasswordModal}
-        onConfirm={confirmPortableSessionPassword}
-        onSkip={portableSessionPasswordMode === 'export' ? skipPortableSessionPassword : undefined}
       />
 
       <BackupChannelConfigModal

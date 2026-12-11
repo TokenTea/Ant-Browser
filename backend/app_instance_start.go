@@ -63,27 +63,6 @@ func (a *App) browserInstanceStartInternal(profileId string, extraLaunchArgs []s
 	return profile, nil
 }
 
-func (a *App) browserInstanceStartFreshInternal(profileId string, extraLaunchArgs []string, startURLs []string, skipDefaultStartURLs bool, preferVisibleWindow bool, forceDirectProxy bool, proxyId string, proxyConfig string) (*BrowserProfile, error) {
-	if !a.browserInstanceStartAllowed() {
-		return nil, errBrowserStartRuntimeStopped
-	}
-	release, _ := a.acquireInstanceLaunchSlot(profileId)
-	admissionKept := false
-	defer func() {
-		if !admissionKept {
-			release()
-		}
-	}()
-	input := newBrowserStartInput(profileId, extraLaunchArgs, startURLs, skipDefaultStartURLs, preferVisibleWindow, forceDirectProxy, proxyId, proxyConfig)
-	input.RejectExistingRuntime = true
-	profile, err := a.startBrowserInstanceWithInput(input)
-	if err != nil {
-		return profile, err
-	}
-	admissionKept = true
-	return profile, nil
-}
-
 func (a *App) startBrowserInstanceWithInput(input browserStartInput) (*BrowserProfile, error) {
 	a.browserMgr.Mutex.Lock()
 	defer a.browserMgr.Mutex.Unlock()
@@ -97,10 +76,6 @@ func (a *App) startBrowserInstanceWithInput(input browserStartInput) (*BrowserPr
 	}
 
 	plan, err := a.prepareBrowserStartPlan(input, profile)
-	if err == errBrowserStartHandledByRecoveredRuntime {
-		a.emitBrowserInstanceStarted(profile, true)
-		return profile, nil
-	}
 	if err != nil {
 		return profile, err
 	}

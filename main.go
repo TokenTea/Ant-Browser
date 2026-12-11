@@ -325,7 +325,7 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 245, G: 247, B: 250, A: 255},
+		BackgroundColour: &options.RGBA{R: 245, G: 246, B: 248, A: 255},
 		OnStartup: func(ctx context.Context) {
 			lifecycle.Log(appRoot, "wails.on_startup.begin", nil)
 			close(startupReached)

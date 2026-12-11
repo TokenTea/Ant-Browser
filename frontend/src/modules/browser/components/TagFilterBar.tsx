@@ -20,7 +20,7 @@ export function TagFilterBar({ tags, selected, onChange }: TagFilterBarProps) {
       <span className="text-xs text-[var(--color-text-muted)] shrink-0">标签：</span>
       <button
         onClick={() => onChange(new Set())}
-        className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+        className={`px-2 py-0.5 rounded-[4px] text-xs font-medium transition-colors cursor-pointer ${
           isAllSelected
             ? 'bg-[var(--color-accent)] text-white'
             : 'bg-[var(--color-bg-muted)] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)]'
@@ -32,7 +32,7 @@ export function TagFilterBar({ tags, selected, onChange }: TagFilterBarProps) {
         <button
           key={tag}
           onClick={() => toggle(tag)}
-          className={`px-2.5 py-0.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
+          className={`px-2 py-0.5 rounded-[4px] text-xs font-medium transition-colors cursor-pointer ${
             selected.has(tag)
               ? 'bg-[var(--color-accent)] text-white'
               : 'bg-[var(--color-bg-muted)] text-[var(--color-text-muted)] hover:bg-[var(--color-bg-subtle)]'

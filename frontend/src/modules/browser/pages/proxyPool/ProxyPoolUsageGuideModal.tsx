@@ -1,9 +1,8 @@
 import { useState } from 'react'
 
-import { Button, Modal } from '../../../../shared/components'
+import { Button, Modal, Tabs, TabsList, TabsTrigger } from '../../../../shared/components'
 
 type UsageGuideTab = 'clash' | 'direct' | 'ipfly'
-type ChannelDetailTab = 'ipfly'
 
 interface ProxyPoolUsageGuideModalProps {
   open: boolean
@@ -14,10 +13,6 @@ const usageTabs: Array<{ value: UsageGuideTab; label: string; hint: string }> = 
   { value: 'clash', label: 'Clash 订阅 / YAML', hint: '订阅拉取或粘贴 YAML' },
   { value: 'direct', label: 'HTTP / SOCKS5', hint: '单层代理导入' },
   { value: 'ipfly', label: '特定渠道', hint: '渠道落地说明' },
-]
-
-const channelDetailTabs: Array<{ value: ChannelDetailTab; label: string; hint: string }> = [
-  { value: 'ipfly', label: 'IPFLY 落地', hint: 'VPN 出口 + IPFLY 链式代理' },
 ]
 
 const clashYAML = `proxies:
@@ -74,30 +69,27 @@ export function ProxyPoolUsageGuideModal({ open, onClose }: ProxyPoolUsageGuideM
       open={open}
       onClose={onClose}
       title="代理池使用说明"
-      width="920px"
-      footer={<Button onClick={onClose}>知道了</Button>}
+      size="xl"
+      height="min(640px, 84vh)"
+      subheader={(
+        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as UsageGuideTab)}>
+          <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 p-1">
+            {usageTabs.map(tab => (
+              <TabsTrigger
+                key={tab.value}
+                value={tab.value}
+                className="h-auto flex-col items-start justify-center px-3 py-2 text-left"
+              >
+                <span className="block text-[13px] font-semibold leading-5">{tab.label}</span>
+                <span className="mt-0.5 block text-[12px] font-normal text-[#667085]">{tab.hint}</span>
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
+      footer={<Button variant="secondary" onClick={onClose}>关闭</Button>}
     >
       <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[var(--color-bg-secondary)] p-1">
-          {usageTabs.map(tab => {
-            const active = activeTab === tab.value
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => setActiveTab(tab.value)}
-                className={active
-                  ? 'rounded-xl bg-[var(--color-text-primary)] px-4 py-3 text-left text-white shadow-sm'
-                  : 'rounded-xl px-4 py-3 text-left text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-primary)] hover:text-[var(--color-text-primary)]'
-                }
-              >
-                <span className="block text-sm font-semibold">{tab.label}</span>
-                <span className={active ? 'mt-1 block text-xs text-white/75' : 'mt-1 block text-xs text-[var(--color-text-muted)]'}>{tab.hint}</span>
-              </button>
-            )
-          })}
-        </div>
-
         {activeTab === 'clash' && <ClashGuide />}
         {activeTab === 'direct' && <DirectGuide />}
         {activeTab === 'ipfly' && <IPFLYGuide />}
@@ -120,7 +112,7 @@ function ClashGuide() {
           items={[
             '完整 Clash 订阅地址，可直连拉取，也可借助代理拉取。',
             '完整 Clash YAML，或只包含 proxies 的 YAML 片段。',
-            '常见节点类型按当前连接栈解析；xray 栈和 mihomo 栈不自动混用。',
+            '常见节点类型统一由内置 Mihomo 引擎解析与转发（支持 VMess / VLESS / Trojan / Shadowsocks / Hysteria2 / TUIC / WireGuard 等）。',
           ]}
         />
         <CodeBlock value={clashYAML} />
@@ -172,35 +164,12 @@ function DirectGuide() {
 }
 
 function IPFLYGuide() {
-  const [activeDetailTab, setActiveDetailTab] = useState<ChannelDetailTab>('ipfly')
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2 rounded-xl bg-[var(--color-bg-secondary)] p-2">
-        {channelDetailTabs.map(tab => {
-          const active = activeDetailTab === tab.value
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              onClick={() => setActiveDetailTab(tab.value)}
-              className={active
-                ? 'rounded-full bg-[var(--color-text-primary)] px-3 py-1.5 text-left text-white shadow-sm'
-                : 'rounded-full border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 py-1.5 text-left text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-              }
-            >
-              <span className="text-xs font-semibold">{tab.label}</span>
-            </button>
-          )
-        })}
-      </div>
-
-      {activeDetailTab === 'ipfly' && (
-        <>
-      <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">
+      <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-amber-900">
         <div className="text-sm font-semibold">IPFLY 在大陆网络下使用链式代理落地</div>
         <div className="mt-2 text-xs leading-5">
-          第一层填本机 VPN / Mihomo 出口，第二层填 IPFLY 网关。流量路径：浏览器 → xray → 本机 VPN → IPFLY → 目标网站。
+          第一层填本机 VPN / Mihomo 出口，第二层填 IPFLY 网关。流量路径：浏览器 → 内置 Mihomo → 本机 VPN → IPFLY → 目标网站。
         </div>
       </div>
       <div className="grid gap-3 lg:grid-cols-4">
@@ -210,7 +179,7 @@ function IPFLYGuide() {
         <GuideCard title="4. 绑定浏览器" text="IP 健康通过后再分配给实例。" />
       </div>
       <div className="grid gap-3 lg:grid-cols-[0.9fr_1.1fr]">
-        <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4 text-xs leading-6 text-[var(--color-text-secondary)]">
+        <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4 text-xs leading-6 text-[var(--color-text-secondary)]">
           <div className="font-semibold text-[var(--color-text-primary)]">字段填写</div>
           <div className="mt-2 font-mono">第一层：socks5://127.0.0.1:7890</div>
           <div className="font-mono">第二层：socks5://账号:密码@ep.ipflygates.com:6616</div>
@@ -218,15 +187,13 @@ function IPFLYGuide() {
         </div>
         <CodeBlock value={ipflyJSON} />
       </div>
-        </>
-      )}
     </div>
   )
 }
 
 function GuideCard({ title, text }: { title: string; text: string }) {
   return (
-    <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
+    <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
       <div className="text-sm font-semibold text-[var(--color-text-primary)]">{title}</div>
       <div className="mt-2 text-xs leading-5 text-[var(--color-text-secondary)]">{text}</div>
     </div>
@@ -235,7 +202,7 @@ function GuideCard({ title, text }: { title: string; text: string }) {
 
 function InfoPanel({ title, items }: { title: string; items: string[] }) {
   return (
-    <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
+    <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
       <div className="text-sm font-semibold text-[var(--color-text-primary)]">{title}</div>
       <ul className="mt-2 space-y-1.5 text-xs leading-5 text-[var(--color-text-secondary)]">
         {items.map(item => (
@@ -251,7 +218,7 @@ function InfoPanel({ title, items }: { title: string; items: string[] }) {
 
 function CodeBlock({ value }: { value: string }) {
   return (
-    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[var(--color-bg-muted)] p-4 text-xs leading-5 text-[var(--color-text-secondary)]">
+    <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--color-bg-muted)] p-4 font-mono-data text-xs leading-5 text-[var(--color-text-secondary)]">
       {value}
     </pre>
   )

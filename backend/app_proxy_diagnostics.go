@@ -10,12 +10,8 @@ import (
 func (a *App) BrowserProxyBuildDiagnostic(proxyId string, proxyConfig string) ProxyBuildDiagnostic {
 	proxies := a.getLatestProxies()
 	return proxy.BuildProxyDiagnostic(proxyConfig, proxies, proxyId, proxy.BuildDiagnosticOptions{
-		XrayMgr:       a.xrayMgr,
-		SingBoxMgr:    a.singboxMgr,
-		ClashMgr:      a.clashMgr,
-		MieruMgr:      a.mieruMgr,
-		ConnectorType: a.defaultProxyConnectorType(),
-		Config:        a.config,
+		MihomoMgr: a.mihomoMgr,
+		Config:    a.config,
 	})
 }
 
@@ -24,7 +20,7 @@ func (a *App) BrowserProxyProbeBrowserPage(request ProxyBrowserProbeRequest) Pro
 	request.ProxyId = strings.TrimSpace(request.ProxyId)
 	proxies := a.getLatestProxies()
 	cfg := buildProxyBrowserProbeConfig(request)
-	result := proxy.ProbeBrowserPageConnectivityWithConnector(request.ProxyId, proxies, a.xrayMgr, a.singboxMgr, a.clashMgr, a.mieruMgr, a.defaultProxyConnectorType(), &cfg)
+	result := proxy.ProbeBrowserPageConnectivity(request.ProxyId, proxies, a.mihomoMgr, &cfg)
 	return ProxyBrowserProbeResult{
 		ProxyId:     result.ProxyId,
 		Ok:          result.Ok,

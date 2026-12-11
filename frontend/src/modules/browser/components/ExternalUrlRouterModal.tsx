@@ -131,19 +131,7 @@ export function ExternalUrlRouterModal() {
     setUrlQueue([])
   }, [submittingTargetKey])
 
-  useEffect(() => {
-    if (!open) return
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !submittingTargetKey) {
-        event.preventDefault()
-        shiftCurrentUrl()
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [open, submittingTargetKey, shiftCurrentUrl])
+  // Escape closes handled by shared Modal component; prevent close when busy via closable={!isBusy}.
 
   const filteredProfiles = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -224,20 +212,21 @@ export function ExternalUrlRouterModal() {
         if (!isBusy) shiftCurrentUrl()
       }}
       title="选择打开方式"
-      width="560px"
+      size="md"
+      height="min(580px, 84vh)"
       closable={!isBusy}
       footer={
-        <div className="flex items-center justify-between w-full">
-          <span className="text-xs text-[var(--color-text-muted)]">
-            按 ESC 跳过当前链接；以指纹实例原生会话打开（无 CDP）
+        <div className="flex items-center justify-between gap-3 w-full">
+          <span className="text-[12px] text-[var(--color-text-muted)]">
+            按 ESC 跳过当前链接；以原生会话打开
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             {urlQueue.length > 1 && (
-              <Button variant="secondary" size="sm" onClick={clearAllUrls} disabled={isBusy}>
+              <Button variant="secondary" size="md" onClick={clearAllUrls} disabled={isBusy}>
                 清空全部（{urlQueue.length}）
               </Button>
             )}
-            <Button variant="secondary" size="sm" onClick={shiftCurrentUrl} disabled={isBusy}>
+            <Button variant="secondary" size="md" onClick={shiftCurrentUrl} disabled={isBusy}>
               取消
             </Button>
           </div>
@@ -245,7 +234,7 @@ export function ExternalUrlRouterModal() {
       }
     >
       <div className="space-y-4">
-        <div className="rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-muted)] p-3">
+        <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-3">
           <div className="flex items-center justify-between gap-2 mb-1">
             <div className="flex items-center gap-2 min-w-0">
               <Globe className="h-4 w-4 text-[var(--color-accent)] shrink-0" />
@@ -286,7 +275,7 @@ export function ExternalUrlRouterModal() {
           />
         </div>
 
-        <div className="max-h-[46vh] overflow-y-auto space-y-4 pr-1">
+        <div className="space-y-4">
           {loadingTargets ? (
             <div className="py-8 text-center text-sm text-[var(--color-text-muted)]">
               正在加载浏览器实例列表...
@@ -307,7 +296,7 @@ export function ExternalUrlRouterModal() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => { void handleOpenInProfile(profile) }}
-                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-accent)] hover:bg-[var(--color-bg-muted)] transition-colors text-left disabled:opacity-60"
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-border-default)] hover:bg-[var(--color-bg-primary)] transition-colors text-left disabled:opacity-60"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           {marker ? (
@@ -353,7 +342,7 @@ export function ExternalUrlRouterModal() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => { void handleOpenInProfile(profile) }}
-                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-accent)] hover:bg-[var(--color-bg-muted)] transition-colors text-left disabled:opacity-60"
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-border-default)] hover:bg-[var(--color-bg-primary)] transition-colors text-left disabled:opacity-60"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[var(--color-bg-muted)] text-[var(--color-text-muted)] shrink-0">
@@ -395,7 +384,7 @@ export function ExternalUrlRouterModal() {
                         type="button"
                         disabled={isBusy}
                         onClick={() => { void handleOpenInSystemBrowser(browser) }}
-                        className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-accent)] hover:bg-[var(--color-bg-muted)] transition-colors text-left disabled:opacity-60"
+                        className="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] hover:border-[var(--color-border-default)] hover:bg-[var(--color-bg-primary)] transition-colors text-left disabled:opacity-60"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <ExternalLink className="w-4 h-4 text-[var(--color-text-muted)] shrink-0" />
