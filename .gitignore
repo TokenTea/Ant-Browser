@@ -1,0 +1,131 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE / Editor
+.vscode/
+.idea/
+.history/
+.kiro/
+*.swp
+*.swo
+
+# Local agent/editor rules
+.windsurfrules
+
+# Logs
+*.log
+!baseline.log
+*.err
+tmp-frontend-limited-watcher.pid
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Build outputs
+/bin/*
+!/bin/README.md
+build/bin/*
+build/windows/*
+!build/windows/icon.ico
+!build/windows/info.json
+!build/windows/wails.exe.manifest
+build/dist/
+chrome/*
+!chrome/README.md
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Runtime binaries (downloaded on demand via scripts/runtime/fetch-mihomo.py)
+
+# Publish artifacts
+packaging/staging/
+packaging/output/
+
+# Docs governance: docs/ is governed by docs.policy.toml + scripts/ops/check-docs.py (C1)
+
+# Runtime data
+data/*
+!data/README.md
+snapshots/
+app.db
+config.yaml.broken-*
+*.db
+*.sqlite
+*.sqlite3
+proxies.yaml
+profiles.yaml
+
+# Frontend deps/cache
+frontend/node_modules/
+frontend/dist/
+frontend/dist_stub/
+frontend/.vite/
+frontend/package.json.md5
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local runtime cache
+.tmp/runtime-cache/
+
+# Test outputs / coverage
+coverage/
+*.out
+
+# Manual acceptance test scripts (local only)
+backend/manual_*_test.go
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# Local sensitive configs / accounts
+backup.local.yaml
+*.ovpn
+clash.yaml
+mihomo.yaml
+proxy-subscription.yaml
+proxy-subscriptions.yaml
+subscription.yaml
+subscriptions.yaml
+account.json
+accounts.json
+accounts.yaml
+accounts.yml
+*credential*.json
+*credentials*.json
+*secret*.json
+*secrets*.json
+*token*.json
+*tokens*.json
+*cookie*.json
+*cookies*.json
+*.local.yaml
+*.local.yml
+*.local.json
+
+# Local backups
+.local-backup/
+*.zip
+*.jar
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.tar.xz
+*.txz
+*.tar.bz2
+*.tbz2
+*.bak
+*.backup
+*.old
+*.orig
+# Runtime lock
+app-instance.lock

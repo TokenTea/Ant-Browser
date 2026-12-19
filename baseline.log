@@ -1,0 +1,10 @@
+2026-12-13T12:13:02+08:00 | DOCS.md -->58eae03c; DESIGN.md -->b4846996; docs/product-vision-and-fingerprint-strategy.md -->cfddc08c; docs/ARCHITECTURE.md -->f5e77ebe; docs.policy.toml -->87761873; scripts/ops/check-docs.py -->b61afe90 | 用户2026-12-13批准建立初始文档治理体系与基准锁
+2026-12-13T12:28:35+08:00 | docs.policy.toml 87761873->0933c4b1; scripts/ops/check-docs.py b61afe90->30b2c9d7 | 用户2026-12-13批准大局核对清理并加固未跟踪文件密钥扫描
+2026-12-14T22:38:05+08:00 | docs/product-vision-and-fingerprint-strategy.md cfddc08c->3ecf8282; docs/ARCHITECTURE.md f5e77ebe->e6dbfd7c | 用户2026-12-14批准：更新 L0 产品策略与架构文档以同步 Stage 2 多内核驱动、socks5 桥接与防泄漏不变量
+2026-12-16T21:39:34+08:00 | docs/product-vision-and-fingerprint-strategy.md 3ecf8282->c2472f8a; docs/ARCHITECTURE.md e6dbfd7c->06b1ebe5 | 用户2026-12-16批准：v1.14.0 晋升 Aliasmode Chromium 为主力内核并同步 WebRTC Preferences、去噪与多跳回环隔离基线
+2026-12-17T20:50:00+08:00 | DESIGN.md b4846996->344ff9fb | 用户2026-12-17批准：同步DESIGN.md侧栏200px宽度、16px四边留白栅格与悬浮滚动条规范
+2026-12-17T21:12:14+08:00 | DESIGN.md 344ff9fb->160f3670 | 用户批准：DESIGN.md更新为L形Windows11原生Mica外壳与纯白主工作区色板体系
+2026-12-18T17:13:07+08:00 | DESIGN.md 160f3670->0b9dd9aa | 用户2026-12-18批准：全站 15 页版心统一为 max-w-[1440px]，同步 DESIGN.md
+2026-12-18T17:48:22+08:00 | DESIGN.md 0b9dd9aa->0ad10a60 | 用户2026-12-18批准：前后端彻底移除快捷码(launchCode)，同步更新 DESIGN.md
+2026-12-19T19:17:08+08:00 | docs/product-vision-and-fingerprint-strategy.md c2472f8a->96818330 | 用户2026-12-19批准：修正 WebRTC 命令行与 Preferences 双保险描述以与内核驱动实现一致
+2026-12-19T23:37:06+08:00 | docs/ARCHITECTURE.md 06b1ebe5->67cdd820 | 用户2026-12-19批准：移出bin/mihomo.exe并改为发布构建期按官方Release SHA-256校验拉取最新版

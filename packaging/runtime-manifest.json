@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "files": [
+    {
+      "path": "bin/mihomo.exe",
+      "metadata_path": "bin/.mihomo-release.json",
+      "targets": [
+        "windows-amd64"
+      ],
+      "source": {
+        "type": "github-release",
+        "repo": "MetaCubeX/mihomo",
+        "release": "latest",
+        "asset_patterns": [
+          "mihomo-windows-amd64-v1-{tag}.zip",
+          "mihomo-windows-amd64-{tag}.zip"
+        ],
+        "archive_exe_glob": "mihomo*.exe",
+        "verify_github_digest": true
+      }
+    }
+  ]
+}

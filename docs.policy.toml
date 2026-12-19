@@ -1,0 +1,44 @@
+# 文档体系策略。本文件受基准锁保护：修改需要用户批准。
+
+[docs]
+root_allowed = ["README.md", "AGENTS.md", "DESIGN.md", "DOCS.md", "LESSONS.md", "CHANGELOG.md"]
+docs_dir = "docs"
+docs_max_files = 6
+allow_globs = ["docs/changelogs/*.md"]
+forbidden_name_regex = "((?<![A-Za-z])(summary|report|handoff|notes)(?![A-Za-z])|_v\\d+|总结|报告|交接)"
+
+[scan]
+ignore_dirs = ["node_modules", "venv", "dist", "build", "__pycache__", "tmp", "vendor", "target", "site", "coverage", "out", "bin", "chrome", "data"]
+
+[baseline]
+# docs.policy.toml 与 scripts/ops/check-docs.py 始终受锁，无需重复列出
+files = [
+  "DOCS.md",
+  "DESIGN.md",
+  "docs/product-vision-and-fingerprint-strategy.md",
+  "docs/ARCHITECTURE.md",
+]
+
+[agents]
+max_lines = 100
+
+[lessons]
+max_lines = 300
+promote_after = 3
+
+[architecture]
+file = "docs/ARCHITECTURE.md"
+
+[changelog]
+dir = "docs/changelogs"
+output = "CHANGELOG.md"
+
+[volatile]
+files = ["docs/ARCHITECTURE.md"]
+words = ["目前", "已完成", "TODO", "FIXME", "暂时", "待办"]
+
+[secrets]
+enabled = true
+max_bytes = 1500000
+allow_marker = "secret-scan: allow"
+skip_paths = ["docs/changelogs/", "packaging/runtime-manifest.json", "frontend/package-lock.json", "go.sum"]

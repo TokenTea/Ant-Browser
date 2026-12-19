@@ -1,0 +1,7 @@
+# baseline.lock：由 scripts/ops/check-docs.py --accept-baseline --reason 生成，不要手工编辑。
+0ad10a60449ad9354ee16b375d78ba6b135f3dc923381bd92370d697c5619d53  DESIGN.md
+58eae03cb5547512dde76ec07f4ac5b08765a196e814783ee2ac84df735908a5  DOCS.md
+0933c4b11002d2ef414604ac71975542b5987f3d7de9437edc55215194e4d254  docs.policy.toml
+67cdd820d1687312e94c24a08b2672967551316b08c9a6e1cbef08d1aaf33cbf  docs/ARCHITECTURE.md
+9681833019bede7b0cabbb99a9139f9996e99c30e7a7e571c99a73aa2cb10a50  docs/product-vision-and-fingerprint-strategy.md
+30b2c9d7c2d720efc31cd95d17022d1a487d626a08754f67dafe939b5d4d97e6  scripts/ops/check-docs.py
