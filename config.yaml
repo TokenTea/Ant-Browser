@@ -1,0 +1,71 @@
+database:
+    type: sqlite
+    sqlite:
+        path: data/app.db
+app:
+    name: Ant Browser
+    window:
+        width: 1440
+        height: 900
+        min_width: 1200
+        min_height: 720
+runtime:
+    max_memory_mb: 0
+    gc_percent: 100
+logging:
+    level: info
+    file_enabled: false
+    file_path: data/logs/app.log
+    format: text
+    buffer_size: 4
+    async_queue_size: 1000
+    flush_interval_ms: 1000
+    rotation:
+        enabled: false
+        max_size_mb: 100
+        max_age: 7
+        max_backups: 5
+        time_interval: daily
+    interceptor:
+        enabled: true
+        log_parameters: true
+        log_results: true
+        sensitive_fields:
+            - password
+            - token
+            - secret
+browser:
+    user_data_root: data
+    default_fingerprint_args:
+        - --fingerprint-brand=Chrome
+        - --fingerprint-platform=windows
+        - --disable-non-proxied-udp
+    default_launch_args:
+        - --disable-sync
+        - --no-first-run
+    default_start_urls: []
+    restore_last_session: false
+    cores:
+        - core_id: default
+          core_name: 默认内核
+          core_path: chrome
+          is_default: true
+    mihomo_binary_path: bin/mihomo.exe
+proxy_check:
+    speed_interval_minutes: 30
+    bridge_start_timeout_ms: 15000
+    failure_retry_minutes: 5
+    speed_concurrency: 5
+    speed_target_id: ""
+    ip_health_target_id: ""
+    targets: []
+proxy_source_refresh:
+    enabled: true
+backup:
+    channels:
+        openlist:
+            remote_path: ant-chrome/backups
+            auth_mode: token
+    schedule:
+        enabled: false
+        daily_time: "02:00"

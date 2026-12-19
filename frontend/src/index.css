@@ -1,0 +1,222 @@
+/* 引入主题样式 - 必须在最前面 */
+@import './shared/theme/themes/index.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+}
+
+html {
+  font-size: 16px;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  background: var(--color-bg-shell);
+  color: var(--color-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.5;
+  transition: color 0.15s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.app-shell {
+  background: var(--color-bg-shell);
+}
+
+html[data-backdrop='mica'],
+html[data-backdrop='mica'] body,
+html[data-backdrop='mica'] #root,
+html[data-backdrop='mica'] .app-shell {
+  background: transparent !important;
+}
+
+/* 选中文本样式 */
+::selection {
+  background: var(--color-accent);
+  color: var(--color-text-inverse);
+}
+
+/* 滚动条样式 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* 聚焦样式 */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 链接样式 */
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* 按钮重置（边框交由 Tailwind preflight 与 border 工具类控制，此处声明 border:none 会压掉 .border 类） */
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* 输入框重置 */
+input, select, textarea {
+  font: inherit;
+}
+
+select.appearance-none {
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  appearance: none;
+}
+
+select.appearance-none::-ms-expand {
+  display: none;
+}
+
+select.appearance-none::picker-icon {
+  display: none;
+}
+
+/* 页面淡入动画 */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.2s ease-out;
+}
+
+/* 图标回退样式 */
+.fallback-logo {
+  background-color: var(--color-accent);
+}
+
+.fallback-logo .fallback-content {
+  display: block;
+}
+
+/* 通知提示动效 */
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, -2px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes toastOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(6px, 0, 0) scale(0.99);
+  }
+}
+
+@keyframes toastSuccessOut {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -2px, 0) scale(0.99);
+  }
+}
+
+.animate-toast-in {
+  animation: toastIn 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.animate-toast-out {
+  animation: toastOut 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.animate-toast-success-out {
+  animation: toastSuccessOut 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+
+.toast-card {
+  border-color: var(--color-border-default);
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.toast-success {
+  border-color: #A7F3D0;
+  background: var(--color-bg-surface);
+}
+
+.toast-info {
+  border-color: #BFDBFE;
+  background: var(--color-bg-surface);
+}
+
+.toast-warning {
+  border-color: #FDE68A;
+  background: var(--color-bg-surface);
+}
+
+.toast-error {
+  border-color: #FECACA;
+  background: var(--color-bg-surface);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-toast-in,
+  .animate-toast-out,
+  .animate-toast-success-out {
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,167 @@
+﻿import type { Dispatch, SetStateAction } from 'react'
+import { toast } from '../../../../shared/components'
+import {
+  deleteBrowserProfile,
+  restartBrowserInstance,
+  startBrowserInstance,
+  startBrowserInstanceDirect,
+  stopBrowserInstance,
+  validateProxyConfig,
+} from '../../api'
+import type { BrowserProfile } from '../../types'
+import { resolveActionErrorMessage, resolveActionFeedback } from '../../utils/actionErrors'
+import { warmupProfileProxyBeforeStart } from '../../utils/proxyWarmup'
+
+interface UseBrowserProfileActionsOptions {
+  profiles: BrowserProfile[]
+  setProxyErrorModal: (open: boolean) => void
+  setProxyErrorMsg: (message: string) => void
+  setPendingStartId: (profileId: string | null) => void
+  setOpError: (message: string) => void
+  setStartingIds: Dispatch<SetStateAction<Set<string>>>
+  setStoppingIds: Dispatch<SetStateAction<Set<string>>>
+  updatePendingIds: (
+    setter: Dispatch<SetStateAction<Set<string>>>,
+    profileId: string,
+    active: boolean,
+  ) => void
+  mergeProfileState: (profile: BrowserProfile | null | undefined) => void
+  loadProfiles: (options?: { silent?: boolean; syncRuntimeState?: boolean }) => Promise<BrowserProfile[] | void>
+}
+
+export function useBrowserProfileActions({
+  profiles,
+  setProxyErrorModal,
+  setProxyErrorMsg,
+  setPendingStartId,
+  setOpError,
+  setStartingIds,
+  setStoppingIds,
+  updatePendingIds,
+  mergeProfileState,
+  loadProfiles,
+}: UseBrowserProfileActionsOptions) {
+  const refreshProfilesInBackground = () => {
+    void loadProfiles({ silent: true, syncRuntimeState: true }).catch((error: unknown) => {
+      console.warn('后台刷新实例列表失败:', error)
+    })
+  }
+
+  const handleStart = async (profileId: string) => {
+    const profile = profiles.find(p => p.profileId === profileId)
+    updatePendingIds(setStartingIds, profileId, true)
+    try {
+      if (profile) {
+        const result = await validateProxyConfig(profile.proxyConfig || '', profile.proxyId || '')
+        if (!result.supported) {
+          setProxyErrorMsg(result.errorMsg)
+          setPendingStartId(profileId)
+          setProxyErrorModal(true)
+          updatePendingIds(setStartingIds, profileId, false)
+          return
+        }
+      }
+
+      await warmupProfileProxyBeforeStart(profile)
+      const startedProfile = await startBrowserInstance(profileId)
+      mergeProfileState(startedProfile)
+      updatePendingIds(setStartingIds, profileId, false)
+      if (startedProfile?.runtimeWarning) {
+        toast.warning(startedProfile.runtimeWarning)
+      }
+      refreshProfilesInBackground()
+    } catch (error: unknown) {
+      updatePendingIds(setStartingIds, profileId, false)
+      const feedback = resolveActionFeedback(error, '实例启动失败')
+      const label = profile?.profileName || profileId
+      if (feedback.tone === 'warning') {
+        toast.warning(`「${label}」${feedback.message}`, undefined, { title: '实例启动提示' })
+      } else {
+        toast.error(`实例「${label}」启动失败：${feedback.message}`, undefined, { title: '实例启动失败' })
+      }
+      refreshProfilesInBackground()
+    }
+  }
+
+  const handleStartDirect = async (profileId: string) => {
+    updatePendingIds(setStartingIds, profileId, true)
+    try {
+      const startedProfile = await startBrowserInstanceDirect(profileId)
+      mergeProfileState(startedProfile)
+      updatePendingIds(setStartingIds, profileId, false)
+      setProxyErrorModal(false)
+      setPendingStartId(null)
+      if (startedProfile?.runtimeWarning) {
+        toast.warning(startedProfile.runtimeWarning)
+      }
+      refreshProfilesInBackground()
+    } catch (error: unknown) {
+      updatePendingIds(setStartingIds, profileId, false)
+      setProxyErrorModal(false)
+      setPendingStartId(null)
+      const feedback = resolveActionFeedback(error, '实例直连启动失败')
+      const target = profiles.find(p => p.profileId === profileId)
+      const label = target?.profileName || profileId
+      if (feedback.tone === 'warning') {
+        toast.warning(`「${label}」${feedback.message}`, undefined, { title: '实例直连提示' })
+      } else {
+        toast.error(`实例「${label}」直连启动失败：${feedback.message}`, undefined, { title: '实例直连失败' })
+      }
+      refreshProfilesInBackground()
+    }
+  }
+
+  const handleStop = async (profileId: string) => {
+    updatePendingIds(setStoppingIds, profileId, true)
+    try {
+      const stoppedProfile = await stopBrowserInstance(profileId)
+      mergeProfileState(stoppedProfile)
+      updatePendingIds(setStoppingIds, profileId, false)
+      refreshProfilesInBackground()
+    } catch (error: unknown) {
+      updatePendingIds(setStoppingIds, profileId, false)
+      const target = profiles.find(p => p.profileId === profileId)
+      const label = target?.profileName || profileId
+      toast.error(`实例「${label}」停止失败：${resolveActionErrorMessage(error, '实例停止失败')}`, undefined, { title: '实例停止失败' })
+      refreshProfilesInBackground()
+    }
+  }
+
+  const handleRestart = async (profileId: string) => {
+    const profile = profiles.find(p => p.profileId === profileId)
+    updatePendingIds(setStoppingIds, profileId, true)
+    try {
+      await warmupProfileProxyBeforeStart(profile)
+      const restartedProfile = await restartBrowserInstance(profileId)
+      mergeProfileState(restartedProfile)
+      updatePendingIds(setStoppingIds, profileId, false)
+      if (restartedProfile?.runtimeWarning) {
+        toast.warning(restartedProfile.runtimeWarning)
+      }
+      refreshProfilesInBackground()
+    } catch (error: unknown) {
+      updatePendingIds(setStoppingIds, profileId, false)
+      const feedback = resolveActionFeedback(error, '实例重启失败')
+      if (feedback.tone === 'warning') {
+        toast.warning(feedback.message)
+      } else {
+        setOpError(feedback.message)
+      }
+      refreshProfilesInBackground()
+    }
+  }
+
+  const handleDelete = async (profileId: string) => {
+    await deleteBrowserProfile(profileId)
+    toast.success('实例已移入回收站')
+    void loadProfiles()
+  }
+
+  return {
+    handleStart,
+    handleStartDirect,
+    handleStop,
+    handleRestart,
+    handleDelete,
+  }
+}

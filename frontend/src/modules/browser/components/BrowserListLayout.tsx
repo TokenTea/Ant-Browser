@@ -1,0 +1,433 @@
+import { Link } from 'react-router-dom'
+import { CheckCircle, ChevronDown, ChevronRight, ChevronUp, Edit2, LayoutGrid, List, Plus, RefreshCw, Sliders, Star, Trash2, Upload, XCircle } from 'lucide-react'
+
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  FormItem,
+  Input,
+  Modal,
+  PageHeader,
+  Switch,
+  Table,
+  Textarea,
+  Tooltip,
+} from '../../../shared/components'
+import type { TableColumn } from '../../../shared/components/Table'
+
+import type { BrowserCore, BrowserCoreInput, BrowserGroupWithCount, BrowserProxy, BrowserSettings } from '../types'
+import { InstanceFilterBar } from './InstanceFilterBar'
+import type { InstanceFilters } from './InstanceFilterBar'
+
+export type BrowserViewMode = 'card' | 'table'
+
+interface BrowserListHeaderProps {
+  profileCount: number
+  filteredProfileCount: number
+  runningCount: number
+  headerCollapsed: boolean
+  viewMode: BrowserViewMode
+  proxies: BrowserProxy[]
+  cores: BrowserCore[]
+  groups: BrowserGroupWithCount[]
+  allTags: string[]
+  filters: InstanceFilters
+  onFiltersChange: (next: InstanceFilters) => void
+  onToggleHeaderCollapsed: () => void
+  onRefresh: () => void
+  onOpenSettings: () => void
+  onOpenTrash: () => void
+  onImportProfiles: () => void
+  importingProfiles?: boolean
+  onViewModeChange: (next: BrowserViewMode) => void
+}
+
+export function BrowserListHeader({
+  profileCount,
+  filteredProfileCount,
+  runningCount,
+  headerCollapsed,
+  viewMode,
+  proxies,
+  cores,
+  groups,
+  allTags,
+  filters,
+  onFiltersChange,
+  onToggleHeaderCollapsed,
+  onRefresh,
+  onOpenSettings,
+  onOpenTrash,
+  onImportProfiles,
+  importingProfiles = false,
+  onViewModeChange,
+}: BrowserListHeaderProps) {
+  const stoppedCount = Math.max(0, profileCount - runningCount)
+
+  return (
+    <PageHeader
+      title="实例列表"
+      meta={(
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[13px] text-[var(--color-text-secondary)]">
+          <span>
+            共 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{profileCount}</span> 个实例
+          </span>
+          <span className="text-[var(--color-border-default)]">·</span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-2 w-2 shrink-0 rounded-full ${runningCount > 0 ? 'bg-[#059669]' : 'bg-[#98A2B3]'}`} />
+            <span>运行中</span>
+            <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{runningCount}</span>
+          </span>
+          {stoppedCount > 0 && (
+            <>
+              <span className="text-[var(--color-border-default)]">·</span>
+              <span>
+                停止 <span className="font-mono-data font-medium text-[var(--color-text-primary)]">{stoppedCount}</span>
+              </span>
+            </>
+          )}
+          {filteredProfileCount !== profileCount && (
+            <>
+              <span className="text-[var(--color-border-default)]">·</span>
+              <span className="text-[#2563EB]">
+                筛选出 <span className="font-mono-data font-semibold">{filteredProfileCount}</span>
+              </span>
+            </>
+          )}
+        </div>
+      )}
+      actions={(
+        <>
+          <Button
+            variant="secondary"
+            onClick={onToggleHeaderCollapsed}
+            title={headerCollapsed ? '展开筛选' : '收起筛选'}
+          >
+            {headerCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            筛选
+          </Button>
+          <Button variant="secondary" onClick={onRefresh}>
+            <RefreshCw className="w-4 h-4" />刷新
+          </Button>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="secondary">
+                <span>更多</span>
+                <ChevronDown className="w-4 h-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuItem
+                disabled={importingProfiles}
+                onSelect={() => onImportProfiles()}
+              >
+                <Upload className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>{importingProfiles ? '导入中...' : '导入实例'}</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onOpenSettings()}>
+                <Sliders className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>基础配置</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onOpenTrash()}>
+                <Trash2 className="w-4 h-4 text-[var(--color-text-muted)]" />
+                <span>回收站</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <div className="flex h-9 items-center rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-1" role="group" aria-label="视图切换">
+            <Tooltip content="表格视图" side="top">
+              <button
+                type="button"
+                aria-label="表格视图"
+                aria-pressed={viewMode === 'table'}
+                className={`flex h-full w-7 items-center justify-center rounded-[4px] transition-colors ${viewMode === 'table' ? 'bg-[#F0F2F5] text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'}`}
+                onClick={() => onViewModeChange('table')}
+              >
+                <List className="w-4 h-4" />
+              </button>
+            </Tooltip>
+            <Tooltip content="卡片视图" side="top">
+              <button
+                type="button"
+                aria-label="卡片视图"
+                aria-pressed={viewMode === 'card'}
+                className={`flex h-full w-7 items-center justify-center rounded-[4px] transition-colors ${viewMode === 'card' ? 'bg-[#F0F2F5] text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'}`}
+                onClick={() => onViewModeChange('card')}
+              >
+                <LayoutGrid className="w-4 h-4" />
+              </button>
+            </Tooltip>
+          </div>
+
+          <Link to="/browser/edit/new" className="shrink-0">
+            <Button>
+              <Plus className="w-4 h-4" />新建实例
+            </Button>
+          </Link>
+        </>
+      )}
+      toolbar={!headerCollapsed ? (
+        <InstanceFilterBar
+          filters={filters}
+          onChange={onFiltersChange}
+          proxies={proxies}
+          cores={cores}
+          allTags={allTags}
+          groups={groups}
+        />
+      ) : undefined}
+    />
+  )
+}
+
+interface BrowserListSettingsModalProps {
+  open: boolean
+  settings: BrowserSettings
+  fingerprintText: string
+  launchText: string
+  startUrlsText: string
+  savingSettings: boolean
+  cores: BrowserCore[]
+  onClose: () => void
+  onSave: () => void
+  onSettingsChange: (patch: Partial<BrowserSettings>) => void
+  onFingerprintTextChange: (next: string) => void
+  onLaunchTextChange: (next: string) => void
+  onStartUrlsTextChange: (next: string) => void
+  onAddCore: () => void
+  onEditCore: (core: BrowserCore) => void
+  onDeleteCore: (core: BrowserCore) => void
+  onSetDefaultCore: (coreId: string) => void
+}
+
+export function BrowserListSettingsModal({
+  open,
+  settings,
+  fingerprintText,
+  launchText,
+  startUrlsText,
+  savingSettings,
+  cores,
+  onClose,
+  onSave,
+  onSettingsChange,
+  onFingerprintTextChange,
+  onLaunchTextChange,
+  onStartUrlsTextChange,
+  onAddCore,
+  onEditCore,
+  onDeleteCore,
+  onSetDefaultCore,
+}: BrowserListSettingsModalProps) {
+  const coreColumns: TableColumn<BrowserCore>[] = [
+    { key: 'coreName', title: '名称' },
+    { key: 'corePath', title: '路径' },
+    {
+      key: 'isDefault',
+      title: '默认',
+      render: (value) => (value ? <Star className="w-4 h-4 text-[#D97706] fill-[#D97706]" /> : null),
+    },
+    {
+      key: 'actions',
+      title: '操作',
+      align: 'right',
+      render: (_, record) => (
+        <div className="inline-flex items-center justify-end gap-1">
+          {!record.isDefault && (
+            <Tooltip content="设为默认" side="top">
+              <Button type="button" size="icon-sm" variant="ghost" aria-label="设为默认" onClick={() => onSetDefaultCore(record.coreId)}>
+                <Star className="w-4 h-4" />
+              </Button>
+            </Tooltip>
+          )}
+          <Tooltip content="编辑" side="top">
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="编辑" onClick={() => onEditCore(record)}>
+              <Edit2 className="w-4 h-4" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="删除" side="top">
+            <Button type="button" size="icon-sm" variant="ghost" aria-label="删除" onClick={() => onDeleteCore(record)} className="text-[#DC2626] hover:bg-[#FEF2F2]">
+              <Trash2 className="w-4 h-4" />
+            </Button>
+          </Tooltip>
+        </div>
+      ),
+    },
+  ]
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="基础配置"
+      size="lg"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button onClick={onSave} loading={savingSettings}>保存</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[14px] font-medium text-[var(--color-text-primary)]">内核管理</span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="secondary" onClick={onAddCore}>
+                <Plus className="w-4 h-4" />新增内核
+              </Button>
+            </div>
+          </div>
+          <div className="overflow-hidden rounded-[8px] border border-[var(--color-border-muted)]">
+            <Table columns={coreColumns} data={cores} rowKey="coreId" maxHeight="none" />
+          </div>
+        </div>
+
+        <FormItem label="用户数据根目录">
+          <Input
+            value={settings.userDataRoot}
+            onChange={(event) => onSettingsChange({ userDataRoot: event.target.value })}
+            placeholder="data"
+          />
+        </FormItem>
+        <FormItem label="默认指纹参数" hint="每行一个参数">
+          <Textarea
+            value={fingerprintText}
+            onChange={(event) => onFingerprintTextChange(event.target.value)}
+            rows={3}
+            placeholder="--fingerprint-brand=Chrome"
+          />
+        </FormItem>
+        <FormItem label="默认启动参数" hint="每行一个参数">
+          <Textarea
+            value={launchText}
+            onChange={(event) => onLaunchTextChange(event.target.value)}
+            rows={3}
+            placeholder="--disable-sync"
+          />
+        </FormItem>
+        <FormItem label="默认启动页面" hint="每行一个 URL，留空则启动时不再自动打开页面">
+          <Textarea
+            value={startUrlsText}
+            onChange={(event) => onStartUrlsTextChange(event.target.value)}
+            rows={4}
+            placeholder="启动 URL"
+          />
+        </FormItem>
+        <FormItem label="自定义桥接 DNS" hint="优先级高于节点/订阅 DNS，留空则跟随订阅；每行一个地址（如 1.1.1.1 或 https://doh.example.com/dns-query），也可粘贴完整 dns: YAML。对新建桥接立即生效，运行中的实例重启或重新测速后生效">
+          <Textarea
+            value={settings.bridgeCustomDns}
+            onChange={(event) => onSettingsChange({ bridgeCustomDns: event.target.value })}
+            rows={4}
+            placeholder="留空跟随订阅 DNS"
+          />
+        </FormItem>
+        <FormItem label="默认恢复历史标签" hint="实例选择「跟随全局默认」时生效，不影响启动页和启动书签。">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--color-border-default)] px-3 py-2">
+            <div>
+              <p className="text-sm text-[var(--color-text-primary)]">默认开启</p>
+            </div>
+            <Switch
+              checked={settings.restoreLastSession}
+              onChange={(checked) => onSettingsChange({ restoreLastSession: checked })}
+            />
+          </div>
+        </FormItem>
+        <FormItem label="高分屏自适应缩放（Aliasmode）" hint="默认开启。非 100% 缩放宿主机启动 Aliasmode 内核时自动注入 --force-device-scale-factor 以避免模糊；关闭后不自动注入，保留内核原生 dpr=1（仍支持在指纹/启动参数中手动显式指定）。">
+          <div className="flex items-center justify-between rounded-lg border border-[var(--color-border-default)] px-3 py-2">
+            <span className="text-sm text-[var(--color-text-primary)]">跟随宿主 DPI</span>
+            <Switch
+              checked={settings.autoSyncDisplayScale}
+              onChange={(checked) => onSettingsChange({ autoSyncDisplayScale: checked })}
+            />
+          </div>
+        </FormItem>
+        <FormItem label="安全控制 · 同时运行实例数上限" hint="0 = 不限制。达到上限后，新启动请求自动排队等待，有实例停止腾出名额后按顺序启动。">
+          <div className="flex items-center gap-2">
+            <Input
+              type="number"
+              min={0}
+              max={999}
+              value={String(settings.maxConcurrentInstances ?? 0)}
+              onChange={(event) => {
+                const parsed = Math.max(0, Math.min(999, Math.floor(Number(event.target.value) || 0)))
+                onSettingsChange({ maxConcurrentInstances: parsed })
+              }}
+              className="w-32"
+            />
+            <span className="shrink-0 whitespace-nowrap text-[14px] text-[var(--color-text-muted)]">个（0 = 不限制）</span>
+          </div>
+        </FormItem>
+      </div>
+    </Modal>
+  )
+}
+
+interface BrowserCoreEditorModalProps {
+  open: boolean
+  coreForm: BrowserCoreInput
+  coreValidation: { valid: boolean; message: string } | null
+  savingCore: boolean
+  onClose: () => void
+  onSave: () => void
+  onValidate: () => void
+  onCoreFormChange: (patch: Partial<BrowserCoreInput>) => void
+}
+
+export function BrowserCoreEditorModal({
+  open,
+  coreForm,
+  coreValidation,
+  savingCore,
+  onClose,
+  onSave,
+  onValidate,
+  onCoreFormChange,
+}: BrowserCoreEditorModalProps) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={coreForm.coreId ? '编辑内核' : '新增内核'}
+      size="md"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button onClick={onSave} loading={savingCore}>保存</Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <FormItem label="内核名称" required>
+          <Input
+            value={coreForm.coreName}
+            onChange={(event) => onCoreFormChange({ coreName: event.target.value })}
+            placeholder="Chrome 142"
+          />
+        </FormItem>
+        <FormItem label="内核路径" required>
+          <div className="flex gap-2">
+            <Input
+              value={coreForm.corePath}
+              onChange={(event) => onCoreFormChange({ corePath: event.target.value })}
+              placeholder="chrome 或 D:/browsers/chrome-120"
+              className="flex-1 min-w-0"
+            />
+            <Button variant="secondary" onClick={onValidate}>验证</Button>
+          </div>
+          {coreValidation && (
+            <div className={`flex items-center gap-1 mt-1 text-sm ${coreValidation.valid ? 'text-green-600' : 'text-red-600'}`}>
+              {coreValidation.valid ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
+              {coreValidation.message}
+            </div>
+          )}
+        </FormItem>
+      </div>
+    </Modal>
+  )
+}

@@ -1,0 +1,56 @@
+name: Bug 反馈
+description: 报告程序故障、异常报错、代理或内核兼容问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先脱敏你的真实代理地址、账号密码、Token 与个人配置信息。
+  - type: input
+    id: app_version
+    attributes:
+      label: Ant Browser 版本
+      placeholder: 例如 v2.0.0（可在「系统 > 关于」或文件名查看）
+    validations:
+      required: true
+  - type: input
+    id: os_version
+    attributes:
+      label: Windows 版本
+      placeholder: 例如 Windows 11 24H2 x64 / Windows 10 22H2 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: kernel_type
+    attributes:
+      label: 涉及的浏览器内核
+      options:
+        - Aliasmode Chromium（主力）
+        - Fingerprint Chromium（传统兼容）
+        - Vanilla Chromium（本机 Chrome / Edge）
+        - 不涉及特定内核
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开「...」
+        2. 点击「...」
+        3. 出现...
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 期望行为与实际行为
+      placeholder: 说明预期结果与实际观察到的差异。
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志或截图（可选）
+      description: 请移除任何代理账号、密钥、Cookie 或真实公网 IP 后再粘贴。
+      render: text

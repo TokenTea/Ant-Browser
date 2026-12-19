@@ -1,0 +1,21 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Ant Browser",
+  "outputfilename": "ant-chrome",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build:clean",
+  "author": {
+    "name": "TokenTea",
+    "email": "205322241+skywalker2049@users.noreply.github.com"
+  },
+  "info": {
+    "companyName": "TokenTea",
+    "productName": "Ant Browser",
+    "productVersion": "2.0.0",
+    "copyright": "Copyright © 2026",
+    "comments": "面向 Windows 的多内核宿主隔离、零 CDP 桌面指纹浏览器工作台"
+  },
+  "nsisType": "multiple",
+  "obfuscated": false,
+  "wailsjsdir": "./frontend/src"
+}
