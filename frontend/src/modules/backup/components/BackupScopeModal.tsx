@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { AlertTriangle, Search, Square } from 'lucide-react'
 
-import { Button, Checkbox, Input, Modal, Select } from '../../../shared/components'
+import { Badge, Button, Checkbox, Input, Modal, Select, toast } from '../../../shared/components'
+import { extractErrorMessage } from '../../../shared/utils/errors'
+import { stopBrowserInstance } from '../../browser/api/instances'
 import { fetchBrowserProfiles } from '../../browser/api/profiles'
 import type { BrowserProfile } from '../../browser/types'
+
+export interface BackupScopeConfirmOptions {
+  allowSkipRunning?: boolean
+}
 
 interface BackupScopeModalProps {
   open: boolean
   onClose: () => void
-  onConfirm: (profileIds: string[]) => void
+  onConfirm: (profileIds: string[], options?: BackupScopeConfirmOptions) => void
   initialProfileIds?: string[]
 }
 
@@ -57,6 +63,8 @@ export function BackupScopeModal({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [profileQuery, setProfileQuery] = useState('')
   const [profileSort, setProfileSort] = useState<ProfileSort>('createdAtDesc')
+  const [allowSkipRunning, setAllowSkipRunning] = useState(false)
+  const [stoppingAll, setStoppingAll] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -67,6 +75,8 @@ export function BackupScopeModal({
     setSelectedIds(selected)
     setProfileQuery('')
     setProfileSort('createdAtDesc')
+    setAllowSkipRunning(false)
+    setStoppingAll(false)
     setError('')
     setLoading(true)
 
@@ -80,10 +90,10 @@ export function BackupScopeModal({
           Array.from(current).filter(id => available.some(profile => profile.profileId === id && !profile.running)),
         ))
       })
-      .catch(fetchError => {
+      .catch((fetchError: unknown) => {
         if (active) {
           setProfiles([])
-          setError(fetchError?.message || '读取实例列表失败')
+          setError(extractErrorMessage(fetchError, '读取实例列表失败'))
         }
       })
       .finally(() => {
@@ -95,6 +105,10 @@ export function BackupScopeModal({
     }
   }, [initialProfileIds, open])
 
+  const runningProfiles = useMemo(
+    () => profiles.filter(profile => profile.running),
+    [profiles],
+  )
   const selectableProfiles = useMemo(
     () => profiles.filter(profile => !profile.running),
     [profiles],
@@ -139,9 +153,55 @@ export function BackupScopeModal({
     setSelectedIds(new Set(selectableProfiles.map(profile => profile.profileId)))
   }
 
+  const handleStopAllRunning = async () => {
+    if (stoppingAll || runningProfiles.length === 0) return
+    setStoppingAll(true)
+    setError('')
+    try {
+      const results = await Promise.allSettled(
+        runningProfiles.map(profile => stopBrowserInstance(profile.profileId)),
+      )
+      const failedErrors: string[] = []
+      results.forEach((result) => {
+        if (result.status === 'rejected') {
+          failedErrors.push(extractErrorMessage(result.reason, '停止实例失败'))
+        }
+      })
+
+      const refreshed = await fetchBrowserProfiles()
+      const available = refreshed.filter(profile => !profile.deletedAt)
+      setProfiles(available)
+
+      if (failedErrors.length > 0) {
+        const message = failedErrors[0]
+        setError(message)
+        toast.error(message)
+      } else {
+        const remainingRunning = available.filter(profile => profile.running).length
+        if (remainingRunning === 0) {
+          toast.success('已停止全部运行中实例')
+        } else {
+          toast.warning(`仍有 ${remainingRunning} 个实例处于运行状态`)
+        }
+      }
+    } catch (stopError: unknown) {
+      const message = extractErrorMessage(stopError, '停止运行中实例失败')
+      setError(message)
+      toast.error(message)
+    } finally {
+      setStoppingAll(false)
+    }
+  }
+
+  const fullBlockedByRunning = scope === 'full' && runningProfiles.length > 0 && !allowSkipRunning
+
   const handleConfirm = () => {
     if (scope === 'full') {
-      onConfirm([])
+      if (runningProfiles.length > 0 && !allowSkipRunning) {
+        setError('存在运行中实例，请先停止全部运行中实例或勾选「跳过运行中实例继续备份」')
+        return
+      }
+      onConfirm([], { allowSkipRunning: runningProfiles.length > 0 ? allowSkipRunning : false })
       return
     }
     if (selectedIds.size === 0) {
@@ -225,16 +285,74 @@ export function BackupScopeModal({
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>取消</Button>
-          <Button onClick={handleConfirm}>继续选择渠道</Button>
+          <Button
+            onClick={handleConfirm}
+            disabled={loading || stoppingAll || fullBlockedByRunning}
+          >
+            继续选择渠道
+          </Button>
         </>
       )}
     >
       <div className="space-y-3">
         {scope === 'full' ? (
-          <div className="rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4 space-y-2 text-[13px] text-[var(--color-text-secondary)]">
-            <p className="text-[14px] font-medium text-[#101828]">全量备份包含范围</p>
-            <p>将打包全部停止中的实例配置、用户数据、代理池节点与代理链、全局设置与默认书签。</p>
-            <p className="text-[12px] text-[#667085]">如有实例正在运行，建议先停止或切换到「选择实例」进行单选导出。</p>
+          <div className="space-y-3">
+            <div className="rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4 space-y-2 text-[13px] text-[var(--color-text-secondary)]">
+              <p className="text-[14px] font-medium text-[#101828]">全量备份包含范围</p>
+              <p>将打包全局设置、默认书签、代理池节点与代理链，以及已停止实例的配置与用户数据。</p>
+              {runningProfiles.length === 0 && !loading && (
+                <p className="text-[12px] text-[#667085]">当前所有实例均已停止，可直接执行完整全量备份。</p>
+              )}
+            </div>
+
+            {loading && (
+              <p className="py-4 text-center text-[13px] text-[var(--color-text-muted)]">正在检查实例运行状态...</p>
+            )}
+
+            {!loading && runningProfiles.length > 0 && (
+              <div className="rounded-[8px] border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-[13px] font-medium text-[#92400E]">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-[#D97706]" />
+                    <span>当前有 {runningProfiles.length} 个实例正在运行</span>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    loading={stoppingAll}
+                    onClick={() => { void handleStopAllRunning() }}
+                  >
+                    <Square className="h-3.5 w-3.5" />
+                    一键停止全部运行中实例
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {runningProfiles.map(profile => (
+                    <Badge key={profile.profileId} variant="success" size="sm" dot>
+                      {getProfileDisplayName(profile)}
+                    </Badge>
+                  ))}
+                </div>
+
+                <div className="border-t border-[#FDE68A] pt-2.5 space-y-1.5">
+                  <Checkbox
+                    checked={allowSkipRunning}
+                    onChange={(checked) => {
+                      setAllowSkipRunning(checked)
+                      setError('')
+                    }}
+                    disabled={stoppingAll}
+                    label="跳过运行中实例继续备份"
+                  />
+                  <p className="text-[12px] text-[#92400E]/90">
+                    {allowSkipRunning
+                      ? '已启用跳过：本次全量备份将跳过上述运行中实例，仅打包已停止实例与全局配置。'
+                      : '为保证用户数据与数据库快照完整，请先停止运行中实例，或勾选上方「跳过运行中实例继续备份」。'}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div>

@@ -1,18 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw, Loader2 } from 'lucide-react'
 import { Button, Card, Checkbox, ConfirmModal, Input, PageHeader, Tooltip, toast } from '../../../shared/components'
+import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { BrowserBookmark } from '../types'
 import { fetchBookmarks, resetBookmarks, saveBookmarks, syncBookmarksToProfiles } from '../api'
 
 interface BookmarkRow {
   rowKey: string
   bookmark: BrowserBookmark
-}
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message
-  if (typeof error === 'string' && error.trim()) return error
-  return fallback
 }
 
 export function BookmarkSettingsPage() {
@@ -43,7 +38,7 @@ export function BookmarkSettingsPage() {
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          toast.error(getErrorMessage(error, '加载默认书签失败'))
+          toast.error(extractErrorMessage(error, '加载默认书签失败'))
         }
       })
       .finally(() => {
@@ -98,7 +93,7 @@ export function BookmarkSettingsPage() {
         toast.success(message)
       }
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, '保存书签失败'))
+      toast.error(extractErrorMessage(error, '保存书签失败'))
     } finally {
       setSaving(false)
     }
@@ -111,7 +106,7 @@ export function BookmarkSettingsPage() {
       setRows(toRows(fresh))
       toast.success('已恢复默认书签')
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, '恢复默认书签失败'))
+      toast.error(extractErrorMessage(error, '恢复默认书签失败'))
     }
   }
 
@@ -130,7 +125,7 @@ export function BookmarkSettingsPage() {
       }
       setSyncOpen(false)
     } catch (error: unknown) {
-      toast.error(getErrorMessage(error, '同步失败'))
+      toast.error(extractErrorMessage(error, '同步失败'))
     } finally {
       setSyncing(false)
     }

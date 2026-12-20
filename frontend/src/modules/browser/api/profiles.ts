@@ -1,7 +1,9 @@
 import { applyBrowserProfileCopyOptionsToArgs, createBrowserProfileCopyOptions } from '../copyOptions'
 import { buildBrowserProfileCopyName } from '../copyName'
 import type {
+  BatchProxyAssignResult,
   BrowserProfile,
+  BrowserProfileBatchCreateInput,
   BrowserFingerprintCapabilityReport,
   BrowserFingerprintCapabilityTable,
   BrowserProfileCopyOptions,
@@ -10,6 +12,8 @@ import type {
   BrowserProfilePackageImportPreview,
   BrowserProfilePackageImportAction,
   BrowserProfilePackageImportResult,
+  ProfileConsistencyReport,
+  TrashProfileItem,
 } from '../types'
 import { ensureMockFallbackAllowed, getBindings, getMockProfiles, nowISOString, setMockProfiles } from './runtime'
 
@@ -311,11 +315,149 @@ export async function batchRemoveProfileTags(profileIds: string[], tags: string[
 }
 
 export async function renameBrowserTag(oldName: string, newName: string): Promise<boolean> {
-  const bindings: any = await getBindings()
+  const bindings = await getBindings()
   if (bindings?.BrowserRenameTag) {
     await bindings.BrowserRenameTag(oldName, newName)
     return true
   }
   ensureMockFallbackAllowed()
   return true
+}
+
+export async function batchCheckProfileConsistency(profileIds: string[]): Promise<ProfileConsistencyReport[]> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchCheckConsistency) {
+    return (await bindings.BrowserProfileBatchCheckConsistency(profileIds)) || []
+  }
+  ensureMockFallbackAllowed()
+  return profileIds.map((profileId) => ({
+    profileId,
+    level: 'ok',
+    issues: [],
+    summary: '通过',
+  }))
+}
+
+export async function batchUpdateProfileCore(profileIds: string[], coreId: string): Promise<number> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchUpdateCore) {
+    return await bindings.BrowserProfileBatchUpdateCore(profileIds, coreId)
+  }
+  ensureMockFallbackAllowed()
+  const targetSet = new Set(profileIds)
+  setMockProfiles(getMockProfiles().map((profile) => (
+    targetSet.has(profile.profileId) ? { ...profile, coreId, updatedAt: nowISOString() } : profile
+  )))
+  return profileIds.length
+}
+
+export async function batchAssignIdleProxies(
+  profileIds: string[],
+  groupName: string,
+  preferLowLatency: boolean,
+): Promise<BatchProxyAssignResult> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchAssignIdleProxies) {
+    return await bindings.BrowserProfileBatchAssignIdleProxies(profileIds, groupName, preferLowLatency)
+  }
+  ensureMockFallbackAllowed()
+  return {
+    assignedCount: 0,
+    unassignedCount: profileIds.length,
+    skippedRunningIds: [],
+    updatedProfileIds: [],
+  }
+}
+
+export async function batchCreateProfiles(input: BrowserProfileBatchCreateInput): Promise<BrowserProfile[]> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchCreate) {
+    return (await bindings.BrowserProfileBatchCreate(input)) || []
+  }
+  ensureMockFallbackAllowed()
+  const created: BrowserProfile[] = []
+  const now = nowISOString()
+  for (let i = 0; i < input.count; i += 1) {
+    const seq = input.startIndex + i
+    const id = `mock-${Date.now()}-${i}`
+    created.push({
+      profileId: id,
+      profileName: `${input.namePrefix}${seq}`,
+      userDataDir: id,
+      coreId: input.coreId,
+      fingerprintArgs: [...input.baseFingerprintArgs],
+      proxyMode: input.proxyStrategy === 'dynamic' ? 'dynamic' : 'fixed',
+      proxyId: input.proxyStrategy === 'direct' ? '__direct__' : '',
+      proxyConfig: '',
+      proxyGroupName: input.proxyStrategy === 'dynamic' ? input.proxyGroupName : '',
+      memoryLimitMb: 0,
+      launchArgs: [...input.launchArgs],
+      tags: [...input.tags],
+      keywords: [],
+      groupId: input.groupId,
+      running: false,
+      pid: 0,
+      runtimeWarning: '',
+      lastError: '',
+      createdAt: now,
+      updatedAt: now,
+    })
+  }
+  setMockProfiles([...created, ...getMockProfiles()])
+  return created
+}
+
+export async function fetchBrowserProfileTrashWithSize(): Promise<TrashProfileItem[]> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileTrashListWithSize) {
+    return (await bindings.BrowserProfileTrashListWithSize()) || []
+  }
+  if (bindings?.BrowserProfileTrashList) {
+    const list = (await bindings.BrowserProfileTrashList()) || []
+    return list.map((item) => ({ ...item, diskSizeBytes: 0 }))
+  }
+  ensureMockFallbackAllowed()
+  return getMockProfiles()
+    .filter((profile) => !!profile.deletedAt)
+    .map((profile) => ({ ...profile, diskSizeBytes: 0 }))
+}
+
+export async function batchRestoreBrowserProfiles(profileIds: string[]): Promise<number> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchRestore) {
+    return await bindings.BrowserProfileBatchRestore(profileIds)
+  }
+  ensureMockFallbackAllowed()
+  const targetSet = new Set(profileIds)
+  const updatedAt = nowISOString()
+  let count = 0
+  setMockProfiles(getMockProfiles().map((item) => {
+    if (!targetSet.has(item.profileId)) return item
+    count += 1
+    return { ...item, deletedAt: '', updatedAt }
+  }))
+  return count
+}
+
+export async function batchPermanentlyDeleteBrowserProfiles(profileIds: string[]): Promise<number> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileBatchPermanentlyDelete) {
+    return await bindings.BrowserProfileBatchPermanentlyDelete(profileIds)
+  }
+  ensureMockFallbackAllowed()
+  const targetSet = new Set(profileIds)
+  const before = getMockProfiles().length
+  const next = getMockProfiles().filter((item) => !targetSet.has(item.profileId))
+  setMockProfiles(next)
+  return before - next.length
+}
+
+export async function cleanupBrowserProfileTrash(): Promise<void> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserProfileTrashCleanup) {
+    await bindings.BrowserProfileTrashCleanup()
+    return
+  }
+  ensureMockFallbackAllowed()
+  setMockProfiles(getMockProfiles().filter((item) => !item.deletedAt))
 }

@@ -24,6 +24,7 @@ func (a *App) BackupCreatePackage(input map[string]string) (map[string]interface
 	localEnabled := backupDestinationFlag(input, "local", "localEnabled")
 	openListEnabled := backupDestinationFlag(input, "openList", "openlist", "openListEnabled")
 	s3Enabled := backupDestinationFlag(input, "s3", "s3Enabled")
+	allowSkipRunning := backupDestinationFlag(input, "allowSkipRunning", "allow_skip_running")
 	if !localEnabled && !openListEnabled && !s3Enabled {
 		err := fmt.Errorf("至少选择一个备份位置")
 		a.backupEmitExportProgress("error", 100, fmt.Sprintf("备份失败: %v", err))
@@ -99,7 +100,9 @@ func (a *App) BackupCreatePackage(input map[string]string) (map[string]interface
 	if len(profileIDs) > 0 {
 		result, err = a.backupExportProfilePackageToPath(packagePath, profileIDs)
 	} else {
-		result, err = a.backupExportPackageToPath(packagePath)
+		result, err = a.backupExportPackageToPathWithOptions(packagePath, backupExportOptions{
+			allowSkipRunning: allowSkipRunning,
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -165,7 +168,7 @@ func (a *App) BackupCreatePackage(input map[string]string) (map[string]interface
 		if !localEnabled {
 			delete(result, "zipPath")
 		}
-		result["message"] = fmt.Sprintf("备份已完成，但部分远程渠道失败: %s", result["remoteError"].(string))
+		result["message"] = appendBackupSkippedProfilesMessage(fmt.Sprintf("备份已完成，但部分远程渠道失败: %s", result["remoteError"].(string)), result)
 		a.backupEmitExportProgress("error", 100, result["message"].(string))
 		return result, nil
 	}
@@ -188,8 +191,20 @@ func (a *App) BackupCreatePackage(input map[string]string) (map[string]interface
 	default:
 		result["message"] = "OpenList 备份完成"
 	}
+	result["message"] = appendBackupSkippedProfilesMessage(result["message"].(string), result)
 	a.backupEmitExportProgress("done", 100, result["message"].(string))
 	return result, nil
+}
+
+func appendBackupSkippedProfilesMessage(base string, result map[string]interface{}) string {
+	if result == nil {
+		return base
+	}
+	skipped, ok := result["skippedProfiles"].([]string)
+	if !ok || len(skipped) == 0 {
+		return base
+	}
+	return fmt.Sprintf("%s（已跳过运行中实例：%s）", base, strings.Join(skipped, "、"))
 }
 
 const backupMaintenanceWaitTimeout = time.Minute

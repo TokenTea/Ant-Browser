@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
 
 import { Button, ConfirmModal, PageHeader, toast } from '../../shared/components'
+import { extractErrorMessage } from '../../shared/utils/errors'
 import {
   defaultDefaultBrowserStatus,
   enableDefaultBrowser,
@@ -16,15 +17,6 @@ import { DefaultBrowserSettingsCard } from './components/DefaultBrowserSettingsC
 import { SettingsRuntimeCard } from './components/SettingsGeneralCards'
 import { defaultSettings } from './types'
 import type { AppSettings } from './types'
-
-function getErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message
-  if (typeof error === 'string' && error.trim()) return error
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' && error.message.trim()) {
-    return error.message
-  }
-  return fallback
-}
 
 export function SettingsPage() {
   const [settings, setSettings] = useState<AppSettings>(defaultSettings)
@@ -75,12 +67,12 @@ export function SettingsPage() {
         setSettings(settingsResult.value)
         setSavedSettings(settingsResult.value)
       } else {
-        toast.error(getErrorMessage(settingsResult.reason, '系统设置加载失败'))
+        toast.error(extractErrorMessage(settingsResult.reason, '系统设置加载失败'))
       }
       if (defaultBrowserResult.status === 'fulfilled') {
         setDefaultBrowserStatus(defaultBrowserResult.value)
       } else {
-        toast.error(getErrorMessage(defaultBrowserResult.reason, '获取默认浏览器状态失败'))
+        toast.error(extractErrorMessage(defaultBrowserResult.reason, '获取默认浏览器状态失败'))
       }
     } finally {
       setLoading(false)
@@ -91,7 +83,7 @@ export function SettingsPage() {
     setSettings(prev => ({ ...prev, [key]: value }))
   }
 
-  const handleSave = async () => {
+  const handleSave = useCallback(async () => {
     if (saving || resetting) return
     setSaving(true)
     try {
@@ -103,11 +95,24 @@ export function SettingsPage() {
         toast.error('保存失败，请检查配置')
       }
     } catch (error) {
-      toast.error(getErrorMessage(error, '保存失败，请检查配置'))
+      toast.error(extractErrorMessage(error, '保存失败，请检查配置'))
     } finally {
       setSaving(false)
     }
-  }
+  }, [resetting, saving, settings])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
+      event.preventDefault()
+      if (hasChanges && !saving && !resetting && !resetConfirmOpen) {
+        void handleSave()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleSave, hasChanges, resetConfirmOpen, resetting, saving])
 
   const handleReset = async () => {
     if (resetting || saving) return
@@ -119,7 +124,7 @@ export function SettingsPage() {
       setResetConfirmOpen(false)
       toast.success('设置已重置')
     } catch (error) {
-      toast.error(getErrorMessage(error, '设置重置失败'))
+      toast.error(extractErrorMessage(error, '设置重置失败'))
     } finally {
       setResetting(false)
     }
@@ -131,7 +136,7 @@ export function SettingsPage() {
       const next = await fetchDefaultBrowserStatus()
       setDefaultBrowserStatus(next)
     } catch (error) {
-      toast.error(getErrorMessage(error, '刷新默认浏览器状态失败'))
+      toast.error(extractErrorMessage(error, '刷新默认浏览器状态失败'))
     } finally {
       setDefaultBrowserBusy(false)
     }
@@ -148,7 +153,7 @@ export function SettingsPage() {
         toast.success('已更新默认浏览器注册状态')
       }
     } catch (error) {
-      toast.error(getErrorMessage(error, '设为默认浏览器失败'))
+      toast.error(extractErrorMessage(error, '设为默认浏览器失败'))
     } finally {
       setDefaultBrowserBusy(false)
     }
@@ -169,7 +174,7 @@ export function SettingsPage() {
         toast.success('已取消默认浏览器注册并还原')
       }
     } catch (error) {
-      toast.error(getErrorMessage(error, '还原默认浏览器失败'))
+      toast.error(extractErrorMessage(error, '还原默认浏览器失败'))
     } finally {
       setDefaultBrowserBusy(false)
     }
@@ -216,8 +221,8 @@ export function SettingsPage() {
         onConfirm={handleReset}
         loading={resetting}
         preventAutoClose
-        title="重置所有设置"
-        content="确定要重置所有设置吗？将重置通用设置和备份渠道；不会删除浏览器实例、代理或内核数据。"
+        title="重置系统设置"
+        content="确定要重置系统设置吗？将重置应用通用设置、浏览器全局设置、书签与窗口配置；备份渠道以及浏览器实例、代理和内核数据不会被删除。"
         confirmText="确认重置"
         danger
       />

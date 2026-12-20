@@ -18,6 +18,11 @@ export function useProxyDeleteFlow({ proxies, saveProxies, removeSelectedId }: U
     setDeleteConfirmOpen(true)
   }, [])
 
+  const handleCloseDeleteConfirm = useCallback(() => {
+    setDeleteConfirmOpen(false)
+    setDeletingId(null)
+  }, [])
+
   const handleDeleteConfirm = async () => {
     if (!deletingId) return
     const target = proxies.find(p => p.proxyId === deletingId)
@@ -34,9 +39,11 @@ export function useProxyDeleteFlow({ proxies, saveProxies, removeSelectedId }: U
   }
 
   return {
+    deletingId,
     deleteConfirmOpen,
     setDeleteConfirmOpen,
     handleDeleteClick,
+    handleCloseDeleteConfirm,
     handleDeleteConfirm,
   }
 }

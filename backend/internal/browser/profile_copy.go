@@ -124,13 +124,47 @@ func (m *Manager) copyProfile(profileId string, newName string, fingerprintResol
 		UpdatedAt:          nowText,
 	}
 
+	var (
+		extSettings ProfileExtensionSettings
+		hasExtDAO   bool
+	)
+	if m.ExtensionDAO != nil {
+		loadedExt, err := m.ExtensionDAO.GetProfileSettings(profileId)
+		if err != nil {
+			log.Error("读取源实例插件配置失败", logger.F("profile_id", profileId), logger.F("error", err))
+			return nil, err
+		}
+		extSettings = loadedExt
+		hasExtDAO = true
+	}
+
 	// 与新建一致：只写新增的这条记录，避免随实例总数全量重写。
 	if err := m.addProfile(profile); err != nil {
 		return nil, err
 	}
+	if hasExtDAO && (extSettings.Configured || len(extSettings.ExtensionIDs) > 0) {
+		if _, err := m.ExtensionDAO.SetProfileSettings(profile.ProfileId, extSettings.ExtensionIDs, extSettings.Configured); err != nil {
+			m.rollbackCopiedProfileLocked(profile)
+			log.Error("复制实例插件配置失败，已回滚新建副本", logger.F("src_id", profileId), logger.F("new_id", newId), logger.F("error", err))
+			return nil, err
+		}
+	}
 	log.Info("实例复制成功", logger.F("src_id", profileId), logger.F("new_id", newId), logger.F("new_name", profileName))
 
 	return profile, nil
+}
+
+func (m *Manager) rollbackCopiedProfileLocked(profile *Profile) {
+	if m == nil || profile == nil {
+		return
+	}
+	delete(m.Profiles, profile.ProfileId)
+	if m.ProfileDAO != nil {
+		_ = m.ProfileDAO.Delete(profile.ProfileId)
+	} else if m.Config != nil {
+		_ = m.SaveProfiles()
+	}
+	_ = m.deleteProfileUserDataDir(m.ResolveUserDataDir(profile))
 }
 
 func buildProfileCopyName(sourceName string, now time.Time) string {
@@ -350,15 +384,20 @@ func copyAutomationTargetArgPrefixes() map[string][]string {
 			"--lang",
 			"--accept-lang",
 			"--timezone",
+			"--fingerprint-locale",
+			"--fingerprint-timezone",
 		},
 		copyAutomationTargetScreen: {
 			"--window-size",
 		},
 		copyAutomationTargetHardware: {
 			"--fingerprint-hardware-concurrency",
+			"--fingerprint-gpu-host",
 		},
 		copyAutomationTargetNetwork: {
 			"--webrtc-ip-handling-policy",
+			"--force-webrtc-ip-handling-policy",
+			"--fingerprint-webrtc-udp",
 			"--disable-non-proxied-udp",
 			"--disable-spoofing",
 		},

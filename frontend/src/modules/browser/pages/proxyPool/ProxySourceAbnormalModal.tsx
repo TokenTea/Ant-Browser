@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { Badge, Button, Modal, OverlayScrollArea, Select, Table, toast } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
 import type { BrowserProxy, SourceAlignRecord } from '../../types'
 import { fetchClashImportFromURL, fetchSourceAlignRecords, saveBrowserProxies } from '../../api'
 import type { URLImportSourceMeta } from './helpers.types'
@@ -89,7 +90,7 @@ export function ProxySourceAbnormalModal({
         if (nodes.length === 0) throw new Error('订阅内容未解析到可用节点')
         setSubNodes(nodes)
       } catch (e: unknown) {
-        if (!cancelled) setFetchError(e instanceof Error ? e.message : '订阅拉取失败')
+        if (!cancelled) setFetchError(extractErrorMessage(e, '订阅拉取失败'))
       } finally {
         if (!cancelled) setFetching(false)
       }
@@ -193,7 +194,7 @@ export function ProxySourceAbnormalModal({
       await onApplied()
       onClose()
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : '应用对齐失败')
+      toast.error(extractErrorMessage(e, '应用对齐失败'))
     } finally {
       setApplying(false)
     }

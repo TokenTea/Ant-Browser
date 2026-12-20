@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom'
 import { XCircle } from 'lucide-react'
-import { Button, Modal } from '../../../../shared/components'
-import { formatLocalDateTime } from '../../../../shared/utils/format'
+import { Button, Checkbox, ConfirmModal, Modal, OverlayScrollArea } from '../../../../shared/components'
+import { formatFileSize, formatLocalDateTime } from '../../../../shared/utils/format'
 import { BrowserProfileCopyForm } from '../../components/BrowserProfileCopyForm'
 import { KeywordsModal } from '../../components/KeywordsModal'
 import { ProfilePackageConflictModal } from '../../../backup/components/ProfilePackageConflictModal'
-import type { BrowserProfile, BrowserProfileCopyOptions, BrowserProfilePackageImportAction, BrowserProfilePackageImportPreview } from '../../types'
+import type { BrowserProfile, BrowserProfileCopyOptions, BrowserProfilePackageImportAction, BrowserProfilePackageImportPreview, TrashProfileItem } from '../../types'
 
 interface BrowserListDialogsProps {
   proxyErrorModal: boolean
@@ -31,14 +31,27 @@ interface BrowserListDialogsProps {
   onCloseDeleteConfirm: () => void
   onConfirmDelete: () => void
   trashModalOpen: boolean
-  trashProfiles: BrowserProfile[]
+  trashProfiles: TrashProfileItem[]
   trashLoading: boolean
+  trashSelectedIds: Set<string>
+  trashBatchBusy: boolean
   restoringId: string
   permanentlyDeletingId: string
-  permanentDeleteConfirm: { open: boolean; profile: BrowserProfile | null }
+  permanentDeleteConfirm: { open: boolean; profile: TrashProfileItem | null }
+  batchPermanentDeleteConfirmOpen: boolean
+  cleanupTrashConfirmOpen: boolean
   onCloseTrash: () => void
+  onToggleTrashSelect: (profileId: string) => void
+  onToggleTrashSelectAll: (checked: boolean) => void
+  onBatchRestoreTrash: () => void
+  onOpenBatchPermanentDelete: () => void
+  onCloseBatchPermanentDelete: () => void
+  onConfirmBatchPermanentDelete: () => void
+  onOpenCleanupTrash: () => void
+  onCloseCleanupTrash: () => void
+  onConfirmCleanupTrash: () => void
   onRestoreProfile: (profileId: string) => void
-  onOpenPermanentDelete: (profile: BrowserProfile) => void
+  onOpenPermanentDelete: (profile: TrashProfileItem) => void
   onClosePermanentDelete: () => void
   onConfirmPermanentDelete: () => void
   opError: string
@@ -75,10 +88,23 @@ export function BrowserListDialogs({
   trashModalOpen,
   trashProfiles,
   trashLoading,
+  trashSelectedIds,
+  trashBatchBusy,
   restoringId,
   permanentlyDeletingId,
   permanentDeleteConfirm,
+  batchPermanentDeleteConfirmOpen,
+  cleanupTrashConfirmOpen,
   onCloseTrash,
+  onToggleTrashSelect,
+  onToggleTrashSelectAll,
+  onBatchRestoreTrash,
+  onOpenBatchPermanentDelete,
+  onCloseBatchPermanentDelete,
+  onConfirmBatchPermanentDelete,
+  onOpenCleanupTrash,
+  onCloseCleanupTrash,
+  onConfirmCleanupTrash,
   onRestoreProfile,
   onOpenPermanentDelete,
   onClosePermanentDelete,
@@ -99,6 +125,12 @@ export function BrowserListDialogs({
     date.setDate(date.getDate() + 3)
     return formatLocalDateTime(date.toISOString())
   }
+
+  const totalTrashBytes = trashProfiles.reduce((sum, item) => sum + (item.diskSizeBytes || 0), 0)
+  const trashSelectedCount = trashProfiles.reduce((count, item) => count + (trashSelectedIds.has(item.profileId) ? 1 : 0), 0)
+  const allTrashSelected = trashProfiles.length > 0 && trashSelectedCount === trashProfiles.length
+  const partialTrashSelected = trashSelectedCount > 0 && trashSelectedCount < trashProfiles.length
+  const trashBusy = trashBatchBusy || Boolean(restoringId) || Boolean(permanentlyDeletingId)
 
   return (
     <>
@@ -125,7 +157,7 @@ export function BrowserListDialogs({
       >
         <div className="space-y-3">
           <div className="flex items-start gap-3 p-3 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
-            <XCircle className="w-5 h-5 text-red-500 mt-0.5 shrink-0" />
+            <XCircle className="w-5 h-5 text-[var(--color-error)] mt-0.5 shrink-0" />
             <p className="text-sm text-[var(--color-text-primary)]">{proxyErrorMsg}</p>
           </div>
           <p className="text-sm text-[var(--color-text-muted)]">请前往编辑页面重新选择可用链路；如果是订阅导入，先刷新订阅并确认该节点仍存在。</p>
@@ -187,34 +219,113 @@ export function BrowserListDialogs({
 
       <Modal
         open={trashModalOpen}
-        onClose={onCloseTrash}
+        onClose={() => {
+          if (!trashBusy) onCloseTrash()
+        }}
         title="实例回收站"
-        size="lg"
-        height="min(540px, 82vh)"
-        bodyClassName="flex flex-col overflow-hidden"
-        footer={<Button variant="secondary" onClick={onCloseTrash}>关闭</Button>}
+        size="xl"
+        height="min(580px, 84vh)"
+        closable={!trashBusy}
+        bodyClassName="flex flex-col gap-3 overflow-hidden"
+        subheader={
+          !trashLoading && trashProfiles.length > 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-[13px] text-[var(--color-text-secondary)]">
+                <span>
+                  共 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{trashProfiles.length}</span> 个实例
+                </span>
+                <span className="text-[var(--color-border-default)]">·</span>
+                <span>
+                  总磁盘占用 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{formatFileSize(totalTrashBytes)}</span>
+                </span>
+                {trashSelectedCount > 0 && (
+                  <>
+                    <span className="text-[var(--color-border-default)]">·</span>
+                    <span className="text-[#2563EB]">
+                      已选 <span className="font-mono-data font-semibold">{trashSelectedCount}</span> 项
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={trashSelectedCount === 0 || trashBusy}
+                  loading={trashBatchBusy}
+                  onClick={onBatchRestoreTrash}
+                >
+                  批量恢复
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
+                  disabled={trashSelectedCount === 0 || trashBusy}
+                  onClick={onOpenBatchPermanentDelete}
+                >
+                  批量彻底删除
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  disabled={trashBusy}
+                  onClick={onOpenCleanupTrash}
+                >
+                  一键清空
+                </Button>
+              </div>
+            </div>
+          ) : undefined
+        }
+        footer={
+          <Button variant="secondary" onClick={onCloseTrash} disabled={trashBusy}>
+            关闭
+          </Button>
+        }
       >
         {trashLoading ? (
           <div className="py-10 text-center text-sm text-[var(--color-text-muted)]">加载中...</div>
         ) : trashProfiles.length === 0 ? (
           <div className="py-10 text-center text-sm text-[var(--color-text-muted)]">回收站为空</div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-auto">
-            <table className="w-full text-sm">
+          <OverlayScrollArea className="flex-1 min-h-0">
+            <table className="w-full text-sm border-collapse">
               <thead className="sticky top-0 z-10 bg-[var(--color-bg-table-header)]">
                 <tr className="border-b border-[var(--color-border-default)] text-left text-xs text-[var(--color-text-muted)]">
-                  <th className="py-2 pr-3 font-medium">实例</th>
-                  <th className="py-2 pr-3 font-medium">删除时间</th>
-                  <th className="py-2 pr-3 font-medium">自动清理</th>
-                  <th className="py-2 text-right font-medium">操作</th>
+                  <th className="py-2.5 pl-1 pr-2 w-10">
+                    <Checkbox
+                      aria-label="全选回收站实例"
+                      checked={allTrashSelected}
+                      indeterminate={partialTrashSelected}
+                      disabled={trashBusy}
+                      onChange={onToggleTrashSelectAll}
+                    />
+                  </th>
+                  <th className="py-2.5 pr-3 font-medium">实例</th>
+                  <th className="py-2.5 pr-3 font-medium">磁盘占用</th>
+                  <th className="py-2.5 pr-3 font-medium">删除时间</th>
+                  <th className="py-2.5 pr-3 font-medium">自动清理</th>
+                  <th className="py-2.5 text-right font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
                 {trashProfiles.map((profile) => (
-                  <tr key={profile.profileId} className="border-b border-[var(--color-border-muted)] last:border-0">
-                    <td className="py-3 pr-3 text-[var(--color-text-primary)]">{profile.profileName || '未命名实例'}</td>
-                    <td className="py-3 pr-3 text-[var(--color-text-secondary)]">{formatTime(profile.deletedAt)}</td>
-                    <td className="py-3 pr-3 text-[var(--color-text-secondary)]">{formatExpireTime(profile.deletedAt)}</td>
+                  <tr key={profile.profileId} className="border-b border-[var(--color-border-muted)] last:border-0 hover:bg-[var(--color-bg-row-hover)]">
+                    <td className="py-3 pl-1 pr-2">
+                      <Checkbox
+                        aria-label={`选择回收站实例 ${profile.profileName}`}
+                        checked={trashSelectedIds.has(profile.profileId)}
+                        disabled={trashBusy}
+                        onChange={() => onToggleTrashSelect(profile.profileId)}
+                      />
+                    </td>
+                    <td className="py-3 pr-3 font-medium text-[var(--color-text-primary)]">{profile.profileName || '未命名实例'}</td>
+                    <td className="py-3 pr-3 font-mono-data text-[12px] text-[var(--color-text-secondary)]">
+                      {formatFileSize(profile.diskSizeBytes || 0)}
+                    </td>
+                    <td className="py-3 pr-3 font-mono-data text-[12px] text-[var(--color-text-secondary)]">{formatTime(profile.deletedAt)}</td>
+                    <td className="py-3 pr-3 font-mono-data text-[12px] text-[var(--color-text-secondary)]">{formatExpireTime(profile.deletedAt)}</td>
                     <td className="py-3 text-right">
                       <div className="flex justify-end gap-2">
                         <Button
@@ -222,7 +333,7 @@ export function BrowserListDialogs({
                           variant="secondary"
                           onClick={() => onRestoreProfile(profile.profileId)}
                           loading={restoringId === profile.profileId}
-                          disabled={!!permanentlyDeletingId}
+                          disabled={trashBusy}
                         >
                           恢复
                         </Button>
@@ -232,7 +343,7 @@ export function BrowserListDialogs({
                           className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
                           onClick={() => onOpenPermanentDelete(profile)}
                           loading={permanentlyDeletingId === profile.profileId}
-                          disabled={!!restoringId}
+                          disabled={trashBusy}
                         >
                           彻底删除
                         </Button>
@@ -242,9 +353,37 @@ export function BrowserListDialogs({
                 ))}
               </tbody>
             </table>
-          </div>
+          </OverlayScrollArea>
         )}
       </Modal>
+
+      <ConfirmModal
+        open={batchPermanentDeleteConfirmOpen}
+        onClose={() => {
+          if (!trashBatchBusy) onCloseBatchPermanentDelete()
+        }}
+        onConfirm={onConfirmBatchPermanentDelete}
+        loading={trashBatchBusy}
+        preventAutoClose
+        title="批量彻底删除"
+        content={`确定彻底删除选中的 ${trashSelectedCount} 个实例吗？这将删除配置、用户数据、快照和插件绑定，删除后不可恢复。`}
+        confirmText="彻底删除"
+        danger
+      />
+
+      <ConfirmModal
+        open={cleanupTrashConfirmOpen}
+        onClose={() => {
+          if (!trashBatchBusy) onCloseCleanupTrash()
+        }}
+        onConfirm={onConfirmCleanupTrash}
+        loading={trashBatchBusy}
+        preventAutoClose
+        title="一键清空回收站"
+        content={`确定清空回收站中的全部 ${trashProfiles.length} 个实例（共 ${formatFileSize(totalTrashBytes)}）吗？此操作不可恢复。`}
+        confirmText="确认清空"
+        danger
+      />
 
       <Modal
         open={permanentDeleteConfirm.open}
@@ -260,7 +399,7 @@ export function BrowserListDialogs({
       >
         <div className="space-y-2 text-sm text-[var(--color-text-secondary)]">
           <p>确定彻底删除实例「{permanentDeleteConfirm.profile?.profileName || '未命名实例'}」？</p>
-          <p className="text-red-500">这会删除配置、浏览器用户数据、快照和插件绑定，删除后不可恢复。</p>
+          <p className="text-[var(--color-error)]">这会删除配置、浏览器用户数据、快照和插件绑定，删除后不可恢复。</p>
         </div>
       </Modal>
 

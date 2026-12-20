@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, RefreshCw } from 'lucide-react'
+import { RefreshCw } from 'lucide-react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Badge, Button, Card, OverlayScrollArea, PageHeader, Select, Table, toast } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
 import type { BrowserProxy } from '../../types'
 import { fetchBrowserProxies, fetchClashImportFromURL, saveBrowserProxies } from '../../api'
 import {
@@ -42,7 +43,7 @@ export function ProxySourceAlignPage() {
     try {
       setProxies(await fetchBrowserProxies())
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : '加载代理池失败')
+      toast.error(extractErrorMessage(e, '加载代理池失败'))
     } finally {
       setPoolLoading(false)
     }
@@ -110,7 +111,7 @@ export function ProxySourceAlignPage() {
         setSubNodes(nodes)
         setPairs(initPairs)
       } catch (e: unknown) {
-        if (!cancelled) setFetchError(e instanceof Error ? e.message : '订阅拉取失败')
+        if (!cancelled) setFetchError(extractErrorMessage(e, '订阅拉取失败'))
       } finally {
         if (!cancelled) setFetching(false)
       }
@@ -259,7 +260,7 @@ export function ProxySourceAlignPage() {
       })
       toast.success(`对齐已应用：合并 ${pairCount} 对、新增 ${addedPreview.length} 个、异常保留 ${keptMissing} 个`)
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : '应用对齐失败')
+      toast.error(extractErrorMessage(e, '应用对齐失败'))
     } finally {
       setApplying(false)
     }
@@ -268,20 +269,10 @@ export function ProxySourceAlignPage() {
   return (
     <div className='w-full max-w-[1440px] space-y-5 animate-fade-in'>
       <PageHeader
-        title={(
-          <span className='inline-flex items-center gap-2'>
-            <Button
-              size='icon-sm'
-              variant='ghost'
-              onClick={() => navigate('/browser/proxy-pool')}
-              aria-label='返回代理池'
-            >
-              <ArrowLeft className='h-4 w-4' />
-            </Button>
-            <span>对齐工作台</span>
-          </span>
-        )}
+        title='对齐工作台'
         subtitle='订阅改名后的人工核对与合并：旧节点 ID 保留，实例绑定不动'
+        onBack={() => navigate('/browser/proxy-pool')}
+        backLabel='返回代理池'
         actions={sources.length > 0 ? (
           <Select
             className='w-64'
@@ -318,8 +309,8 @@ export function ProxySourceAlignPage() {
                 )}
                 {fetching && <p className='text-sm text-[var(--color-text-muted)]'>正在拉取订阅最新内容…</p>}
                 {fetchError && (
-                  <div className='flex items-center justify-between rounded-lg border border-[var(--color-error)] bg-red-500/5 px-3 py-2'>
-                    <span className='text-sm text-red-500'>{fetchError}</span>
+                  <div className='flex items-center justify-between rounded-lg border border-[var(--color-error)] bg-[#FEF2F2] px-3 py-2'>
+                    <span className='text-sm text-[var(--color-error)]'>{fetchError}</span>
                     <Button size='sm' variant='secondary' onClick={() => setRetryTick(tick => tick + 1)}>
                       <RefreshCw className='h-3.5 w-3.5' />重试
                     </Button>

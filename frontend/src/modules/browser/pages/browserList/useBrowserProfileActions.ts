@@ -29,6 +29,22 @@ interface UseBrowserProfileActionsOptions {
   loadProfiles: (options?: { silent?: boolean; syncRuntimeState?: boolean }) => Promise<BrowserProfile[] | void>
 }
 
+function stripDuplicateActionPrefix(message: string, prefixes: string[]): string {
+  let current = message.trim()
+  let changed = true
+  while (changed) {
+    changed = false
+    for (const prefix of prefixes) {
+      const pattern = new RegExp(`^${prefix}\\s*[:：]\\s*`)
+      if (pattern.test(current)) {
+        current = current.replace(pattern, '').trim()
+        changed = true
+      }
+    }
+  }
+  return current || message.trim()
+}
+
 export function useBrowserProfileActions({
   profiles,
   setProxyErrorModal,
@@ -74,10 +90,14 @@ export function useBrowserProfileActions({
       updatePendingIds(setStartingIds, profileId, false)
       const feedback = resolveActionFeedback(error, '实例启动失败')
       const label = profile?.profileName || profileId
+      const detail = stripDuplicateActionPrefix(feedback.message, ['实例启动失败'])
+      const action = detail.includes('内核管理')
+        ? { type: 'navigate' as const, label: '前往内核管理', path: '/browser/cores' }
+        : undefined
       if (feedback.tone === 'warning') {
-        toast.warning(`「${label}」${feedback.message}`, undefined, { title: '实例启动提示' })
+        toast.warning(`「${label}」${detail}`, undefined, { title: '实例启动提示', action })
       } else {
-        toast.error(`实例「${label}」启动失败：${feedback.message}`, undefined, { title: '实例启动失败' })
+        toast.error(`「${label}」${detail}`, undefined, { title: '实例启动失败', action })
       }
       refreshProfilesInBackground()
     }
@@ -102,10 +122,14 @@ export function useBrowserProfileActions({
       const feedback = resolveActionFeedback(error, '实例直连启动失败')
       const target = profiles.find(p => p.profileId === profileId)
       const label = target?.profileName || profileId
+      const detail = stripDuplicateActionPrefix(feedback.message, ['实例直连启动失败', '实例启动失败'])
+      const action = detail.includes('内核管理')
+        ? { type: 'navigate' as const, label: '前往内核管理', path: '/browser/cores' }
+        : undefined
       if (feedback.tone === 'warning') {
-        toast.warning(`「${label}」${feedback.message}`, undefined, { title: '实例直连提示' })
+        toast.warning(`「${label}」${detail}`, undefined, { title: '实例直连提示', action })
       } else {
-        toast.error(`实例「${label}」直连启动失败：${feedback.message}`, undefined, { title: '实例直连失败' })
+        toast.error(`「${label}」${detail}`, undefined, { title: '实例直连失败', action })
       }
       refreshProfilesInBackground()
     }

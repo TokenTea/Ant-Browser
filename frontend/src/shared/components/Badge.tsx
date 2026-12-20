@@ -1,7 +1,7 @@
 import { ReactNode } from 'react'
 import { cn } from '../utils/cn'
 
-type BadgeVariant = 'default' | 'success' | 'error' | 'warning' | 'info'
+type BadgeVariant = 'default' | 'success' | 'error' | 'warning' | 'info' | 'stopped'
 type BadgeSize = 'sm' | 'md' | 'lg'
 
 interface BadgeProps {
@@ -19,6 +19,7 @@ const variantStyles: Record<BadgeVariant, string> = {
   warning: 'bg-[#FFFAEB] text-[#B54708]',
   error: 'bg-[#FEF3F2] text-[#B42318]',
   info: 'bg-[#EFF8FF] text-[#175CD3]',
+  stopped: 'bg-[var(--color-status-stopped-bg)] text-[var(--color-status-stopped-text)] ring-1 ring-inset ring-[var(--color-status-stopped-border)]',
 }
 
 const sizeStyles: Record<BadgeSize, string> = {
@@ -33,6 +34,7 @@ const dotStyles: Record<BadgeVariant, string> = {
   error: 'bg-[#DC2626]',
   warning: 'bg-[#D97706]',
   info: 'bg-[#2563EB]',
+  stopped: 'bg-[var(--color-status-stopped-text)]',
 }
 
 export function Badge({

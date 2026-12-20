@@ -543,3 +543,71 @@ func TestClientUploadExplainsRequestEntityTooLarge(t *testing.T) {
 		t.Fatalf(`upload error = %v, want client_max_body_size guidance`, err)
 	}
 }
+
+func TestClientDeleteRemovesZipAndMetadata(t *testing.T) {
+	store := newMemoryWebDAV()
+	store.dirs[`backups`] = true
+	store.files[`backups/ant-chrome-backup-20260825-020000.zip`] = []byte(`zip`)
+	store.files[`backups/ant-chrome-backup-20260825-020000.json`] = []byte(`json`)
+	store.files[`backups/ant-chrome-backup-20260825-020000.meta.json`] = []byte(`meta`)
+	store.files[`backups/ant-chrome-backup-20260825-020000.zip.meta.json`] = []byte(`zipmeta`)
+	server := store.server()
+	defer server.Close()
+
+	client, err := NewClient(Config{
+		BaseURL:    server.URL + `/dav`,
+		RemotePath: `backups`,
+		Token:      `secret`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Delete(context.Background(), `../bad.zip`); err == nil {
+		t.Fatal(`expected invalid filename error`)
+	}
+	if err := client.Delete(context.Background(), `ant-chrome-backup-20260825-020000.zip`); err != nil {
+		t.Fatalf(`Delete failed: %v`, err)
+	}
+	for _, remaining := range []string{
+		`backups/ant-chrome-backup-20260825-020000.zip`,
+		`backups/ant-chrome-backup-20260825-020000.json`,
+		`backups/ant-chrome-backup-20260825-020000.meta.json`,
+		`backups/ant-chrome-backup-20260825-020000.zip.meta.json`,
+	} {
+		if store.hasFile(remaining) {
+			t.Fatalf(`file %q was not deleted`, remaining)
+		}
+	}
+}
+
+func TestClientDeleteIgnoresMissingMetadata404(t *testing.T) {
+	var deletedPaths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		deletedPaths = append(deletedPaths, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, `.zip`) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	client, err := NewClient(Config{
+		BaseURL:    server.URL + `/dav`,
+		RemotePath: `backups`,
+		Token:      `secret`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.Delete(context.Background(), `ant-chrome-backup-20260825-020000.zip`); err != nil {
+		t.Fatalf(`Delete with 404 metadata failed: %v`, err)
+	}
+	if len(deletedPaths) < 2 || deletedPaths[0] != `/dav/backups/ant-chrome-backup-20260825-020000.zip` {
+		t.Fatalf(`deletedPaths = %v, want zip deleted first`, deletedPaths)
+	}
+}

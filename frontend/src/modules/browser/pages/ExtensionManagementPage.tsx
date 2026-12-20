@@ -93,7 +93,8 @@ export function ExtensionManagementPage() {
         setUseProxy(false)
         setSelectedProxyId(directProxyId)
       }
-    }).catch(() => {
+    }).catch((error: unknown) => {
+      console.warn('加载下载代理列表失败:', error)
       setProxies([])
     })
   }, [])

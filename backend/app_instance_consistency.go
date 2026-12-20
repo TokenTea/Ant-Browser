@@ -309,3 +309,225 @@ func browserLaunchProxyFromArgs(args []string) string {
 	}
 	return browserArgValue(args, "--proxy-server")
 }
+
+// ProfileConsistencyReport 描述单个实例防关联一致性预检结果。
+type ProfileConsistencyReport struct {
+	ProfileID string   `json:"profileId"`
+	Level     string   `json:"level"` // "ok" | "warn" | "error"
+	Issues    []string `json:"issues"`
+	Summary   string   `json:"summary"`
+}
+
+// BrowserProfileBatchCheckConsistency 批量执行实例防关联一致性预检（时区/语言/内核/同代理或同出口IP重叠）。
+func (a *App) BrowserProfileBatchCheckConsistency(profileIds []string) ([]ProfileConsistencyReport, error) {
+	if a == nil || a.browserMgr == nil {
+		return nil, fmt.Errorf("浏览器管理器未就绪")
+	}
+
+	allProfiles := a.browserMgr.List()
+	profileByID := make(map[string]BrowserProfile, len(allProfiles))
+	for _, item := range allProfiles {
+		profileByID[item.ProfileId] = item
+	}
+
+	targetIDs := make([]string, 0, len(allProfiles))
+	if len(profileIds) == 0 {
+		for _, item := range allProfiles {
+			targetIDs = append(targetIDs, item.ProfileId)
+		}
+	} else {
+		seen := make(map[string]struct{}, len(profileIds))
+		for _, rawID := range profileIds {
+			id := strings.TrimSpace(rawID)
+			if id == "" {
+				continue
+			}
+			if _, exists := seen[id]; exists {
+				continue
+			}
+			seen[id] = struct{}{}
+			targetIDs = append(targetIDs, id)
+		}
+	}
+
+	proxies := a.getLatestProxies()
+	now := time.Now()
+	proxyByID := make(map[string]BrowserProxy, len(proxies))
+	exitIPByID := make(map[string]string, len(proxies))
+	exitIPByCfg := make(map[string]string, len(proxies))
+	for _, item := range proxies {
+		idKey := strings.ToLower(strings.TrimSpace(item.ProxyId))
+		if idKey != "" {
+			proxyByID[idKey] = item
+		}
+		if health, ok := parseProxyHealthRecord(item); ok && strings.TrimSpace(health.IP) != "" && isProxyIPHealthFresh(health, now, defaultProxyLocationCacheTTL) {
+			ip := strings.TrimSpace(health.IP)
+			if idKey != "" {
+				exitIPByID[idKey] = ip
+			}
+			if cfg := strings.TrimSpace(item.ProxyConfig); cfg != "" && !strings.EqualFold(cfg, "direct://") {
+				exitIPByCfg[strings.ToLower(cfg)] = ip
+			}
+		}
+	}
+
+	reports := make([]ProfileConsistencyReport, 0, len(targetIDs))
+	for _, id := range targetIDs {
+		profile, exists := profileByID[id]
+		if !exists {
+			reports = append(reports, ProfileConsistencyReport{
+				ProfileID: id,
+				Level:     "error",
+				Issues:    []string{"实例不存在或已被移入回收站"},
+				Summary:   "1 项风险",
+			})
+			continue
+		}
+
+		profileCopy := profile
+		expectedArgs := a.fingerprintCheckExpectedArgsFromProfile(&profileCopy)
+		engineType := a.resolveProfileEngineType(&profileCopy)
+
+		resolvedProxyID := strings.TrimSpace(profileCopy.ProxyId)
+		resolvedProxyConfig := strings.TrimSpace(profileCopy.ProxyConfig)
+		effectiveProxy := resolvedProxyConfig
+		if browser.NormalizeProxyMode(profileCopy.ProxyMode) == browser.ProxyModeDynamic {
+			resolvedProxyID = ""
+			resolvedProxyConfig = ""
+			effectiveProxy = ""
+		} else if matched, ok := matchBrowserProxyRecord(proxies, resolvedProxyID, resolvedProxyConfig); ok {
+			if strings.TrimSpace(matched.ProxyId) != "" {
+				resolvedProxyID = strings.TrimSpace(matched.ProxyId)
+			}
+			if strings.TrimSpace(matched.ProxyConfig) != "" {
+				resolvedProxyConfig = strings.TrimSpace(matched.ProxyConfig)
+				effectiveProxy = resolvedProxyConfig
+			}
+		}
+
+		issues := make([]string, 0)
+		hasError := false
+		if bindErr := strings.TrimSpace(profileCopy.ProxyBindError); bindErr != "" {
+			issues = append(issues, bindErr)
+			hasError = true
+		}
+
+		warningText := a.evaluateBrowserStartConsistencyForEngine(
+			&profileCopy,
+			expectedArgs,
+			effectiveProxy,
+			resolvedProxyID,
+			resolvedProxyConfig,
+			proxies,
+			engineType,
+		)
+		if warningText != "" {
+			for _, part := range strings.Split(warningText, "；") {
+				trimmed := strings.TrimSpace(part)
+				if trimmed != "" {
+					issues = append(issues, trimmed)
+				}
+			}
+		}
+
+		if browser.NormalizeProxyMode(profileCopy.ProxyMode) != browser.ProxyModeDynamic &&
+			!isDirectProxyTarget(effectiveProxy, resolvedProxyID, resolvedProxyConfig) {
+			staticWarnings := detectStaticBoundProxyOverlap(&profileCopy, resolvedProxyID, resolvedProxyConfig, allProfiles, proxyByID, exitIPByID, exitIPByCfg, warningText)
+			issues = append(issues, staticWarnings...)
+		}
+
+		level := "ok"
+		summary := "通过"
+		if len(issues) > 0 {
+			if hasError {
+				level = "error"
+			} else {
+				level = "warn"
+			}
+			summary = fmt.Sprintf("%d 项风险", len(issues))
+		}
+		reports = append(reports, ProfileConsistencyReport{
+			ProfileID: id,
+			Level:     level,
+			Issues:    issues,
+			Summary:   summary,
+		})
+	}
+	return reports, nil
+}
+
+func detectStaticBoundProxyOverlap(
+	self *BrowserProfile,
+	currentProxyID string,
+	currentProxyConfig string,
+	allProfiles []BrowserProfile,
+	proxyByID map[string]BrowserProxy,
+	exitIPByID map[string]string,
+	exitIPByCfg map[string]string,
+	alreadyReported string,
+) []string {
+	if self == nil {
+		return nil
+	}
+	normID := strings.ToLower(strings.TrimSpace(currentProxyID))
+	normCfg := strings.ToLower(strings.TrimSpace(currentProxyConfig))
+	if normCfg == "direct://" {
+		normCfg = ""
+	}
+	currentExitIP := ""
+	if normID != "" {
+		currentExitIP = exitIPByID[normID]
+	}
+	if currentExitIP == "" && normCfg != "" {
+		currentExitIP = exitIPByCfg[normCfg]
+	}
+	if normID == "" && normCfg == "" && currentExitIP == "" {
+		return nil
+	}
+
+	sameNodePeers := make([]string, 0)
+	sameExitIPPeers := make([]string, 0)
+	for _, peer := range allProfiles {
+		if peer.ProfileId == self.ProfileId || browser.NormalizeProxyMode(peer.ProxyMode) == browser.ProxyModeDynamic {
+			continue
+		}
+		peerID := strings.ToLower(strings.TrimSpace(peer.ProxyId))
+		peerCfg := strings.ToLower(strings.TrimSpace(peer.ProxyConfig))
+		if peerID != "" {
+			if item, ok := proxyByID[peerID]; ok && strings.TrimSpace(item.ProxyConfig) != "" {
+				peerCfg = strings.ToLower(strings.TrimSpace(item.ProxyConfig))
+			}
+		}
+		if isDirectProxyTarget("", peerID, peerCfg) {
+			continue
+		}
+		peerName := fallbackValue(peer.ProfileName, peer.ProfileId)
+		sameNode := (normID != "" && peerID == normID) || (normCfg != "" && peerCfg == normCfg)
+		if sameNode {
+			if !strings.Contains(alreadyReported, peerName) {
+				sameNodePeers = append(sameNodePeers, peerName)
+			}
+			continue
+		}
+		if currentExitIP != "" {
+			peerExitIP := exitIPByID[peerID]
+			if peerExitIP == "" && peerCfg != "" {
+				peerExitIP = exitIPByCfg[peerCfg]
+			}
+			if peerExitIP != "" && strings.EqualFold(peerExitIP, currentExitIP) && !strings.Contains(alreadyReported, peerName) {
+				sameExitIPPeers = append(sameExitIPPeers, peerName)
+			}
+		}
+	}
+
+	var out []string
+	if len(sameNodePeers) > 0 {
+		sort.Strings(sameNodePeers)
+		out = append(out, fmt.Sprintf("防关联提醒：与已配置实例（%s）绑定同一代理节点", summarizePeerNames(sameNodePeers)))
+	}
+	if len(sameExitIPPeers) > 0 {
+		sort.Strings(sameExitIPPeers)
+		out = append(out, fmt.Sprintf("防关联提醒：与已配置实例（%s）共享同一出口 IP %s", summarizePeerNames(sameExitIPPeers), currentExitIP))
+	}
+	return out
+}

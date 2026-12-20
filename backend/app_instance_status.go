@@ -97,5 +97,57 @@ func (a *App) BrowserInstanceOpenUrl(profileId string, targetUrl string) (bool, 
 		logger.F("profile_id", profileId),
 		logger.F("target_url", normalizedTargetURL),
 	)
+	_, _ = BringProfileWindowToFront(a, profileId)
 	return true, nil
+}
+
+// BrowserInstanceBringToFront 将运行中实例的浏览器窗口恢复并切到前台（零 CDP Win32 HWND）。
+func (a *App) BrowserInstanceBringToFront(profileId string) (bool, error) {
+	return BringProfileWindowToFront(a, profileId)
+}
+
+// BringProfileWindowToFront 查找运行中实例的主窗口，恢复最小化并切到前台。
+func BringProfileWindowToFront(a *App, profileId string) (bool, error) {
+	if a == nil || a.browserMgr == nil {
+		return false, fmt.Errorf("浏览器管理器未就绪")
+	}
+	trimmedID := strings.TrimSpace(profileId)
+	if trimmedID == "" {
+		return false, fmt.Errorf("实例 ID 不能为空")
+	}
+
+	a.browserMgr.Mutex.Lock()
+	profile, exists := a.browserMgr.Profiles[trimmedID]
+	if !exists || profile == nil {
+		a.browserMgr.Mutex.Unlock()
+		return false, fmt.Errorf("未找到浏览器实例（ID=%s）", trimmedID)
+	}
+	userDataDir := a.browserMgr.ResolveUserDataDir(profile)
+	trackedCmd := a.browserMgr.BrowserProcesses[trimmedID]
+	if !profile.Running {
+		if detection, ok := detectBrowserRuntimeByUserDataDir(userDataDir); ok && detection.PID > 0 {
+			a.markProfileRunningLocked(trimmedID, profile, nil, detection.PID, "")
+			a.setRunningBrowserBinaryLocked(trimmedID, detection.ExecutablePath)
+		}
+		if !profile.Running {
+			a.browserMgr.Mutex.Unlock()
+			return false, nil
+		}
+	}
+	if !isBrowserProfileLive(profile, trackedCmd) {
+		a.markProfileStoppedLocked(trimmedID, profile)
+		a.browserMgr.Mutex.Unlock()
+		a.emitRuntimeEvent("browser:instance:stopped", trimmedID)
+		return false, nil
+	}
+	target := profileWindowMarkerTarget{
+		profileID:   trimmedID,
+		profileName: profile.ProfileName,
+		coreID:      profile.CoreId,
+		pid:         profile.Pid,
+		userDataDir: userDataDir,
+	}
+	a.browserMgr.Mutex.Unlock()
+
+	return bringProfileWindowToFrontOS(target)
 }

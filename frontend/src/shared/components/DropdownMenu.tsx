@@ -31,7 +31,7 @@ export const DropdownMenuItem = forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-pointer select-none items-center gap-2.5 rounded-[4px] px-3 py-2 text-[14px] outline-none transition-colors duration-100',
+      'relative flex cursor-pointer select-none items-center gap-2.5 whitespace-nowrap rounded-[4px] px-3 py-2 text-[14px] outline-none transition-colors duration-100 [&>svg]:shrink-0',
       danger
         ? 'text-[#DC2626] focus:bg-[#FEF2F2] focus:text-[#B91C1C]'
         : 'text-[#101828] focus:bg-[var(--color-bg-hover)] focus:text-[#101828]',

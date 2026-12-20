@@ -1,7 +1,8 @@
-﻿import { useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '../../../../shared/components'
-import type { BrowserGroupWithCount, BrowserProfile, BrowserProxy } from '../../types'
-import { fetchBrowserProfiles, fetchBrowserProxies, fetchGroups } from '../../api'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
+import type { BrowserGroupWithCount, BrowserProfile, BrowserProxy, ProfileConsistencyReport } from '../../types'
+import { batchCheckProfileConsistency, fetchBrowserProfiles, fetchBrowserProfileTrash, fetchBrowserProxies, fetchGroups } from '../../api'
 import { EventsOn } from '../../../../wailsjs/runtime/runtime'
 
 const PROFILE_LIST_FALLBACK_REFRESH_MS = 15_000
@@ -16,12 +17,15 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
   const [loading, setLoading] = useState(true)
   const [proxies, setProxies] = useState<BrowserProxy[]>([])
   const [groups, setGroups] = useState<BrowserGroupWithCount[]>([])
+  const [trashCount, setTrashCount] = useState(0)
+  const [consistencyMap, setConsistencyMap] = useState<Record<string, ProfileConsistencyReport>>({})
   const [startingIds, setStartingIds] = useState<Set<string>>(new Set())
   const [stoppingIds, setStoppingIds] = useState<Set<string>>(new Set())
   const profilesRef = useRef<BrowserProfile[]>([])
   const silentRefreshInFlightRef = useRef(false)
   const initialLoadInFlightRef = useRef(false)
   const initialLoadQueuedRef = useRef(false)
+  const consistencySeqRef = useRef(0)
 
   const updatePendingIds = (
     setter: React.Dispatch<React.SetStateAction<Set<string>>>,
@@ -75,7 +79,29 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
     replaceProfilesState(items)
   }
 
-  const loadProfiles = async ({ silent = false, syncRuntimeState = false }: { silent?: boolean; syncRuntimeState?: boolean } = {}) => {
+  const refreshConsistency = useCallback(async (targetProfiles: BrowserProfile[] = profilesRef.current) => {
+    const ids = targetProfiles.map((item) => item.profileId).filter(Boolean)
+    const seq = ++consistencySeqRef.current
+    if (ids.length === 0) {
+      setConsistencyMap({})
+      return
+    }
+    try {
+      const reports = await batchCheckProfileConsistency(ids)
+      if (consistencySeqRef.current !== seq) return
+      const nextMap: Record<string, ProfileConsistencyReport> = {}
+      for (const report of reports) {
+        if (report?.profileId) {
+          nextMap[report.profileId] = report
+        }
+      }
+      setConsistencyMap(nextMap)
+    } catch (error: unknown) {
+      console.warn('执行防关联一致性预检失败:', error)
+    }
+  }, [])
+
+  const loadProfiles = useCallback(async ({ silent = false, syncRuntimeState = false }: { silent?: boolean; syncRuntimeState?: boolean } = {}) => {
     if (silent && silentRefreshInFlightRef.current) {
       return profilesRef.current
     }
@@ -87,6 +113,7 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
     try {
       const items = await fetchBrowserProfiles()
       syncProfiles(items, syncRuntimeState)
+      void refreshConsistency(items)
       return items
     } finally {
       if (silent) {
@@ -95,23 +122,33 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
         setLoading(false)
       }
     }
-  }
+  }, [refreshConsistency])
 
-  const loadGroups = async () => {
+  const loadGroups = useCallback(async () => {
     setGroups(await fetchGroups())
-  }
+  }, [])
+
+  const refreshTrashCount = useCallback(async () => {
+    try {
+      const trashList = await fetchBrowserProfileTrash()
+      setTrashCount(trashList.length)
+    } catch (error: unknown) {
+      console.warn('读取回收站数量失败:', error)
+    }
+  }, [])
 
   const updateProxiesState = (items: BrowserProxy[]) => {
     setProxies(items)
+    void refreshConsistency()
   }
 
   const loadProxyCatalog = async () => {
     try {
       const list = await fetchBrowserProxies()
       setProxies(list)
-    } catch (error) {
+    } catch (error: unknown) {
       setProxies([])
-      toast.error(error instanceof Error ? error.message : '加载代理目录失败')
+      toast.error(extractErrorMessage(error, '加载代理目录失败'))
     }
   }
 
@@ -162,6 +199,7 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
         loadGroups(),
         loadProxyCatalog(),
         loadCores(),
+        refreshTrashCount(),
       ]).finally(() => {
         initialLoadInFlightRef.current = false
         if (!disposed && initialLoadQueuedRef.current) {
@@ -267,6 +305,8 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
     loading,
     proxies,
     groups,
+    trashCount,
+    consistencyMap,
     startingIds,
     stoppingIds,
     setStartingIds,
@@ -276,5 +316,8 @@ export function useBrowserListData({ loadCores }: UseBrowserListDataOptions) {
     mergeProfileState,
     updateProxiesState,
     loadProfiles,
+    loadGroups,
+    refreshTrashCount,
+    refreshConsistency,
   }
 }

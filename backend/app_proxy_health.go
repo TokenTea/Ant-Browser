@@ -25,15 +25,41 @@ func (a *App) BrowserProxyBatchTestSpeed(proxyIds []string, concurrency int) []P
 	if len(proxyIds) == 0 {
 		return []ProxyTestResult{}
 	}
-	concurrency = a.proxySpeedBatchConcurrency(concurrency, len(proxyIds))
 
 	proxies := a.getLatestProxies()
 	speedConfig := a.proxySpeedTestConfig()
-	rawMap := proxy.BatchSpeedTest(context.Background(), proxyIds, proxies, a.mihomoMgr, speedConfig, concurrency)
+
+	results := make([]ProxyTestResult, len(proxyIds))
+	isDirectIdx := make([]bool, len(proxyIds))
+	testableIndices := make([]int, 0, len(proxyIds))
+	testableIDs := make([]string, 0, len(proxyIds))
+	for i, rawID := range proxyIds {
+		if isDirectSpeedTestTarget(rawID, proxies) {
+			isDirectIdx[i] = true
+			results[i] = ProxyTestResult{
+				ProxyId:   rawID,
+				Ok:        false,
+				LatencyMs: -1,
+				Engine:    "direct",
+				Error:     "直连模式无需测速",
+			}
+			continue
+		}
+		testableIndices = append(testableIndices, i)
+		testableIDs = append(testableIDs, rawID)
+	}
+
+	if len(testableIDs) == 0 {
+		return results
+	}
+
+	concurrency = a.proxySpeedBatchConcurrency(concurrency, len(testableIDs))
+	rawMap := proxy.BatchSpeedTest(context.Background(), testableIDs, proxies, a.mihomoMgr, speedConfig, concurrency)
 
 	nowStr := time.Now().Format(time.RFC3339)
-	results := make([]ProxyTestResult, len(proxyIds))
-	for i, rawID := range proxyIds {
+	nonDirectResults := make([]ProxyTestResult, 0, len(testableIndices))
+	for _, idx := range testableIndices {
+		rawID := proxyIds[idx]
 		trimmed := strings.TrimSpace(rawID)
 		rawRes, ok := rawMap[trimmed]
 		if !ok {
@@ -42,10 +68,11 @@ func (a *App) BrowserProxyBatchTestSpeed(proxyIds []string, concurrency int) []P
 		item := buildProxyTestResult(rawRes)
 		item.ProxyId = rawID
 		item.TestedAt = nowStr
-		results[i] = item
+		results[idx] = item
+		nonDirectResults = append(nonDirectResults, item)
 	}
-	_ = a.persistProxySpeedResultsBatch(results)
-	for _, item := range results {
+	_ = a.persistProxySpeedResultsBatch(nonDirectResults)
+	for _, item := range nonDirectResults {
 		a.emitRuntimeEvent("proxy:speed:result", item)
 	}
 	return results

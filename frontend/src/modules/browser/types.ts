@@ -495,3 +495,43 @@ export interface BrowserGroupWithCount extends BrowserGroup {
   instanceCount: number
 }
 
+export interface ProfileConsistencyReport {
+  profileId: string
+  level: 'ok' | 'warn' | 'error' | string
+  issues: string[]
+  summary: string
+}
+
+export interface TrashProfileItem extends BrowserProfile {
+  diskSizeBytes: number
+}
+
+export interface BrowserProfileBatchCreateInput {
+  namePrefix: string
+  startIndex: number
+  count: number
+  coreId: string
+  groupId: string
+  tags: string[]
+  baseFingerprintArgs: string[]
+  launchArgs: string[]
+  proxyStrategy: 'direct' | 'dynamic' | 'idle_1to1' | string
+  proxyGroupName: string
+  randomizeFingerprint: boolean
+}
+
+export interface BatchProxyAssignResult {
+  assignedCount: number
+  unassignedCount: number
+  skippedRunningIds: string[]
+  updatedProfileIds: string[]
+}
+
+export interface ExternalURLRule {
+  domain: string
+  targetType: 'profile' | 'system' | string
+  targetId: string
+  updatedAt: string
+}
+
+

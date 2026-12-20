@@ -29,7 +29,7 @@ export function ExtensionInstalledProfilesModal({ open, extension, onClose }: Ex
         })
         const usesExtension = settings?.configured
           ? settings.extensionIds.includes(extension.extensionId)
-          : extension.defaultInstall
+          : Boolean(extension.enabled && extension.defaultInstall)
         return usesExtension ? profile : null
       }))
       setProfiles(matched.filter((profile): profile is BrowserProfile => profile !== null))
@@ -108,7 +108,7 @@ export function ExtensionInstalledProfilesModal({ open, extension, onClose }: Ex
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="truncate text-sm font-medium text-[var(--color-text-primary)]">{profile.profileName || profile.profileId}</span>
-                      <Badge variant={profile.running ? 'success' : 'default'} size="sm" dot>
+                      <Badge variant={profile.running ? 'success' : 'stopped'} size="sm" dot>
                         {profile.running ? '运行中' : '已停止'}
                       </Badge>
                     </div>

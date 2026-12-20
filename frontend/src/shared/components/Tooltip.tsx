@@ -76,7 +76,7 @@ export function Tooltip({
           align={align}
           sideOffset={sideOffset}
           className={cn(
-            'z-[9996] max-w-[260px] rounded-[5px] bg-[#14171F]/95 px-2 py-1 text-[11px] font-normal leading-snug text-[#FFFFFF] shadow-[0_4px_12px_-2px_rgba(16,24,40,0.18)] select-none',
+            'z-[9996] max-w-[260px] rounded-[5px] bg-[#14171F]/95 px-2 py-1 text-[12px] font-normal leading-snug text-[#FFFFFF] shadow-[0_4px_12px_-2px_rgba(16,24,40,0.18)] select-none',
             className,
           )}
         >

@@ -308,3 +308,42 @@ func TestProxySpeedSchedulerSkipsGatedProxies(t *testing.T) {
 	}
 	scheduler.Stop()
 }
+
+func TestProxySpeedSchedulerSkipsDirectIDAndCaseInsensitiveDirectConfig(t *testing.T) {
+	dao := &proxySpeedSchedulerTestDAO{
+		proxies: []Proxy{
+			{ProxyId: "__direct__", ProxyName: "Direct", ProxyConfig: "DIRECT://"},
+			{ProxyId: "custom-direct", ProxyName: "Custom Direct", ProxyConfig: " direct:// "},
+			{ProxyId: "real-node", ProxyName: "Real", ProxyConfig: "http://127.0.0.1:8080"},
+		},
+		updates: make(chan string, 4),
+	}
+	var mu sync.Mutex
+	tested := make([]string, 0, 3)
+	scheduler := NewProxySpeedSchedulerWithRetry(dao, nil, 30*time.Minute, 5*time.Minute, 1)
+	scheduler.SetProxySpeedTestFunc(func(item Proxy) (bool, int64, string) {
+		mu.Lock()
+		tested = append(tested, item.ProxyId)
+		mu.Unlock()
+		return true, 25, ""
+	})
+	scheduler.RunOnce()
+
+	select {
+	case proxyID := <-dao.updates:
+		if proxyID != "real-node" {
+			t.Fatalf("unexpected speed update for %q, direct nodes must be skipped", proxyID)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("real-node was not probed")
+	}
+	// Give any stray direct probe a brief chance to fire if it wasn't skipped.
+	time.Sleep(50 * time.Millisecond)
+	scheduler.Stop()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(tested) != 1 || tested[0] != "real-node" {
+		t.Fatalf("tested = %#v, want only [real-node]", tested)
+	}
+}

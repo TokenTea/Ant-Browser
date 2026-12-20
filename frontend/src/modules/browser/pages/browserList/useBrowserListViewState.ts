@@ -1,14 +1,15 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { BrowserCore, BrowserProfile } from '../../types'
-import { EMPTY_FILTERS, type InstanceFilters } from '../../components/InstanceFilterBar'
+import type { BrowserCore, BrowserProfile, BrowserProxy } from '../../types'
+import { EMPTY_FILTERS, type BrowserSortOption, type InstanceFilters } from '../../components/InstanceFilterBar'
 import type { BrowserViewMode } from '../../components/BrowserListLayout'
+import { isDirectProxyConfig } from '../../utils/proxyStatusDisplay'
 
 export const resolveProfileStatus = (running: boolean, starting: boolean, stopping: boolean, lastError = '') => {
   if (starting) {
-    return { variant: 'default' as const, label: '启动中' }
+    return { variant: 'info' as const, label: '启动中' }
   }
   if (stopping) {
-    return { variant: 'default' as const, label: '停止中' }
+    return { variant: 'warning' as const, label: '停止中' }
   }
   if (!running && lastError.trim()) {
     return { variant: 'error' as const, label: '异常' }
@@ -16,7 +17,7 @@ export const resolveProfileStatus = (running: boolean, starting: boolean, stoppi
   if (running) {
     return { variant: 'success' as const, label: '运行中' }
   }
-  return { variant: 'default' as const, label: '已停止' }
+  return { variant: 'stopped' as const, label: '已停止' }
 }
 
 export function useBrowserListViewState() {
@@ -30,7 +31,9 @@ export function useBrowserListViewState() {
         const parsed = JSON.parse(saved)
         return { ...EMPTY_FILTERS, ...parsed, tags: new Set(parsed.tags || []) }
       }
-    } catch { /* ignore */ }
+    } catch (error: unknown) {
+      console.warn('读取实例筛选条件失败:', error)
+    }
     return EMPTY_FILTERS
   })
   const [headerCollapsed, setHeaderCollapsed] = useState(() => {
@@ -100,6 +103,7 @@ export function useBrowserListViewState() {
 export function useBrowserListDerived(
   profiles: BrowserProfile[],
   cores: BrowserCore[],
+  proxies: BrowserProxy[],
   filters: InstanceFilters,
   startingIds: Set<string>,
   stoppingIds: Set<string>
@@ -152,24 +156,71 @@ export function useBrowserListDerived(
     resolveProfileStatus(profile.running, isProfileStarting(profile.profileId), isProfileStopping(profile.profileId), profile.lastError)
   ), [isProfileStarting, isProfileStopping])
 
+  const proxyById = useMemo(
+    () => new Map(proxies.map(proxy => [proxy.proxyId, proxy])),
+    [proxies],
+  )
+
   const filteredProfiles = useMemo(() => {
     const unifiedKeyword = filters.keyword || filters.kwSearch
+    const parseTimestamp = (value?: string) => {
+      if (!value) return 0
+      const ts = Date.parse(value)
+      return Number.isFinite(ts) ? ts : 0
+    }
+    const resolveLatencyRank = (profile: BrowserProfile) => {
+      if (profile.proxyMode === 'dynamic') return Number.POSITIVE_INFINITY
+      if (isDirectProxyConfig(profile.proxyId, profile.proxyConfig)) return Number.POSITIVE_INFINITY
+      const matched = profile.proxyId ? proxyById.get(profile.proxyId) : undefined
+      if (!matched || matched.lastTestOk !== true || typeof matched.lastLatencyMs !== 'number' || matched.lastLatencyMs < 0) {
+        return Number.POSITIVE_INFINITY
+      }
+      return matched.lastLatencyMs
+    }
+    const sortBy: BrowserSortOption = filters.sortBy || 'created_desc'
+
     return profiles.filter(profile => {
       if (filters.groupId === '__ungrouped__' && profile.groupId) return false
       if (filters.groupId && filters.groupId !== '__ungrouped__' && profile.groupId !== filters.groupId) return false
       if (unifiedKeyword && !matchesProfileKeyword(profile, unifiedKeyword)) return false
       if (filters.status === 'running' && !profile.running) return false
       if (filters.status === 'stopped' && profile.running) return false
-      if (filters.proxyId === '__none__' && (profile.proxyId || profile.proxyConfig)) return false
-      if (filters.proxyId && filters.proxyId !== '__none__' && profile.proxyId !== filters.proxyId) return false
+      if (filters.proxyId === '__dynamic__') {
+        if (profile.proxyMode !== 'dynamic') return false
+      } else if (filters.proxyId === '__none__') {
+        if (profile.proxyMode === 'dynamic') return false
+        const cfg = (profile.proxyConfig || '').trim().toLowerCase()
+        if (profile.proxyId || (cfg && cfg !== 'direct://')) return false
+      } else if (filters.proxyId) {
+        if (profile.proxyMode === 'dynamic' || profile.proxyId !== filters.proxyId) return false
+      }
       if (filters.coreId) {
         const effectiveCore = resolveProfileCore(profile)
         if (!effectiveCore || effectiveCore.coreId !== filters.coreId) return false
       }
       if (filters.tags.size > 0 && !profile.tags?.some(tag => filters.tags.has(tag))) return false
       return true
-    }).sort((a, b) => naturalCollator.compare(a.profileName, b.profileName))
-  }, [profiles, filters, resolveProfileCore])
+    }).sort((a, b) => {
+      if (sortBy === 'running_first') {
+        if (a.running !== b.running) return a.running ? -1 : 1
+        const startDelta = parseTimestamp(b.lastStartAt) - parseTimestamp(a.lastStartAt)
+        if (startDelta !== 0) return startDelta
+      } else if (sortBy === 'last_start_desc') {
+        const startDelta = parseTimestamp(b.lastStartAt) - parseTimestamp(a.lastStartAt)
+        if (startDelta !== 0) return startDelta
+        const createdDelta = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt)
+        if (createdDelta !== 0) return createdDelta
+      } else if (sortBy === 'latency_asc') {
+        const latA = resolveLatencyRank(a)
+        const latB = resolveLatencyRank(b)
+        if (latA !== latB) return latA - latB
+      } else if (sortBy === 'created_desc') {
+        const createdDelta = parseTimestamp(b.createdAt) - parseTimestamp(a.createdAt)
+        if (createdDelta !== 0) return createdDelta
+      }
+      return naturalCollator.compare(a.profileName, b.profileName)
+    })
+  }, [profiles, filters, resolveProfileCore, proxyById])
 
   return {
     runningCount,

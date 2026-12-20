@@ -142,6 +142,24 @@ export namespace backend {
 	        this.localDirectory = source["localDirectory"];
 	    }
 	}
+	export class BatchProxyAssignResult {
+	    assignedCount: number;
+	    unassignedCount: number;
+	    skippedRunningIds: string[];
+	    updatedProfileIds: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new BatchProxyAssignResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.assignedCount = source["assignedCount"];
+	        this.unassignedCount = source["unassignedCount"];
+	        this.skippedRunningIds = source["skippedRunningIds"];
+	        this.updatedProfileIds = source["updatedProfileIds"];
+	    }
+	}
 	export class BookmarkSyncResult {
 	    total: number;
 	    synced: number;
@@ -540,6 +558,38 @@ export namespace backend {
 		}
 	}
 	
+	export class BrowserProfileBatchCreateInput {
+	    namePrefix: string;
+	    startIndex: number;
+	    count: number;
+	    coreId: string;
+	    groupId: string;
+	    tags: string[];
+	    baseFingerprintArgs: string[];
+	    launchArgs: string[];
+	    proxyStrategy: string;
+	    proxyGroupName: string;
+	    randomizeFingerprint: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new BrowserProfileBatchCreateInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.namePrefix = source["namePrefix"];
+	        this.startIndex = source["startIndex"];
+	        this.count = source["count"];
+	        this.coreId = source["coreId"];
+	        this.groupId = source["groupId"];
+	        this.tags = source["tags"];
+	        this.baseFingerprintArgs = source["baseFingerprintArgs"];
+	        this.launchArgs = source["launchArgs"];
+	        this.proxyStrategy = source["proxyStrategy"];
+	        this.proxyGroupName = source["proxyGroupName"];
+	        this.randomizeFingerprint = source["randomizeFingerprint"];
+	    }
+	}
 	export class DefaultBrowserStatus {
 	    supported: boolean;
 	    registered: boolean;
@@ -566,6 +616,24 @@ export namespace backend {
 	        this.needsRefresh = source["needsRefresh"];
 	        this.previousBrowserName = source["previousBrowserName"];
 	        this.reason = source["reason"];
+	    }
+	}
+	export class ProfileConsistencyReport {
+	    profileId: string;
+	    level: string;
+	    issues: string[];
+	    summary: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ProfileConsistencyReport(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profileId = source["profileId"];
+	        this.level = source["level"];
+	        this.issues = source["issues"];
+	        this.summary = source["summary"];
 	    }
 	}
 	export class ProfilePackageExportOptions {
@@ -1206,6 +1274,80 @@ export namespace backend {
 	        this.command = source["command"];
 	    }
 	}
+	export class TrashProfileItem {
+	    profileId: string;
+	    profileName: string;
+	    userDataDir: string;
+	    coreId: string;
+	    restoreLastSession: string;
+	    fingerprintArgs: string[];
+	    proxyMode: string;
+	    proxyId: string;
+	    proxyConfig: string;
+	    proxyGroupName: string;
+	    proxyBindSourceId: string;
+	    proxyBindSourceUrl: string;
+	    proxyBindName: string;
+	    proxyBindUpdatedAt: string;
+	    proxyBindError: string;
+	    memoryLimitMb: number;
+	    launchArgs: string[];
+	    lastLaunchArgs: string[];
+	    tags: string[];
+	    keywords: string[];
+	    groupId: string;
+	    windowMarkerCode?: string;
+	    running: boolean;
+	    pid: number;
+	    runtimeWarning: string;
+	    lastError: string;
+	    createdAt: string;
+	    updatedAt: string;
+	    deletedAt: string;
+	    lastStartAt: string;
+	    lastStopAt: string;
+	    diskSizeBytes: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TrashProfileItem(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profileId = source["profileId"];
+	        this.profileName = source["profileName"];
+	        this.userDataDir = source["userDataDir"];
+	        this.coreId = source["coreId"];
+	        this.restoreLastSession = source["restoreLastSession"];
+	        this.fingerprintArgs = source["fingerprintArgs"];
+	        this.proxyMode = source["proxyMode"];
+	        this.proxyId = source["proxyId"];
+	        this.proxyConfig = source["proxyConfig"];
+	        this.proxyGroupName = source["proxyGroupName"];
+	        this.proxyBindSourceId = source["proxyBindSourceId"];
+	        this.proxyBindSourceUrl = source["proxyBindSourceUrl"];
+	        this.proxyBindName = source["proxyBindName"];
+	        this.proxyBindUpdatedAt = source["proxyBindUpdatedAt"];
+	        this.proxyBindError = source["proxyBindError"];
+	        this.memoryLimitMb = source["memoryLimitMb"];
+	        this.launchArgs = source["launchArgs"];
+	        this.lastLaunchArgs = source["lastLaunchArgs"];
+	        this.tags = source["tags"];
+	        this.keywords = source["keywords"];
+	        this.groupId = source["groupId"];
+	        this.windowMarkerCode = source["windowMarkerCode"];
+	        this.running = source["running"];
+	        this.pid = source["pid"];
+	        this.runtimeWarning = source["runtimeWarning"];
+	        this.lastError = source["lastError"];
+	        this.createdAt = source["createdAt"];
+	        this.updatedAt = source["updatedAt"];
+	        this.deletedAt = source["deletedAt"];
+	        this.lastStartAt = source["lastStartAt"];
+	        this.lastStopAt = source["lastStopAt"];
+	        this.diskSizeBytes = source["diskSizeBytes"];
+	    }
+	}
 	export class UpdatePendingInfo {
 	    version: string;
 	    installerPath: string;
@@ -1827,6 +1969,24 @@ export namespace config {
 	        this.lastTestEngine = source["lastTestEngine"];
 	        this.speedTestFingerprint = source["speedTestFingerprint"];
 	        this.lastIPHealthJson = source["lastIPHealthJson"];
+	    }
+	}
+	export class ExternalURLRule {
+	    domain: string;
+	    targetType: string;
+	    targetId: string;
+	    updatedAt: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExternalURLRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.domain = source["domain"];
+	        this.targetType = source["targetType"];
+	        this.targetId = source["targetId"];
+	        this.updatedAt = source["updatedAt"];
 	    }
 	}
 	export class ProxyCheckTarget {

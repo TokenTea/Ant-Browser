@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import { Button, Modal, OverlayScrollArea, Tabs, TabsList, TabsTrigger } from '../../../../shared/components'
+import { Button, Modal, OverlayScrollArea, Tabs, TabsContent, TabsList, TabsTrigger } from '../../../../shared/components'
 
 type UsageGuideTab = 'clash' | 'direct' | 'chain'
 
@@ -70,8 +70,16 @@ export function ProxyPoolUsageGuideModal({ open, onClose }: ProxyPoolUsageGuideM
       title="代理池使用说明"
       size="xl"
       height="min(640px, 84vh)"
-      subheader={(
-        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as UsageGuideTab)}>
+      noPadding
+      bodyClassName="overflow-hidden flex flex-col"
+      footer={<Button type="button" variant="secondary" onClick={onClose}>关闭</Button>}
+    >
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as UsageGuideTab)}
+        className="flex flex-col flex-1 min-h-0"
+      >
+        <div className="flex-shrink-0 border-b border-[#E4E7EC] bg-[#FFFFFF] px-5 py-3">
           <TabsList className="grid h-auto w-full grid-cols-3 gap-1.5 p-1">
             {usageTabs.map(tab => (
               <TabsTrigger
@@ -84,15 +92,20 @@ export function ProxyPoolUsageGuideModal({ open, onClose }: ProxyPoolUsageGuideM
               </TabsTrigger>
             ))}
           </TabsList>
-        </Tabs>
-      )}
-      footer={<Button type="button" variant="secondary" onClick={onClose}>关闭</Button>}
-    >
-      <div className="space-y-4">
-        {activeTab === 'clash' && <ClashGuide />}
-        {activeTab === 'direct' && <DirectGuide />}
-        {activeTab === 'chain' && <ChainGuide />}
-      </div>
+        </div>
+
+        <OverlayScrollArea className="flex-1 min-h-0" viewportClassName="px-5 py-4">
+          <TabsContent value="clash" className="mt-0">
+            <ClashGuide />
+          </TabsContent>
+          <TabsContent value="direct" className="mt-0">
+            <DirectGuide />
+          </TabsContent>
+          <TabsContent value="chain" className="mt-0">
+            <ChainGuide />
+          </TabsContent>
+        </OverlayScrollArea>
+      </Tabs>
     </Modal>
   )
 }

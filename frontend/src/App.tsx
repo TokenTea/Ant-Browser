@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
-import { BrowserRouter as Router } from "react-router-dom";
+import { BrowserRouter as Router, useLocation, useNavigate } from "react-router-dom";
 import { Layout } from "./shared/layout";
 import { MODAL_EXIT_DURATION_MS, Modal } from "./shared/components/Modal";
 import { ToastContainer, toast } from "./shared/components/Toast";
@@ -7,6 +7,7 @@ import { Button } from "./shared/components/Button";
 import { Loading } from "./shared/components/Loading";
 import { TooltipProvider } from "./shared/components/Tooltip";
 import { AlertCircle } from "lucide-react";
+import { useLayoutStore } from "./store/layoutStore";
 
 interface WailsRuntimeWindow extends Window {
   runtime?: {
@@ -408,39 +409,127 @@ function CloseConfirmModal() {
   );
 }
 
+function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
+}
+
+function GlobalShortcutsAndModals() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const activeGlobalModal = useLayoutStore((state) => state.activeGlobalModal)
+  const openGlobalModal = useLayoutStore((state) => state.openGlobalModal)
+  const closeGlobalModals = useLayoutStore((state) => state.closeGlobalModals)
+  const toggleSidebar = useLayoutStore((state) => state.toggleSidebar)
+  const requestNavigation = useLayoutStore((state) => state.requestNavigation)
+  const quickLaunchOpen = activeGlobalModal === "quick_launch"
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
+      if (!(event.ctrlKey || event.metaKey)) return
+      const key = event.key.toLowerCase()
+
+      if (key === "k") {
+        event.preventDefault()
+        if (useLayoutStore.getState().activeGlobalModal === "quick_launch") {
+          closeGlobalModals()
+        } else {
+          openGlobalModal("quick_launch")
+        }
+        return
+      }
+
+      if (isEditableKeyboardTarget(event.target)) {
+        return
+      }
+
+      if (key === "b") {
+        event.preventDefault()
+        toggleSidebar()
+        return
+      }
+
+      if (key === "f") {
+        if (useLayoutStore.getState().activeGlobalModal !== null || document.querySelector('[role="dialog"]')) {
+          return
+        }
+        if (
+          location.pathname === "/browser/list"
+          || location.pathname === "/browser/proxy-pool"
+          || location.pathname === "/browser/logs"
+        ) {
+          event.preventDefault()
+          const focusEvent = new CustomEvent("app:focus-search", { cancelable: true })
+          const notHandled = window.dispatchEvent(focusEvent)
+          if (notHandled) {
+            const searchInput = document.querySelector<HTMLInputElement>(
+              'main input[placeholder*="搜索"], main input[type="search"]',
+            )
+            if (searchInput) {
+              searchInput.focus()
+              searchInput.select()
+            }
+          }
+        }
+        return
+      }
+
+      if (key === "n") {
+        if (useLayoutStore.getState().activeGlobalModal !== null || document.querySelector('[role="dialog"]')) {
+          return
+        }
+        if (location.pathname === "/browser/list") {
+          event.preventDefault()
+          const createEvent = new CustomEvent("app:quick-create", { cancelable: true })
+          const notHandled = window.dispatchEvent(createEvent)
+          if (notHandled) {
+            requestNavigation(() => navigate("/browser/edit/new"))
+          }
+        } else if (location.pathname === "/browser/proxy-pool") {
+          event.preventDefault()
+          window.dispatchEvent(new CustomEvent("app:quick-create", { cancelable: true }))
+        }
+      }
+    }
+
+    const onOpenQuickLaunch = () => {
+      openGlobalModal("quick_launch")
+    }
+
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("app:open-quick-launch", onOpenQuickLaunch)
+    return () => {
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("app:open-quick-launch", onOpenQuickLaunch)
+    }
+  }, [closeGlobalModals, location.pathname, navigate, openGlobalModal, requestNavigation, toggleSidebar])
+
+  return (
+    <Suspense fallback={null}>
+      {quickLaunchOpen ? (
+        <QuickLaunchModal
+          open={quickLaunchOpen}
+          onClose={closeGlobalModals}
+        />
+      ) : null}
+    </Suspense>
+  )
+}
+
 function App() {
   useEffect(() => {
     installWailsOperationLogger();
   }, []);
   useWailsNotifications();
   useGlobalErrorNotifications();
-  const [quickLaunchOpen, setQuickLaunchOpen] = useState(false);
   const routeFallback = (
     <div className="flex min-h-[240px] items-center justify-center py-10">
       <Loading text="页面加载中..." />
     </div>
   );
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
-      if (!(event.ctrlKey || event.metaKey)) return;
-      if (event.key.toLowerCase() !== "k") return;
-      event.preventDefault();
-      setQuickLaunchOpen((prev) => !prev);
-    };
-
-    const onOpenQuickLaunch = () => {
-      setQuickLaunchOpen(true);
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("app:open-quick-launch", onOpenQuickLaunch);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("app:open-quick-launch", onOpenQuickLaunch);
-    };
-  }, []);
 
   return (
     <TooltipProvider delayDuration={500} skipDelayDuration={200} disableHoverableContent>
@@ -457,14 +546,7 @@ function App() {
         <Suspense fallback={null}>
           <ExternalUrlRouterModal />
         </Suspense>
-        <Suspense fallback={null}>
-          {quickLaunchOpen ? (
-            <QuickLaunchModal
-              open={quickLaunchOpen}
-              onClose={() => setQuickLaunchOpen(false)}
-            />
-          ) : null}
-        </Suspense>
+        <GlobalShortcutsAndModals />
       </Router>
     </TooltipProvider>
   );

@@ -21,6 +21,15 @@ func (a *App) BrowserProxyList() ([]BrowserProxy, error) {
 	if err != nil {
 		return nil, err
 	}
+	for i := range proxies {
+		if isDirectProxyItem(proxies[i]) {
+			proxies[i].LastTestOk = false
+			proxies[i].LastLatencyMs = -1
+			proxies[i].LastTestedAt = ""
+			proxies[i].LastTestEngine = ""
+			proxies[i].SpeedTestFingerprint = ""
+		}
+	}
 	return proxies, nil
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from '../../../../shared/components'
 import { extractErrorMessage } from '../../../../shared/utils/errors'
 import type { BrowserProxy } from '../../types'
@@ -22,9 +22,32 @@ export function useProxySelection({ proxies, filteredList, saveProxies }: UsePro
     () => new Set(selectableFilteredList.map(p => p.proxyId)),
     [selectableFilteredList],
   )
-  const allFilteredSelected = selectableFilteredList.length > 0 && selectableFilteredList.every(p => selectedIds.has(p.proxyId))
-  const someFilteredSelected = selectableFilteredList.some(p => selectedIds.has(p.proxyId))
-  const selectedCount = selectedIds.size
+
+  // R1.7: 筛选条件或代理列表变化时自动裁剪 selectedIds，防止隐藏或失效节点残留导致误删或全选态错乱
+  useEffect(() => {
+    setSelectedIds(prev => {
+      if (prev.size === 0) return prev
+      let changed = false
+      const next = new Set<string>()
+      prev.forEach(id => {
+        if (selectableIdSet.has(id)) {
+          next.add(id)
+        } else {
+          changed = true
+        }
+      })
+      return changed ? next : prev
+    })
+  }, [selectableIdSet])
+
+  const visibleSelectedIds = useMemo(
+    () => selectableFilteredList.filter(p => selectedIds.has(p.proxyId)).map(p => p.proxyId),
+    [selectableFilteredList, selectedIds],
+  )
+
+  const allFilteredSelected = selectableFilteredList.length > 0 && visibleSelectedIds.length === selectableFilteredList.length
+  const someFilteredSelected = visibleSelectedIds.length > 0
+  const selectedCount = visibleSelectedIds.length
 
   const handleToggleAll = useCallback(() => {
     if (allFilteredSelected) {
@@ -46,24 +69,32 @@ export function useProxySelection({ proxies, filteredList, saveProxies }: UsePro
     if (!selectableIdSet.has(proxyId)) return
     setSelectedIds(prev => {
       const next = new Set(prev)
-      next.has(proxyId) ? next.delete(proxyId) : next.add(proxyId)
+      if (next.has(proxyId)) {
+        next.delete(proxyId)
+      } else {
+        next.add(proxyId)
+      }
       return next
     })
   }, [selectableIdSet])
 
   const handleBatchDeleteConfirm = async () => {
+    const deleteIdSet = new Set(visibleSelectedIds)
+    const count = deleteIdSet.size
+    if (count === 0) return
     try {
-      const newProxies = proxies.filter(p => !selectedIds.has(p.proxyId))
+      const newProxies = proxies.filter(p => !deleteIdSet.has(p.proxyId))
       await saveProxies(newProxies)
-      toast.success(`已删除 ${selectedIds.size} 个代理`)
+      toast.success(`已删除 ${count} 个代理`)
       setSelectedIds(new Set())
     } catch (error: unknown) {
-      toast.error(`批量删除 ${selectedIds.size} 个节点失败：${extractErrorMessage(error, '未知错误')}`, undefined, { title: '批量删除失败' })
+      toast.error(`批量删除 ${count} 个节点失败：${extractErrorMessage(error, '未知错误')}`, undefined, { title: '批量删除失败' })
     }
   }
 
   const removeSelectedId = useCallback((proxyId: string) => {
     setSelectedIds(prev => {
+      if (!prev.has(proxyId)) return prev
       const next = new Set(prev)
       next.delete(proxyId)
       return next
@@ -72,6 +103,7 @@ export function useProxySelection({ proxies, filteredList, saveProxies }: UsePro
 
   return {
     selectedIds,
+    visibleSelectedIds,
     selectedCount,
     allFilteredSelected,
     someFilteredSelected,

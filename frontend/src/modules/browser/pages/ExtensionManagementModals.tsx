@@ -146,7 +146,9 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
       setSelectedIds(profileItems
         .filter((profile) => {
           const settings = settingsMap[profile.profileId]
-          return settings?.configured ? settings.extensionIds.includes(extension.extensionId) : extension.defaultInstall
+          return settings?.configured
+            ? settings.extensionIds.includes(extension.extensionId)
+            : Boolean(extension.enabled && extension.defaultInstall)
         })
         .map((profile) => profile.profileId))
     }).catch((error: unknown) => {
@@ -214,6 +216,11 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
       closable={!saving}
       subheader={(
         <div className="space-y-2.5">
+          {extension && !extension.enabled && (
+            <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs text-[#92400E]">
+              该插件当前处于全局停用状态，单独绑定后仅作记录，启用后才会随实例加载。
+            </div>
+          )}
           <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
             勾选的实例会写入此插件并改为手动设置；未勾选的实例如果当前靠「默认安装」继承该插件，保存后同样改为手动设置并排除。
           </div>
@@ -443,9 +450,17 @@ function ManualDownloadFileList({
 export function ManualInstallModal({ open, guide, files, loading, fileLoading, importingFileName, onClose, onOpenDownloadDir, onRefreshFiles, onImportFile, onImportDirectory }: ManualInstallModalProps) {
   const copyText = async (value: string, label: string) => {
     if (!value) return
-    await navigator.clipboard?.writeText(value)
-    toast.success(`${label}已复制`)
+    try {
+      await navigator.clipboard?.writeText(value)
+      toast.success(`${label}已复制`)
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, `复制${label}失败`))
+    }
   }
+
+  const fullDownloadPath = guide
+    ? `${guide.downloadDir.replace(/[\\/]+$/, '')}\\${guide.fileName}`
+    : ''
 
   return (
     <Modal
@@ -474,10 +489,10 @@ export function ManualInstallModal({ open, guide, files, loading, fileLoading, i
           </div>
 
           <div className="space-y-2">
-            <div className="text-sm font-medium text-[var(--color-text-primary)]">2. 推荐保存到这个文件夹</div>
+            <div className="text-sm font-medium text-[var(--color-text-primary)]">2. 推荐保存到这个路径</div>
             <div className="flex items-center gap-2">
-              <Input value={`${guide.downloadDir}\\${guide.fileName}`} readOnly className="min-w-0 flex-1 font-mono text-xs" />
-              <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap px-3" onClick={() => copyText(guide.downloadDir, '文件夹路径')}>复制</Button>
+              <Input value={fullDownloadPath} readOnly className="min-w-0 flex-1 font-mono text-xs" />
+              <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap px-3" onClick={() => void copyText(fullDownloadPath, '完整文件路径')}>复制</Button>
               <Button type="button" variant="secondary" className="shrink-0 whitespace-nowrap px-3" onClick={onOpenDownloadDir}>打开</Button>
             </div>
           </div>

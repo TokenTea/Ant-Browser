@@ -101,12 +101,18 @@ func BatchSpeedTest(
 			continue
 		}
 		src := resolveProxyConfig("", proxies, id)
-		if src == "" {
-			results[id] = TestResult{ProxyId: id, Ok: false, Engine: ProxyKernelMihomo, Error: "代理配置为空"}
+		if strings.EqualFold(id, "__direct__") || strings.EqualFold(src, "direct://") {
+			results[id] = TestResult{
+				ProxyId:   id,
+				Ok:        false,
+				LatencyMs: -1,
+				Engine:    "direct",
+				Error:     "直连模式无需测速",
+			}
 			continue
 		}
-		if strings.EqualFold(src, "direct://") {
-			results[id] = TestResult{ProxyId: id, Ok: true, LatencyMs: 0, Engine: "direct"}
+		if src == "" {
+			results[id] = TestResult{ProxyId: id, Ok: false, Engine: ProxyKernelMihomo, Error: "代理配置为空"}
 			continue
 		}
 		if !RequiresBridge(src, proxies, id) {

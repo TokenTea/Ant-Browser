@@ -795,6 +795,63 @@ func (client *Client) DownloadMetadata(ctx context.Context, fileName, localPath 
 	return nil
 }
 
+func (client *Client) Delete(ctx context.Context, fileName string) error {
+	ctx = ensureContext(ctx)
+	cleanName, err := cleanFileName(fileName)
+	if err != nil {
+		return err
+	}
+	controlCtx, cancel := client.controlContext(ctx)
+	defer cancel()
+
+	if err := client.deleteObjectForName(controlCtx, cleanName); err != nil {
+		return err
+	}
+	for _, metadataName := range backupMetadataCandidateNames(cleanName) {
+		if err := client.deleteObjectForName(controlCtx, metadataName); err != nil {
+			return fmt.Errorf("delete S3 backup metadata %q failed: %w", metadataName, err)
+		}
+	}
+	return nil
+}
+
+func (client *Client) deleteObjectForName(ctx context.Context, fileName string) error {
+	target, err := client.objectURLForName(fileName)
+	if err != nil {
+		return err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodDelete, target.String(), nil)
+	if err != nil {
+		return fmt.Errorf("create S3 delete request failed: %w", err)
+	}
+	client.signRequest(request, time.Now().UTC(), emptyPayloadHash)
+	response, err := client.httpClient.Do(request)
+	if err != nil {
+		return fmt.Errorf("request S3 delete failed: %w", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return responseError(response, "S3 delete")
+	}
+	return nil
+}
+
+func backupMetadataCandidateNames(cleanZipName string) []string {
+	ext := filepath.Ext(cleanZipName)
+	stem := strings.TrimSuffix(cleanZipName, ext)
+	if stem == "" {
+		return nil
+	}
+	return []string{
+		stem + ".json",
+		stem + ".meta.json",
+		cleanZipName + ".meta.json",
+	}
+}
+
 func (client *Client) statObjectForName(ctx context.Context, fileName string) (File, error) {
 	ctx = ensureContext(ctx)
 	target, err := client.objectURLForName(fileName)

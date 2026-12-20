@@ -3,6 +3,7 @@ import { CheckCircle2, Eye, EyeOff, Plug, Save, XCircle } from 'lucide-react'
 
 import { Button, FormItem, Input, Modal, Select, toast } from '../../../../shared/components'
 import { NotificationMessage } from '../../../../shared/notifications/NotificationMessage'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
 import type { OpenListAuthMode } from './api'
 import {
   defaultOpenListSettings,
@@ -84,13 +85,6 @@ function validateConnection(draft: OpenListDraft, settings: OpenListSettings): O
   return errors
 }
 
-function errorMessage(error: unknown, fallback: string) {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    return error.message
-  }
-  return fallback
-}
-
 export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange }: OpenListConfigModalProps) {
 	const [draft, setDraft] = useState<OpenListDraft>(emptyDraft)
 	const [settings, setSettings] = useState<OpenListSettings>(defaultOpenListSettings)
@@ -128,7 +122,7 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
 			})
 			.catch(loadError => {
 				if (!active) return
-				const message = errorMessage(loadError, '读取 OpenList 配置失败')
+				const message = extractErrorMessage(loadError, '读取 OpenList 配置失败')
 				setError(message)
 				toast.error(message)
 			})
@@ -188,7 +182,7 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
       setDraft(current => ({ ...current, token }))
       setTokenVisible(true)
     } catch (revealError) {
-      const message = errorMessage(revealError, '显示 OpenList Token 失败')
+      const message = extractErrorMessage(revealError, '显示 OpenList Token 失败')
       setError(message)
       toast.error(message)
     } finally {
@@ -207,7 +201,7 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
 		setTestResult({ status: 'success', message: '连接测试成功，远程目录可访问' })
       toast.success('OpenList 连接测试成功')
     } catch (testError) {
-      const message = errorMessage(testError, 'OpenList 连接测试失败')
+      const message = extractErrorMessage(testError, 'OpenList 连接测试失败')
       setTestResult({ status: 'error', message })
       toast.error(message)
     } finally {
@@ -227,7 +221,7 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
       toast.success('OpenList 配置已保存')
       onClose()
     } catch (saveError) {
-      const message = errorMessage(saveError, 'OpenList 配置保存失败')
+      const message = extractErrorMessage(saveError, 'OpenList 配置保存失败')
       setError(message)
       toast.error(message)
     } finally {

@@ -27,7 +27,12 @@
   --color-border-muted: #E6E8EC;
   --color-border-default: #D0D5DD;
   --color-border: #D0D5DD;
-  --color-border-strong: #D0D5DD;
+  --color-border-strong: #98A2B3;
+
+  /* Status tokens */
+  --color-status-stopped-bg: #F2F4F7;
+  --color-status-stopped-text: #475467;
+  --color-status-stopped-border: #D0D5DD;
 
   /* Text hierarchy */
   --color-text-primary: #101828;

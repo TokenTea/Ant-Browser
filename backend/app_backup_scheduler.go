@@ -1,10 +1,20 @@
 package backend
 
 import (
+	"ant-chrome/backend/internal/backup/channels"
 	"ant-chrome/backend/internal/backup/channels/openlist"
+	"ant-chrome/backend/internal/backup/channels/s3"
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
+	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +30,13 @@ const (
 	backupScheduleHistoryLimit  = 3
 	backupScheduleRetryInterval = 5 * time.Minute
 )
+
+var scheduledBackupFileNameRegex = regexp.MustCompile(`^ant-chrome-backup-(\d{8}-\d{6})(?:\.(\d+))?\.zip$`)
+
+type backupRemoteClient interface {
+	channels.Client
+	Delete(ctx context.Context, fileName string) error
+}
 
 type backupScheduleState struct {
 	Status         string
@@ -43,6 +60,11 @@ type backupScheduler struct {
 	done               chan struct{}
 	stopOnce           sync.Once
 	wg                 sync.WaitGroup
+
+	newOpenListClient func(config.OpenListChannelConfig) (backupRemoteClient, error)
+	newS3Client       func(config.S3ChannelConfig) (backupRemoteClient, error)
+	exportPackage     func(savePath string, opts backupExportOptions) (map[string]interface{}, error)
+	nowFunc           func() time.Time
 }
 
 func newBackupScheduler(app *App) *backupScheduler {
@@ -86,7 +108,7 @@ func (s *backupScheduler) loadLocalConfig() error {
 	if err := s.app.prepareBackupLocalConfig(); err != nil {
 		return err
 	}
-	s.settings = normalizeBackupSettings(s.app.config.Backup)
+	s.settings = normalizeScheduleBackupSettings(s.app.config.Backup)
 	if recent := s.settings.Schedule.RecentBackupTimes; len(recent) > 0 {
 		s.state.Status = backupScheduleStatusSuccess
 		s.state.LastSuccessAt = recent[0]
@@ -119,15 +141,22 @@ func (s *backupScheduler) loop() {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 
-	s.check(time.Now())
+	s.check(s.now())
 	for {
 		select {
 		case <-ticker.C:
-			s.check(time.Now())
+			s.check(s.now())
 		case <-s.stopCh:
 			return
 		}
 	}
+}
+
+func (s *backupScheduler) now() time.Time {
+	if s != nil && s.nowFunc != nil {
+		return s.nowFunc()
+	}
+	return time.Now()
 }
 
 func (s *backupScheduler) check(now time.Time) {
@@ -137,7 +166,6 @@ func (s *backupScheduler) check(now time.Time) {
 		return
 	}
 	schedule := s.settings.Schedule
-	openList := s.settings.Channels.OpenList
 	lastDate := s.lastDate
 	nextAttemptAt := s.nextAttemptAt
 	running := s.running
@@ -159,6 +187,7 @@ func (s *backupScheduler) check(now time.Time) {
 		s.mu.Unlock()
 		return
 	}
+	settingsSnapshot := cloneBackupConfig(s.settings)
 	s.running = true
 	s.state.Status = backupScheduleStatusRunning
 	s.state.LastRunAt = now.UTC().Format(time.RFC3339)
@@ -169,8 +198,19 @@ func (s *backupScheduler) check(now time.Time) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		s.execute(openList)
+		s.executeConfig(settingsSnapshot)
 	}()
+}
+
+func cloneBackupConfig(cfg config.BackupConfig) config.BackupConfig {
+	cloned := cfg
+	if len(cfg.Schedule.Targets) > 0 {
+		cloned.Schedule.Targets = append([]string(nil), cfg.Schedule.Targets...)
+	}
+	if len(cfg.Schedule.RecentBackupTimes) > 0 {
+		cloned.Schedule.RecentBackupTimes = append([]string(nil), cfg.Schedule.RecentBackupTimes...)
+	}
+	return cloned
 }
 
 func backupScheduleMatchesTime(value string, now time.Time) bool {
@@ -207,14 +247,24 @@ func backupScheduleParseTime(value string, location *time.Location) (time.Time, 
 }
 
 func (s *backupScheduler) execute(openList config.OpenListChannelConfig) {
+	s.mu.RLock()
+	cfg := cloneBackupConfig(s.settings)
+	s.mu.RUnlock()
+	cfg.Channels.OpenList = openList
+	s.executeConfig(cfg)
+}
+
+func (s *backupScheduler) executeConfig(cfg config.BackupConfig) {
 	defer func() {
 		s.mu.Lock()
 		s.running = false
 		s.mu.Unlock()
 	}()
 
-	if strings.TrimSpace(openList.BaseURL) == "" {
-		s.recordFailure("未配置 OpenList 地址")
+	cfg = normalizeScheduleBackupSettings(cfg)
+	targets := cfg.Schedule.EffectiveTargets(openListConfigured(cfg))
+	if len(targets) == 0 {
+		s.recordFailure("未配置定时备份目标")
 		return
 	}
 
@@ -223,26 +273,194 @@ func (s *backupScheduler) execute(openList config.OpenListChannelConfig) {
 		return
 	}
 	defer s.app.maintenanceMu.Unlock()
-	result, err := s.app.backupOpenListUploadLockedWithOptions(map[string]string{
-		"baseURL":             openList.BaseURL,
-		"remotePath":          openList.RemotePath,
-		"authMode":            openList.AuthMode,
-		"username":            openList.Username,
-		"password":            openList.Password,
-		"token":               openList.Token,
-		"uploadRateLimitMBps": strconv.Itoa(openList.UploadRateLimitMBps),
-	}, backupExportOptions{allowSkipRunning: true})
-	if err != nil {
-		s.recordFailure(err.Error())
-		return
+
+	now := s.now()
+	retentionCount := cfg.Schedule.NormalizedRetentionCount()
+	hasLocalTarget := containsBackupScheduleTarget(targets, "local")
+
+	var (
+		resolvedLocalDir string
+		localPrepared    bool
+		packagePath      string
+		fileName         string
+		targetErrors     []string
+		successTargets   []string
+		notes            []string
+		lastSuccessName  string
+	)
+
+	if hasLocalTarget {
+		dir, err := s.resolveLocalTargetDirectory(cfg.LocalDirectory)
+		if err != nil {
+			targetErrors = append(targetErrors, fmt.Sprintf("local: %v", err))
+		} else {
+			resolvedLocalDir = dir
+			fileName = scheduledBackupFileName(now, resolvedLocalDir)
+			packagePath = filepath.Join(resolvedLocalDir, fileName)
+			localPrepared = true
+		}
 	}
 
-	remoteName, _ := result["remoteName"].(string)
-	note := ""
-	if skipped, ok := result["skippedProfiles"].([]string); ok && len(skipped) > 0 {
-		note = fmt.Sprintf("已跳过运行中实例：%s", strings.Join(skipped, "、"))
+	if !localPrepared {
+		tempRoot, err := os.MkdirTemp("", "ant-chrome-scheduled-backup-")
+		if err != nil {
+			s.recordFailure(fmt.Sprintf("create temporary backup directory failed: %v", err))
+			return
+		}
+		defer os.RemoveAll(tempRoot)
+		fileName = fmt.Sprintf("ant-chrome-backup-%s.zip", now.Format("20060102-150405.000000000"))
+		packagePath = filepath.Join(tempRoot, fileName)
 	}
-	s.recordSuccessWithNote(remoteName, note)
+
+	exportResult, exportErr := s.runExportPackage(packagePath, backupExportOptions{allowSkipRunning: true})
+	if exportErr != nil {
+		s.recordFailure(exportErr.Error())
+		return
+	}
+	if skipped, ok := exportResult["skippedProfiles"].([]string); ok && len(skipped) > 0 {
+		notes = append(notes, fmt.Sprintf("已跳过运行中实例：%s", strings.Join(skipped, "、")))
+	}
+
+	for _, target := range targets {
+		switch target {
+		case "local":
+			if !localPrepared {
+				continue
+			}
+			successTargets = append(successTargets, "local")
+			lastSuccessName = filepath.Base(packagePath)
+			if retentionCount > 0 {
+				if err := cleanupLocalScheduledBackups(resolvedLocalDir, retentionCount); err != nil {
+					notes = append(notes, fmt.Sprintf("local retention cleanup: %v", err))
+				}
+			}
+		case "openlist":
+			client, err := s.buildOpenListClient(cfg.Channels.OpenList)
+			if err != nil {
+				targetErrors = append(targetErrors, fmt.Sprintf("openlist: %v", err))
+				continue
+			}
+			outcome, err := s.app.backupUploadRemoteArtifacts(backupRemoteUploadTarget{
+				label:               "OpenList",
+				client:              client,
+				timeout:             openlist.TransferTimeout,
+				uploadRateLimitMBps: cfg.Channels.OpenList.UploadRateLimitMBps,
+			}, packagePath, fileName)
+			if err != nil {
+				targetErrors = append(targetErrors, fmt.Sprintf("openlist: %v", err))
+				continue
+			}
+			successTargets = append(successTargets, "openlist")
+			lastSuccessName = outcome.File.Name
+			if strings.TrimSpace(outcome.Warning) != "" {
+				notes = append(notes, fmt.Sprintf("openlist: %s", strings.TrimSpace(outcome.Warning)))
+			}
+			if retentionCount > 0 {
+				if err := s.cleanupRemoteTarget(client, openlist.ControlTimeout, retentionCount); err != nil {
+					notes = append(notes, fmt.Sprintf("openlist retention cleanup: %v", err))
+				}
+			}
+		case "s3":
+			client, err := s.buildS3Client(cfg.Channels.S3)
+			if err != nil {
+				targetErrors = append(targetErrors, fmt.Sprintf("s3: %v", err))
+				continue
+			}
+			outcome, err := s.app.backupUploadRemoteArtifacts(backupRemoteUploadTarget{
+				label:   "S3",
+				client:  client,
+				timeout: s3.TransferTimeout,
+			}, packagePath, fileName)
+			if err != nil {
+				targetErrors = append(targetErrors, fmt.Sprintf("s3: %v", err))
+				continue
+			}
+			successTargets = append(successTargets, "s3")
+			lastSuccessName = outcome.File.Name
+			if strings.TrimSpace(outcome.Warning) != "" {
+				notes = append(notes, fmt.Sprintf("s3: %s", strings.TrimSpace(outcome.Warning)))
+			}
+			if retentionCount > 0 {
+				if err := s.cleanupRemoteTarget(client, s3.ControlTimeout, retentionCount); err != nil {
+					notes = append(notes, fmt.Sprintf("s3 retention cleanup: %v", err))
+				}
+			}
+		}
+	}
+
+	if len(successTargets) == 0 {
+		s.recordFailure(strings.Join(targetErrors, "; "))
+		return
+	}
+	if len(targetErrors) > 0 {
+		partialNote := fmt.Sprintf("部分目标备份失败 (成功: %s; 失败: %s)", strings.Join(successTargets, ", "), strings.Join(targetErrors, "; "))
+		notes = append([]string{partialNote}, notes...)
+	}
+	s.recordSuccessWithNote(lastSuccessName, strings.Join(notes, "; "))
+}
+
+func (s *backupScheduler) resolveLocalTargetDirectory(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("local backup directory is empty")
+	}
+	resolved := trimmed
+	if s != nil && s.app != nil {
+		resolved = s.app.resolveAppPath(trimmed)
+	}
+	absDir, err := filepath.Abs(resolved)
+	if err != nil {
+		return "", fmt.Errorf("resolve local backup directory failed: %w", err)
+	}
+	info, err := os.Stat(absDir)
+	if err != nil {
+		return "", fmt.Errorf("stat local backup directory failed: %w", err)
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("local backup path is not a directory: %s", absDir)
+	}
+	return absDir, nil
+}
+
+func (s *backupScheduler) runExportPackage(savePath string, opts backupExportOptions) (map[string]interface{}, error) {
+	if s != nil && s.exportPackage != nil {
+		return s.exportPackage(savePath, opts)
+	}
+	if s == nil || s.app == nil {
+		return nil, fmt.Errorf("应用未初始化")
+	}
+	return s.app.backupExportPackageToPathWithOptions(savePath, opts)
+}
+
+func (s *backupScheduler) buildOpenListClient(cfg config.OpenListChannelConfig) (backupRemoteClient, error) {
+	if s != nil && s.newOpenListClient != nil {
+		return s.newOpenListClient(cfg)
+	}
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return nil, fmt.Errorf("OpenList URL is empty")
+	}
+	return openlist.NewClient(openlist.Config{
+		BaseURL:             cfg.BaseURL,
+		RemotePath:          cfg.RemotePath,
+		AuthMode:            cfg.AuthMode,
+		Username:            cfg.Username,
+		Password:            cfg.Password,
+		Token:               cfg.Token,
+		UploadRateLimitMBps: cfg.UploadRateLimitMBps,
+	})
+}
+
+func (s *backupScheduler) buildS3Client(cfg config.S3ChannelConfig) (backupRemoteClient, error) {
+	if s != nil && s.newS3Client != nil {
+		return s.newS3Client(cfg)
+	}
+	return newS3Client(cfg)
+}
+
+func (s *backupScheduler) cleanupRemoteTarget(client backupRemoteClient, timeout time.Duration, retentionCount int) error {
+	ctx, cancel := s.app.backupRemoteContext(timeout)
+	defer cancel()
+	return cleanupRemoteScheduledBackups(ctx, client, retentionCount)
 }
 
 func (s *backupScheduler) recordSuccessWithNote(remoteName, note string) {
@@ -277,7 +495,7 @@ func (s *backupScheduler) recordSuccessAtWithNote(successAt, remoteName, note st
 	if s.app == nil || s.app.config == nil {
 		return
 	}
-	next := normalizeBackupSettings(s.app.config.Backup)
+	next := normalizeScheduleBackupSettings(s.app.config.Backup)
 	next.Schedule.RecentBackupTimes = append([]string(nil), recent...)
 	s.app.config.Backup = next
 	if err := s.app.config.Save(s.app.resolveAppPath("config.yaml")); err != nil {
@@ -326,17 +544,30 @@ func (s *backupScheduler) snapshot() map[string]interface{} {
 }
 
 func backupScheduledSettingsResult(settings config.BackupConfig, state backupScheduleState, authConfigured bool) map[string]interface{} {
+	settings = normalizeScheduleBackupSettings(settings)
+	isOpenListConfigured := openListConfigured(settings)
+	targets := settings.Schedule.EffectiveTargets(isOpenListConfigured)
+	if targets == nil {
+		targets = []string{}
+	} else {
+		targets = append([]string(nil), targets...)
+	}
 	return map[string]interface{}{
-		"enabled":           settings.Schedule.Enabled,
-		"dailyTime":         settings.Schedule.DailyTime,
-		"authConfigured":    authConfigured,
-		"tokenConfigured":   strings.TrimSpace(settings.Channels.OpenList.Token) != "",
-		"status":            state.Status,
-		"lastRunAt":         state.LastRunAt,
-		"lastSuccessAt":     state.LastSuccessAt,
-		"lastError":         state.LastError,
-		"lastRemoteName":    state.LastRemoteName,
-		"recentBackupTimes": append([]string(nil), normalizeBackupScheduleTimes(settings.Schedule.RecentBackupTimes)...),
+		"enabled":            settings.Schedule.Enabled,
+		"dailyTime":          settings.Schedule.DailyTime,
+		"targets":            targets,
+		"retentionCount":     settings.Schedule.NormalizedRetentionCount(),
+		"localConfigured":    localBackupConfigured(settings),
+		"openlistConfigured": isOpenListConfigured,
+		"s3Configured":       s3Configured(settings),
+		"authConfigured":     authConfigured,
+		"tokenConfigured":    strings.TrimSpace(settings.Channels.OpenList.Token) != "",
+		"status":             state.Status,
+		"lastRunAt":          state.LastRunAt,
+		"lastSuccessAt":      state.LastSuccessAt,
+		"lastError":          state.LastError,
+		"lastRemoteName":     state.LastRemoteName,
+		"recentBackupTimes":  append([]string(nil), normalizeBackupScheduleTimes(settings.Schedule.RecentBackupTimes)...),
 	}
 }
 
@@ -374,6 +605,43 @@ func openListAuthConfigured(settings config.OpenListChannelConfig) bool {
 	return strings.TrimSpace(settings.Token) != ""
 }
 
+func localBackupConfigured(settings config.BackupConfig) bool {
+	return strings.TrimSpace(settings.LocalDirectory) != ""
+}
+
+func openListConfigured(settings config.BackupConfig) bool {
+	ol := settings.Channels.OpenList
+	if strings.TrimSpace(ol.BaseURL) == "" || !openListAuthConfigured(ol) {
+		return false
+	}
+	_, err := openlist.NewClient(openlist.Config{
+		BaseURL:             ol.BaseURL,
+		RemotePath:          ol.RemotePath,
+		AuthMode:            ol.AuthMode,
+		Username:            ol.Username,
+		Password:            ol.Password,
+		Token:               ol.Token,
+		UploadRateLimitMBps: ol.UploadRateLimitMBps,
+	})
+	return err == nil
+}
+
+func s3Configured(settings config.BackupConfig) bool {
+	s3Cfg := settings.Channels.S3
+	if strings.TrimSpace(s3Cfg.Bucket) == "" || strings.TrimSpace(s3Cfg.AccessKeyID) == "" || strings.TrimSpace(s3Cfg.SecretAccessKey) == "" {
+		return false
+	}
+	_, err := newS3Client(s3Cfg)
+	return err == nil
+}
+
+func normalizeScheduleBackupSettings(settings config.BackupConfig) config.BackupConfig {
+	normalized := normalizeBackupSettings(settings)
+	normalized.Schedule.Targets = config.NormalizeBackupScheduleTargets(normalized.Schedule.Targets)
+	normalized.Schedule.RetentionCount = normalized.Schedule.NormalizedRetentionCount()
+	return normalized
+}
+
 func normalizeBackupScheduleTimes(values []string) []string {
 	if len(values) == 0 {
 		return nil
@@ -408,7 +676,7 @@ func (s *backupScheduler) saveSchedule(input map[string]string) (map[string]inte
 		return nil, fmt.Errorf("应用配置未初始化")
 	}
 
-	next := normalizeBackupSettings(s.settings)
+	next := normalizeScheduleBackupSettings(s.settings)
 	if value := strings.TrimSpace(input["enabled"]); value != "" {
 		enabled, err := strconv.ParseBool(value)
 		if err != nil {
@@ -422,29 +690,305 @@ func (s *backupScheduler) saveSchedule(input map[string]string) (map[string]inte
 	if _, err := backupScheduleParseTime(next.Schedule.DailyTime, time.Local); err != nil {
 		return nil, fmt.Errorf("定时备份时间必须是 HH:MM")
 	}
-	if next.Schedule.Enabled {
-		if next.Channels.OpenList.BaseURL == "" {
-			return nil, fmt.Errorf("启用定时备份前请配置 OpenList 地址")
+	if rawTargets, ok := input["targets"]; ok {
+		parsedTargets, err := parseBackupScheduleTargetsInput(rawTargets)
+		if err != nil {
+			return nil, err
 		}
-		if !openListAuthConfigured(next.Channels.OpenList) {
-			return nil, fmt.Errorf("启用定时备份前请配置 OpenList 认证信息")
-		}
+		next.Schedule.Targets = parsedTargets
 	}
+	if rawRetention, ok := input["retentionCount"]; ok {
+		retentionCount, err := parseBackupScheduleRetentionInput(rawRetention)
+		if err != nil {
+			return nil, err
+		}
+		next.Schedule.RetentionCount = retentionCount
+	}
+
 	if next.Schedule.Enabled {
-		if _, err := openlist.NewClient(openlist.Config{
-			BaseURL:             next.Channels.OpenList.BaseURL,
-			RemotePath:          next.Channels.OpenList.RemotePath,
-			AuthMode:            next.Channels.OpenList.AuthMode,
-			Username:            next.Channels.OpenList.Username,
-			Password:            next.Channels.OpenList.Password,
-			Token:               next.Channels.OpenList.Token,
-			UploadRateLimitMBps: next.Channels.OpenList.UploadRateLimitMBps,
-		}); err != nil {
-			return nil, fmt.Errorf("OpenList 配置无效：%w", err)
+		effectiveTargets := next.Schedule.EffectiveTargets(openListConfigured(next))
+		if len(effectiveTargets) == 0 {
+			if _, targetsProvided := input["targets"]; !targetsProvided && len(next.Schedule.Targets) == 0 {
+				if next.Channels.OpenList.BaseURL == "" {
+					return nil, fmt.Errorf("启用定时备份前请配置 OpenList 地址或选择其他备份目标")
+				}
+				if !openListAuthConfigured(next.Channels.OpenList) {
+					return nil, fmt.Errorf("启用定时备份前请配置 OpenList 认证信息或选择其他备份目标")
+				}
+			}
+			return nil, fmt.Errorf("启用定时备份前请至少选择一个备份目标")
+		}
+		for _, target := range effectiveTargets {
+			switch target {
+			case "local":
+				if !localBackupConfigured(next) {
+					return nil, fmt.Errorf("启用本地定时备份前请先配置本地备份目录")
+				}
+			case "openlist":
+				if next.Channels.OpenList.BaseURL == "" {
+					return nil, fmt.Errorf("启用定时备份前请配置 OpenList 地址")
+				}
+				if !openListAuthConfigured(next.Channels.OpenList) {
+					return nil, fmt.Errorf("启用定时备份前请配置 OpenList 认证信息")
+				}
+				if _, err := openlist.NewClient(openlist.Config{
+					BaseURL:             next.Channels.OpenList.BaseURL,
+					RemotePath:          next.Channels.OpenList.RemotePath,
+					AuthMode:            next.Channels.OpenList.AuthMode,
+					Username:            next.Channels.OpenList.Username,
+					Password:            next.Channels.OpenList.Password,
+					Token:               next.Channels.OpenList.Token,
+					UploadRateLimitMBps: next.Channels.OpenList.UploadRateLimitMBps,
+				}); err != nil {
+					return nil, fmt.Errorf("OpenList 配置无效：%w", err)
+				}
+			case "s3":
+				if _, err := newS3Client(next.Channels.S3); err != nil {
+					return nil, fmt.Errorf("S3 配置无效：%w", err)
+				}
+			}
+		}
+		if len(next.Schedule.Targets) == 0 {
+			next.Schedule.Targets = effectiveTargets
 		}
 	}
 
 	return s.commitSettingsLocked(next)
+}
+
+func parseBackupScheduleTargetsInput(raw string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	var items []string
+	if strings.HasPrefix(trimmed, "[") {
+		if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+			return nil, fmt.Errorf("定时备份目标格式无效: %w", err)
+		}
+	} else {
+		items = strings.Split(trimmed, ",")
+	}
+	cleaned := make([]string, 0, len(items))
+	for _, item := range items {
+		token := strings.ToLower(strings.TrimSpace(item))
+		if token == "" {
+			continue
+		}
+		switch token {
+		case "local", "openlist", "s3":
+			cleaned = append(cleaned, token)
+		default:
+			return nil, fmt.Errorf("不支持的定时备份目标: %s", strings.TrimSpace(item))
+		}
+	}
+	return config.NormalizeBackupScheduleTargets(cleaned), nil
+}
+
+func parseBackupScheduleRetentionInput(raw string) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	count, err := strconv.Atoi(trimmed)
+	if err != nil || count < 0 {
+		return 0, fmt.Errorf("备份保留份数必须是非负整数")
+	}
+	return count, nil
+}
+
+func containsBackupScheduleTarget(targets []string, target string) bool {
+	for _, item := range targets {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func scheduledBackupFileName(now time.Time, dir string) string {
+	base := fmt.Sprintf("ant-chrome-backup-%s.zip", now.Format("20060102-150405"))
+	if dir == "" {
+		return base
+	}
+	if !scheduledBackupArtifactExists(dir, base) {
+		return base
+	}
+	nano := now.Nanosecond()
+	for offset := 0; offset < 10000; offset++ {
+		suffix := (nano + offset) % 1000000000
+		if suffix == 0 {
+			suffix = 1
+		}
+		candidate := fmt.Sprintf("ant-chrome-backup-%s.%09d.zip", now.Format("20060102-150405"), suffix)
+		if !scheduledBackupArtifactExists(dir, candidate) {
+			return candidate
+		}
+	}
+	return fmt.Sprintf("ant-chrome-backup-%s.%09d.zip", now.Format("20060102-150405"), now.UnixNano()%1000000000)
+}
+
+func scheduledBackupArtifactExists(dir, fileName string) bool {
+	fullPath := filepath.Join(dir, fileName)
+	if _, err := os.Stat(fullPath); !os.IsNotExist(err) {
+		return true
+	}
+	if _, err := os.Stat(backupMetadataPath(fullPath)); !os.IsNotExist(err) {
+		return true
+	}
+	return false
+}
+
+type scheduledBackupCandidate struct {
+	name       string
+	parsedTime time.Time
+	modTime    time.Time
+}
+
+func parseScheduledBackupCandidate(name string, modTime time.Time) (scheduledBackupCandidate, bool) {
+	matches := scheduledBackupFileNameRegex.FindStringSubmatch(name)
+	if len(matches) == 0 {
+		return scheduledBackupCandidate{}, false
+	}
+	parsed, err := time.ParseInLocation("20060102-150405", matches[1], time.UTC)
+	if err != nil {
+		return scheduledBackupCandidate{}, false
+	}
+	if len(matches) > 2 && matches[2] != "" {
+		frac := matches[2]
+		if len(frac) > 9 {
+			frac = frac[:9]
+		} else if len(frac) < 9 {
+			frac += strings.Repeat("0", 9-len(frac))
+		}
+		if nanos, nanoErr := strconv.Atoi(frac); nanoErr == nil && nanos > 0 {
+			parsed = parsed.Add(time.Duration(nanos) * time.Nanosecond)
+		}
+	}
+	return scheduledBackupCandidate{
+		name:       name,
+		parsedTime: parsed,
+		modTime:    modTime,
+	}, true
+}
+
+func sortScheduledBackupCandidatesNewestFirst(items []scheduledBackupCandidate) {
+	sort.SliceStable(items, func(i, j int) bool {
+		if !items[i].parsedTime.Equal(items[j].parsedTime) {
+			return items[i].parsedTime.After(items[j].parsedTime)
+		}
+		if !items[i].modTime.Equal(items[j].modTime) {
+			return items[i].modTime.After(items[j].modTime)
+		}
+		return items[i].name > items[j].name
+	})
+}
+
+func cleanupLocalScheduledBackups(dir string, retentionCount int) error {
+	if retentionCount <= 0 || strings.TrimSpace(dir) == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read local backup directory failed: %w", err)
+	}
+	candidates := make([]scheduledBackupCandidate, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		candidate, ok := parseScheduledBackupCandidate(entry.Name(), info.ModTime())
+		if !ok {
+			continue
+		}
+		candidates = append(candidates, candidate)
+	}
+	if len(candidates) <= retentionCount {
+		return nil
+	}
+	sortScheduledBackupCandidatesNewestFirst(candidates)
+
+	var errs []error
+	for _, old := range candidates[retentionCount:] {
+		zipPath := filepath.Join(dir, old.name)
+		if err := os.Remove(zipPath); err != nil && !os.IsNotExist(err) {
+			errs = append(errs, fmt.Errorf("remove %s: %w", old.name, err))
+			continue
+		}
+		for _, metaPath := range localBackupMetadataCandidates(zipPath) {
+			if err := os.Remove(metaPath); err != nil && !os.IsNotExist(err) {
+				errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Base(metaPath), err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func localBackupMetadataCandidates(zipPath string) []string {
+	ext := filepath.Ext(zipPath)
+	stem := strings.TrimSuffix(zipPath, ext)
+	if stem == "" {
+		return nil
+	}
+	return []string{
+		stem + ".json",
+		stem + ".meta.json",
+		zipPath + ".meta.json",
+	}
+}
+
+func cleanupRemoteScheduledBackups(ctx context.Context, client backupRemoteClient, retentionCount int) error {
+	if client == nil || retentionCount <= 0 {
+		return nil
+	}
+	items, err := client.List(ctx)
+	if err != nil {
+		return fmt.Errorf("list remote backups failed: %w", err)
+	}
+	candidates := make([]scheduledBackupCandidate, 0, len(items))
+	for _, item := range items {
+		if item.Directory {
+			continue
+		}
+		modTime := parseRemoteModifiedAtForRetention(item.ModifiedAt)
+		candidate, ok := parseScheduledBackupCandidate(item.Name, modTime)
+		if !ok {
+			continue
+		}
+		candidates = append(candidates, candidate)
+	}
+	if len(candidates) <= retentionCount {
+		return nil
+	}
+	sortScheduledBackupCandidatesNewestFirst(candidates)
+
+	var errs []error
+	for _, old := range candidates[retentionCount:] {
+		if err := client.Delete(ctx, old.name); err != nil {
+			errs = append(errs, fmt.Errorf("delete %s: %w", old.name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func parseRemoteModifiedAtForRetention(value string) time.Time {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}
+	}
+	if parsed, err := http.ParseTime(value); err == nil {
+		return parsed
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed
+		}
+	}
+	return time.Time{}
 }
 
 func (s *backupScheduler) saveOpenList(input map[string]string) (map[string]interface{}, error) {
@@ -455,7 +999,7 @@ func (s *backupScheduler) saveOpenList(input map[string]string) (map[string]inte
 		return nil, fmt.Errorf("应用配置未初始化")
 	}
 
-	next := normalizeBackupSettings(s.settings)
+	next := normalizeScheduleBackupSettings(s.settings)
 	if err := applyOpenListInput(&next, input); err != nil {
 		return nil, err
 	}
@@ -507,7 +1051,7 @@ func applyOpenListInput(next *config.BackupConfig, input map[string]string) erro
 }
 
 func (s *backupScheduler) commitSettingsLocked(next config.BackupConfig) (map[string]interface{}, error) {
-	next = normalizeBackupSettings(next)
+	next = normalizeScheduleBackupSettings(next)
 	if err := saveBackupLocalConfig(s.localConfigPath(), next); err != nil {
 		return nil, err
 	}

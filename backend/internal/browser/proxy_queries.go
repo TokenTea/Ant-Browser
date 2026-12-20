@@ -7,19 +7,45 @@ import (
 	"strings"
 )
 
+func isDirectProxyRecord(item Proxy) bool {
+	return strings.EqualFold(strings.TrimSpace(item.ProxyId), directProxyID) ||
+		strings.EqualFold(strings.TrimSpace(item.ProxyConfig), "direct://")
+}
+
+func sanitizeDirectProxyRecords(list []Proxy) []Proxy {
+	if len(list) == 0 {
+		return list
+	}
+	sanitized := append([]Proxy(nil), list...)
+	for i := range sanitized {
+		if !isDirectProxyRecord(sanitized[i]) {
+			continue
+		}
+		sanitized[i].LastTestOk = false
+		sanitized[i].LastLatencyMs = -1
+		sanitized[i].LastTestedAt = ""
+		sanitized[i].LastTestEngine = ""
+		sanitized[i].LastTestFingerprint = ""
+		sanitized[i].SpeedTestFingerprint = ""
+	}
+	return sanitized
+}
+
 func ensureBuiltinDirectProxy(list []Proxy) []Proxy {
-	for _, item := range list {
-		if item.ProxyId == directProxyID {
-			return list
+	sanitized := sanitizeDirectProxyRecords(list)
+	for _, item := range sanitized {
+		if strings.EqualFold(strings.TrimSpace(item.ProxyId), directProxyID) {
+			return sanitized
 		}
 	}
 
 	builtin := Proxy{
-		ProxyId:     directProxyID,
-		ProxyName:   `直连（不走代理）`,
-		ProxyConfig: `direct://`,
+		ProxyId:       directProxyID,
+		ProxyName:     `直连（不走代理）`,
+		ProxyConfig:   `direct://`,
+		LastLatencyMs: -1,
 	}
-	return append([]Proxy{builtin}, list...)
+	return append([]Proxy{builtin}, sanitized...)
 }
 
 func ListProxiesWithFallback(proxyDAO ProxyDAO, fallback []Proxy) []Proxy {
@@ -58,7 +84,7 @@ func LoadProxiesByGroupWithFallback(proxyDAO ProxyDAO, groupName string, fallbac
 		if err != nil {
 			return nil, fmt.Errorf("按分组读取代理目录失败: %w", err)
 		}
-		return list, nil
+		return sanitizeDirectProxyRecords(list), nil
 	}
 
 	var result []Proxy
@@ -67,7 +93,7 @@ func LoadProxiesByGroupWithFallback(proxyDAO ProxyDAO, groupName string, fallbac
 			result = append(result, item)
 		}
 	}
-	return result, nil
+	return sanitizeDirectProxyRecords(result), nil
 }
 
 func proxyGroupNames(proxies []Proxy) []string {

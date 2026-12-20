@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net"
@@ -283,5 +284,131 @@ func TestPersistProxySpeedResultFallsBackToBasicColumns(t *testing.T) {
 	}
 	if err := app.persistProxySpeedResult(result); err != nil {
 		t.Fatalf("persistProxySpeedResult should fall back to basic columns: %v", err)
+	}
+}
+
+type recordingDirectSkipProxyDAO struct {
+	proxySpeedPersistenceFailureDAO
+	singleCalls int
+	batchCalls  int
+}
+
+func (d *recordingDirectSkipProxyDAO) UpdateSpeedResult(string, bool, int64, string) error {
+	d.singleCalls++
+	return nil
+}
+
+func (d *recordingDirectSkipProxyDAO) UpdateSpeedResultWithProvenance(string, bool, int64, string, string, string, string) error {
+	d.singleCalls++
+	return nil
+}
+
+func (d *recordingDirectSkipProxyDAO) BatchUpdateSpeedResultsWithProvenance([]browser.ProxySpeedProvenanceUpdate) error {
+	d.batchCalls++
+	return nil
+}
+
+func TestDirectProxySpeedNeverPersistsAndIsSkipped(t *testing.T) {
+	dao := &recordingDirectSkipProxyDAO{
+		proxySpeedPersistenceFailureDAO: proxySpeedPersistenceFailureDAO{
+			proxies: []browser.Proxy{
+				{ProxyId: "__direct__", ProxyName: "直连（不走代理）", ProxyConfig: "direct://", LastTestOk: true, LastLatencyMs: 0, LastTestedAt: time.Now().Format(time.RFC3339)},
+			},
+		},
+	}
+	app := NewApp(t.TempDir())
+	app.config = config.DefaultConfig()
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	app.browserMgr.ProxyDAO = dao
+
+	res := app.testSharedProxySpeedWithOptions("__direct__", false, dao.proxies, nil)
+	if res.Ok || res.LatencyMs != -1 || res.Engine != "direct" {
+		t.Fatalf("testSharedProxySpeedWithOptions(__direct__) = %+v, want Ok=false LatencyMs=-1 Engine=direct", res)
+	}
+	if dao.singleCalls != 0 {
+		t.Fatalf("single persistence calls = %d, want 0 for direct proxy", dao.singleCalls)
+	}
+
+	if err := app.persistProxySpeedResultsBatch([]ProxyTestResult{
+		{ProxyId: "__direct__", Ok: false, LatencyMs: -1, Engine: "direct", TestedAt: time.Now().Format(time.RFC3339)},
+	}); err != nil {
+		t.Fatalf("persistProxySpeedResultsBatch returned error: %v", err)
+	}
+	if dao.batchCalls != 0 || dao.singleCalls != 0 {
+		t.Fatalf("direct proxy triggered persistence: batch=%d single=%d", dao.batchCalls, dao.singleCalls)
+	}
+	if !app.proxySpeedResultIsCurrent(dao.proxies[0], dao.proxies) {
+		t.Fatal("direct proxy should always be treated as current so scheduler skips it")
+	}
+}
+
+func TestDirectProxySingleBatchAndScheduledSpeedNeverWriteZeroMsOrOk(t *testing.T) {
+	dao := &recordingDirectSkipProxyDAO{
+		proxySpeedPersistenceFailureDAO: proxySpeedPersistenceFailureDAO{
+			proxies: []browser.Proxy{
+				{ProxyId: "__direct__", ProxyName: "直连（不走代理）", ProxyConfig: "direct://"},
+				{ProxyId: "custom-direct", ProxyName: "Custom Direct", ProxyConfig: "DIRECT://"},
+			},
+		},
+	}
+	app := NewApp(t.TempDir())
+	app.config = config.DefaultConfig()
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	app.browserMgr.ProxyDAO = dao
+
+	single := app.BrowserProxyTestSpeed("__direct__")
+	if single.Ok || single.LatencyMs != -1 || single.Engine != "direct" {
+		t.Fatalf("BrowserProxyTestSpeed(__direct__) = %+v, want Ok=false LatencyMs=-1 Engine=direct", single)
+	}
+
+	batch := app.BrowserProxyBatchTestSpeed([]string{"__direct__", "custom-direct"}, 2)
+	if len(batch) != 2 {
+		t.Fatalf("BrowserProxyBatchTestSpeed len = %d, want 2", len(batch))
+	}
+	for _, res := range batch {
+		if res.Ok || res.LatencyMs != -1 || res.Engine != "direct" {
+			t.Fatalf("batch direct speed result = %+v, want Ok=false LatencyMs=-1 Engine=direct", res)
+		}
+	}
+
+	app.runScheduledProxySpeedBatch(context.Background(), dao.proxies)
+	if dao.singleCalls != 0 || dao.batchCalls != 0 {
+		t.Fatalf("direct proxies unexpectedly triggered DAO speed persistence: single=%d batch=%d", dao.singleCalls, dao.batchCalls)
+	}
+}
+
+func TestBrowserProxyListSanitizesStaleDirectSpeedCache(t *testing.T) {
+	db, err := database.NewDB(filepath.Join(t.TempDir(), "database.db"))
+	if err != nil {
+		t.Fatalf("NewDB failed: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(); err != nil {
+		t.Fatalf("Migrate failed: %v", err)
+	}
+
+	app := NewApp(t.TempDir())
+	app.config = config.DefaultConfig()
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	proxyDAO := browser.NewSQLiteProxyDAO(db.GetConn())
+	app.browserMgr.ProxyDAO = proxyDAO
+
+	if err := proxyDAO.Upsert(browser.Proxy{ProxyId: "__direct__", ProxyName: "直连（不走代理）", ProxyConfig: "direct://"}); err != nil {
+		t.Fatalf("Upsert __direct__ failed: %v", err)
+	}
+	if err := proxyDAO.UpdateSpeedResultWithProvenance("__direct__", true, 0, "2026-08-01T00:00:00Z", "direct", "", ""); err != nil {
+		t.Fatalf("seed stale direct speed failed: %v", err)
+	}
+
+	list, err := app.BrowserProxyList()
+	if err != nil {
+		t.Fatalf("BrowserProxyList failed: %v", err)
+	}
+	for _, item := range list {
+		if item.ProxyId == "__direct__" {
+			if item.LastTestOk || item.LastLatencyMs != -1 || item.LastTestedAt != "" || item.LastTestEngine != "" {
+				t.Fatalf("BrowserProxyList returned unsanitized stale direct speed cache: %#v", item)
+			}
+		}
 	}
 }

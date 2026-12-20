@@ -47,11 +47,13 @@ export function ProfilePackageConflictModal({
 }: ProfilePackageConflictModalProps) {
   const [actions, setActions] = useState<Record<number, BrowserProfilePackageImportAction>>({})
   const [validationError, setValidationError] = useState('')
+  const [batchNotice, setBatchNotice] = useState('')
 
   useEffect(() => {
     if (!preview) {
       setActions({})
       setValidationError('')
+      setBatchNotice('')
       return
     }
     const next: Record<number, BrowserProfilePackageImportAction> = {}
@@ -60,10 +62,42 @@ export function ProfilePackageConflictModal({
     })
     setActions(next)
     setValidationError('')
+    setBatchNotice('')
   }, [preview])
+
+  const applyBatchMode = (mode: BrowserProfilePackageImportActionMode) => {
+    if (!preview || busy) return
+    setValidationError('')
+    let skippedOverwriteCount = 0
+    setActions((previous) => {
+      const next: Record<number, BrowserProfilePackageImportAction> = {}
+      preview.profiles.forEach((row) => {
+        const current = previous[row.sourceIndex] || defaultAction(row)
+        if (mode === 'overwrite' && !row.canOverwrite) {
+          skippedOverwriteCount += 1
+          next[row.sourceIndex] = current.mode === 'overwrite' ? defaultAction(row) : current
+          return
+        }
+        next[row.sourceIndex] = {
+          ...current,
+          mode,
+          profileName: mode === 'rename'
+            ? (current.profileName?.trim() || row.suggestedProfileName)
+            : row.suggestedProfileName,
+        }
+      })
+      return next
+    })
+    if (mode === 'overwrite' && skippedOverwriteCount > 0) {
+      setBatchNotice(`已跳过 ${skippedOverwriteCount} 个不可覆盖的冲突实例，其原有策略保持不变。`)
+    } else {
+      setBatchNotice('')
+    }
+  }
 
   const updateAction = (row: BrowserProfilePackageImportPreviewProfile, mode: BrowserProfilePackageImportActionMode) => {
     setValidationError('')
+    setBatchNotice('')
     setActions((previous) => {
       const current = previous[row.sourceIndex] || defaultAction(row)
       return {
@@ -105,6 +139,8 @@ export function ProfilePackageConflictModal({
     })))
   }
 
+  const overwritableCount = preview ? preview.profiles.filter((row) => row.canOverwrite).length : 0
+
   return (
     <Modal
       open={preview !== null}
@@ -124,12 +160,47 @@ export function ProfilePackageConflictModal({
       {preview && (
         <div className="flex min-h-0 flex-1 flex-col gap-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[var(--color-text-secondary)]">
-            <span>共 {preview.profileCount} 个实例，逐行选择处理方式。</span>
+            <span>共 {preview.profileCount} 个实例，可批量设定或逐行调整处理方式。</span>
             <span>冲突 {preview.conflictCount} 个</span>
           </div>
-          <div className="text-xs text-[var(--color-warning)]">
-            覆盖会把旧实例及用户数据移入回收站；新建和重命名都会保留旧实例。
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-elevated)] px-3 py-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-[var(--color-text-secondary)]">批量策略：</span>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => applyBatchMode('new')}
+              >
+                全部新增保留
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy || overwritableCount === 0}
+                onClick={() => applyBatchMode('overwrite')}
+              >
+                全部覆盖现有
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => applyBatchMode('rename')}
+              >
+                全部重命名
+              </Button>
+            </div>
+            <span className="text-xs text-[var(--color-warning)]">
+              覆盖会把旧实例及用户数据移入回收站；新建和重命名都会保留旧实例。
+            </span>
           </div>
+
+          {batchNotice && (
+            <div className="text-xs text-[var(--color-warning)]">{batchNotice}</div>
+          )}
+
           <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-[var(--color-border-default)]">
             <table className="w-full min-w-[860px] border-collapse text-left">
               <thead className="sticky top-0 z-10 bg-[var(--color-bg-table-header)] text-xs text-[var(--color-text-secondary)]">

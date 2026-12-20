@@ -81,6 +81,9 @@ func (m *Manager) resolveProfileProxyInput(input ProfileInput) (resolvedProfileP
 	groupName := NormalizeProxyGroupName(input.ProxyGroupName)
 
 	if mode == ProxyModeDynamic {
+		if proxyId != "" || proxyConfig != "" {
+			return resolvedProfileProxyInput{}, fmt.Errorf("动态代理模式不能绑定固定 proxyId 或本地 proxyConfig")
+		}
 		return resolvedProfileProxyInput{
 			ProxyMode:      mode,
 			ProxyGroupName: groupName,

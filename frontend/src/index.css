@@ -145,7 +145,7 @@ select.appearance-none::picker-icon {
 @keyframes toastIn {
   from {
     opacity: 0;
-    transform: translate3d(12px, -2px, 0) scale(0.985);
+    transform: translate3d(0, 8px, 0) scale(0.99);
   }
   to {
     opacity: 1;
@@ -160,7 +160,7 @@ select.appearance-none::picker-icon {
   }
   to {
     opacity: 0;
-    transform: translate3d(6px, 0, 0) scale(0.99);
+    transform: translate3d(0, 6px, 0) scale(0.99);
   }
 }
 
@@ -171,45 +171,33 @@ select.appearance-none::picker-icon {
   }
   to {
     opacity: 0;
-    transform: translate3d(0, -2px, 0) scale(0.99);
+    transform: translate3d(0, 4px, 0) scale(0.99);
   }
 }
 
 .animate-toast-in {
-  animation: toastIn 150ms cubic-bezier(0.2, 0, 0, 1);
+  animation: toastIn 140ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 .animate-toast-out {
-  animation: toastOut 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: toastOut 140ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 .animate-toast-success-out {
-  animation: toastSuccessOut 160ms cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: toastSuccessOut 140ms cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 
 .toast-card {
   border-color: var(--color-border-default);
   background: var(--color-bg-surface);
-  box-shadow: var(--shadow-md);
+  box-shadow: 0 10px 24px -6px rgba(16, 24, 40, 0.14), 0 2px 6px -1px rgba(16, 24, 40, 0.06);
 }
 
-.toast-success {
-  border-color: #A7F3D0;
-  background: var(--color-bg-surface);
-}
-
-.toast-info {
-  border-color: #BFDBFE;
-  background: var(--color-bg-surface);
-}
-
-.toast-warning {
-  border-color: #FDE68A;
-  background: var(--color-bg-surface);
-}
-
+.toast-success,
+.toast-info,
+.toast-warning,
 .toast-error {
-  border-color: #FECACA;
+  border-color: var(--color-border-default);
   background: var(--color-bg-surface);
 }
 

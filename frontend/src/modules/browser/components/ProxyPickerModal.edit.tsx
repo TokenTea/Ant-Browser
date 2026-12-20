@@ -1,5 +1,6 @@
 ﻿import type { Dispatch, SetStateAction } from 'react'
 import { Button, FormItem, Input, Modal, Textarea } from '../../../shared/components'
+import { isChainProxyConfig } from '../utils/proxyStatusDisplay'
 import { parseChainSocks5Config } from './ProxyPickerModal.helpers'
 
 interface ProxyEditModalProps {
@@ -32,6 +33,7 @@ export function ProxyEditModal({
   onSave,
 }: ProxyEditModalProps) {
   const isLegacyChain = Boolean(parseChainSocks5Config(editConfig))
+  const isChain = isChainProxyConfig(editConfig)
 
   return (
     <Modal
@@ -65,12 +67,18 @@ export function ProxyEditModal({
           </div>
         )}
 
+        {isChain && (
+          <div className="rounded-[6px] border border-[#F59E0B]/40 bg-[#FFFBEB] px-3 py-2 text-xs leading-5 text-[#92400E]">
+            多跳代理链请通过代理链编辑器修改转发节点，不建议直接手写 chain:// 配置。
+          </div>
+        )}
+
         <FormItem label="代理配置" required>
           <Textarea
             value={editConfig}
             onChange={e => setEditConfig(e.target.value)}
             rows={6}
-            placeholder="支持 http://、https://、socks5://、chain://"
+            placeholder="支持 http://、https://、socks5:// 或 Clash YAML"
           />
         </FormItem>
 

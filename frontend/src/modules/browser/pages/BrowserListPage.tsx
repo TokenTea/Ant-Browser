@@ -1,11 +1,27 @@
-﻿import { Suspense, useState } from 'react'
-import { ConfirmModal, toast } from '../../../shared/components'
+﻿import { Suspense, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Button, ConfirmModal, FormItem, Modal, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { lazyNamed } from '../../../routes/lazyNamed'
-import type { BrowserCore, BrowserProfile, BrowserProfileCopyOptions, BrowserProfilePackageImportAction, BrowserProfilePackageImportPreview, BrowserProxy } from '../types'
-import { BrowserCoreEditorModal, BrowserListHeader, BrowserListSettingsModal } from '../components/BrowserListLayout'
+import type {
+  BrowserCore,
+  BrowserProfile,
+  BrowserProfileCopyOptions,
+  BrowserProfilePackageImportAction,
+  BrowserProfilePackageImportPreview,
+  BrowserProxy,
+  TrashProfileItem,
+} from '../types'
+import { BrowserCoreEditorModal, BrowserListHeader } from '../components/BrowserListLayout'
 import { BatchToolbar } from '../components/BrowserListWidgets'
 import { BrowserProfilesPanel } from '../components/BrowserProfilesPanel'
+import { GlobalBrowserSettingsModal } from '../components/GlobalBrowserSettingsModal'
+import { GroupManagementModal } from '../components/GroupManagementModal'
+import { GroupSelector } from '../components/GroupSelector'
+import { TagInput } from '../components/TagInput'
+import { BatchCreateProfileModal } from '../components/BatchCreateProfileModal'
+import { BatchAssignProxyModal } from '../components/BatchAssignProxyModal'
+import { BatchSwitchCoreModal } from '../components/BatchSwitchCoreModal'
 import { createBrowserProfileCopyOptions, isBrowserProfileCopyOptionsValid } from '../copyOptions'
 import { buildBrowserProfileCopyName } from '../copyName'
 import { resolveActionFeedback } from '../utils/actionErrors'
@@ -16,13 +32,20 @@ import { useBrowserListData } from './browserList/useBrowserListData'
 import { useBrowserProfileActions } from './browserList/useBrowserProfileActions'
 import { warmupProfileProxyBeforeStart } from '../utils/proxyWarmup'
 import {
+  batchPermanentlyDeleteBrowserProfiles,
+  batchRemoveProfileTags,
+  batchRestoreBrowserProfiles,
+  batchSetProfileTags,
+  bringProfileWindowToFront,
+  cleanupBrowserProfileTrash,
   copyBrowserProfile,
   deleteBrowserProfile,
   exportBrowserProfilePackage,
-  fetchBrowserProfileTrash,
+  fetchBrowserProfileTrashWithSize,
   importBrowserProfilePackageWithOptions,
-  prepareBrowserProfilePackageImport,
+  moveInstancesToGroup,
   permanentlyDeleteBrowserProfile,
+  prepareBrowserProfilePackageImport,
   restoreBrowserProfile,
   startBrowserInstance,
   stopBrowserInstance,
@@ -42,6 +65,10 @@ const ProfileExtensionModal = lazyNamed(
 )
 
 export function BrowserListPage() {
+  const navigate = useNavigate()
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const batchStartCancelledRef = useRef(false)
+
   const {
     viewMode,
     setViewMode,
@@ -52,7 +79,9 @@ export function BrowserListPage() {
   } = useBrowserListViewState()
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [batchLoading, setBatchLoading] = useState(false)
+  const [batchStarting, setBatchStarting] = useState(false)
+  const [batchStopping, setBatchStopping] = useState(false)
+  const [batchOperating, setBatchOperating] = useState(false)
   const [profilePackageBusy, setProfilePackageBusy] = useState(false)
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
   const [pendingDeleteCore, setPendingDeleteCore] = useState<BrowserCore | null>(null)
@@ -71,9 +100,16 @@ export function BrowserListPage() {
   const [opError, setOpError] = useState('')
   const [pendingStartId, setPendingStartId] = useState<string | null>(null)
 
+  // 动态代理切换确认弹窗 (R1.1)
+  const [dynamicSwitchConfirm, setDynamicSwitchConfirm] = useState<{
+    open: boolean
+    profile: BrowserProfile | null
+    proxy: BrowserProxy | null
+  }>({ open: false, profile: null, proxy: null })
+  const [switchingProxy, setSwitchingProxy] = useState(false)
+
   // 关键字弹窗
   const [kwModal, setKwModal] = useState<{ open: boolean; profile: BrowserProfile | null }>({ open: false, profile: null })
-
   const openKwModal = (profile: BrowserProfile) => setKwModal({ open: true, profile })
   const closeKwModal = () => setKwModal({ open: false, profile: null })
 
@@ -83,20 +119,39 @@ export function BrowserListPage() {
 
   const [proxyPickerProfile, setProxyPickerProfile] = useState<BrowserProfile | null>(null)
 
+  // 分组管理 & 批量运维弹窗
+  const [groupModalOpen, setGroupModalOpen] = useState(false)
+  const [batchCreateOpen, setBatchCreateOpen] = useState(false)
+  const [batchSwitchCoreOpen, setBatchSwitchCoreOpen] = useState(false)
+  const [batchAssignProxyOpen, setBatchAssignProxyOpen] = useState(false)
+  const [batchMoveGroupOpen, setBatchMoveGroupOpen] = useState(false)
+  const [batchTargetGroupId, setBatchTargetGroupId] = useState('')
+  const [movingGroup, setMovingGroup] = useState(false)
+  const [batchEditTagsOpen, setBatchEditTagsOpen] = useState(false)
+  const [batchTagsInput, setBatchTagsInput] = useState<string[]>([])
+  const [batchTagsMode, setBatchTagsMode] = useState<'append' | 'replace' | 'remove'>('append')
+  const [savingBatchTags, setSavingBatchTags] = useState(false)
+
   // 复制弹窗
   const [copyModal, setCopyModal] = useState<{ open: boolean; profile: BrowserProfile | null }>({ open: false, profile: null })
   const [copyName, setCopyName] = useState('')
   const [copyOptions, setCopyOptions] = useState<BrowserProfileCopyOptions>(() => createBrowserProfileCopyOptions())
   const [copying, setCopying] = useState(false)
+
+  // 回收站弹窗
   const [trashModalOpen, setTrashModalOpen] = useState(false)
-  const [trashProfiles, setTrashProfiles] = useState<BrowserProfile[]>([])
+  const [trashProfiles, setTrashProfiles] = useState<TrashProfileItem[]>([])
   const [trashLoading, setTrashLoading] = useState(false)
+  const [trashSelectedIds, setTrashSelectedIds] = useState<Set<string>>(new Set())
+  const [trashBatchBusy, setTrashBatchBusy] = useState(false)
   const [restoringId, setRestoringId] = useState('')
   const [permanentlyDeletingId, setPermanentlyDeletingId] = useState('')
-  const [permanentDeleteConfirm, setPermanentDeleteConfirm] = useState<{ open: boolean; profile: BrowserProfile | null }>({
+  const [permanentDeleteConfirm, setPermanentDeleteConfirm] = useState<{ open: boolean; profile: TrashProfileItem | null }>({
     open: false,
     profile: null,
   })
+  const [batchPermanentDeleteConfirmOpen, setBatchPermanentDeleteConfirmOpen] = useState(false)
+  const [cleanupTrashConfirmOpen, setCleanupTrashConfirmOpen] = useState(false)
 
   const openCopyModal = (profile: BrowserProfile) => {
     setCopyName(buildBrowserProfileCopyName(profile.profileName))
@@ -108,9 +163,10 @@ export function BrowserListPage() {
     setCopyName('')
     setCopyOptions(createBrowserProfileCopyOptions())
   }
+
   const {
     settingsModalOpen,
-    setSettingsModalOpen,
+    closeSettingsModal,
     settings,
     setSettings,
     fingerprintText,
@@ -128,6 +184,7 @@ export function BrowserListPage() {
     coreValidation,
     setCoreValidation,
     savingCore,
+    loadSettings,
     loadCores,
     handleOpenSettings,
     handleSaveSettings,
@@ -137,11 +194,14 @@ export function BrowserListPage() {
     handleDeleteCore,
     handleSetDefaultCore,
   } = useBrowserListSettings()
+
   const {
     profiles,
     loading,
     proxies,
     groups,
+    trashCount,
+    consistencyMap,
     startingIds,
     stoppingIds,
     setStartingIds,
@@ -151,7 +211,11 @@ export function BrowserListPage() {
     mergeProfileState,
     updateProxiesState,
     loadProfiles,
+    loadGroups,
+    refreshTrashCount,
+    refreshConsistency,
   } = useBrowserListData({ loadCores })
+
   const {
     runningCount,
     allTags,
@@ -162,7 +226,8 @@ export function BrowserListPage() {
     isProfileStopping,
     isProfileBusy,
     getProfileStatus,
-  } = useBrowserListDerived(profiles, cores, filters, startingIds, stoppingIds)
+  } = useBrowserListDerived(profiles, cores, proxies, filters, startingIds, stoppingIds)
+
   const {
     handleStart,
     handleStartDirect,
@@ -180,19 +245,63 @@ export function BrowserListPage() {
     mergeProfileState,
     loadProfiles,
   })
+
+  // R1.7: 筛选或列表变化时自动裁剪不可见的 selectedIds
+  useEffect(() => {
+    const visibleIds = new Set(filteredProfiles.map((p) => p.profileId))
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev
+      let changed = false
+      const next = new Set<string>()
+      prev.forEach((id) => {
+        if (visibleIds.has(id)) {
+          next.add(id)
+        } else {
+          changed = true
+        }
+      })
+      return changed ? next : prev
+    })
+  }, [filteredProfiles])
+
+  // R3.1: 页面快捷键联动 (Ctrl+F / Ctrl+N)
+  useEffect(() => {
+    const onFocusSearch = (event: Event) => {
+      event.preventDefault()
+      if (headerCollapsed) {
+        setHeaderCollapsed(false)
+        window.setTimeout(() => {
+          searchInputRef.current?.focus()
+          searchInputRef.current?.select()
+        }, 40)
+      } else {
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+      }
+    }
+    const onQuickCreate = (event: Event) => {
+      event.preventDefault()
+      navigate('/browser/edit/new')
+    }
+    window.addEventListener('app:focus-search', onFocusSearch)
+    window.addEventListener('app:quick-create', onQuickCreate)
+    return () => {
+      window.removeEventListener('app:focus-search', onFocusSearch)
+      window.removeEventListener('app:quick-create', onQuickCreate)
+    }
+  }, [headerCollapsed, navigate, setHeaderCollapsed])
+
   // 批量操作
   const toggleSelect = (profileId: string) => {
-    setSelectedIds(prev => {
+    setSelectedIds((prev) => {
       const next = new Set(prev)
       next.has(profileId) ? next.delete(profileId) : next.add(profileId)
       return next
     })
   }
 
-
-
   const handleSelectAll = () => {
-    setSelectedIds(new Set(filteredProfiles.map(p => p.profileId)))
+    setSelectedIds(new Set(filteredProfiles.map((p) => p.profileId)))
   }
 
   const handleDeselectAll = () => {
@@ -201,13 +310,18 @@ export function BrowserListPage() {
 
   const handleBatchStart = async () => {
     const ids = Array.from(selectedIds)
-    if (ids.length === 0) return
-    setBatchLoading(true)
+    if (ids.length === 0 || batchStarting) return
+    batchStartCancelledRef.current = false
+    setBatchStarting(true)
     let success = 0, pending = 0, failed = 0, skipped = 0
     const pendingMessages: string[] = []
     const failureMessages: string[] = []
     for (const id of ids) {
-      const profile = profiles.find(p => p.profileId === id)
+      if (batchStartCancelledRef.current) {
+        skipped++
+        continue
+      }
+      const profile = profiles.find((p) => p.profileId === id)
       if (!profile || profile.running) {
         skipped++
         continue
@@ -215,6 +329,10 @@ export function BrowserListPage() {
       updatePendingIds(setStartingIds, id, true)
       try {
         await warmupProfileProxyBeforeStart(profile)
+        if (batchStartCancelledRef.current) {
+          skipped++
+          continue
+        }
         const startedProfile = await startBrowserInstance(id)
         mergeProfileState(startedProfile)
         if (!startedProfile?.running) {
@@ -236,12 +354,16 @@ export function BrowserListPage() {
         updatePendingIds(setStartingIds, id, false)
       }
     }
-    setBatchLoading(false)
+    const wasCancelled = batchStartCancelledRef.current
+    batchStartCancelledRef.current = false
+    setBatchStarting(false)
     const summary = [`成功 ${success}`]
     if (pending > 0) summary.push(`待接管 ${pending}`)
     if (failed > 0) summary.push(`失败 ${failed}`)
     if (skipped > 0) summary.push(`跳过 ${skipped}`)
-    if (failed > 0 && success === 0 && pending === 0) {
+    if (wasCancelled) {
+      toast.info(`已中止剩余排队启动：${summary.join('，')}`)
+    } else if (failed > 0 && success === 0 && pending === 0) {
       toast.error(`批量启动失败：${summary.join('，')}`)
     } else if (failed > 0 || pending > 0 || skipped > 0) {
       toast.warning(`批量启动结果：${summary.join('，')}`)
@@ -260,16 +382,22 @@ export function BrowserListPage() {
       const more = failureMessages.length > preview.length ? `\n另有 ${failureMessages.length - preview.length} 个实例启动失败，请逐个检查。` : ''
       toast.error(`以下实例启动失败：\n${preview.join('\n')}${more}`)
     }
-    loadProfiles()
+    void loadProfiles({ silent: true, syncRuntimeState: true })
+  }
+
+  const handleCancelBatchStart = () => {
+    batchStartCancelledRef.current = true
   }
 
   const handleBatchStop = async () => {
     const ids = Array.from(selectedIds)
-    if (ids.length === 0) return
-    setBatchLoading(true)
+    if (ids.length === 0 || batchStopping) return
+    batchStartCancelledRef.current = true
+    setBatchStopping(true)
     let success = 0, failed = 0, skipped = 0
+    const failureMessages: string[] = []
     for (const id of ids) {
-      const profile = profiles.find(p => p.profileId === id)
+      const profile = profiles.find((p) => p.profileId === id)
       if (!profile || !profile.running) {
         skipped++
         continue
@@ -282,14 +410,18 @@ export function BrowserListPage() {
           success++
         } else {
           failed++
+          failureMessages.push(`${profile.profileName}：实例未能进入已停止状态。`)
         }
-      } catch {
+      } catch (error: unknown) {
+        const message = extractErrorMessage(error, '实例停止失败')
+        console.warn('批量停止实例失败:', id, error)
         failed++
+        failureMessages.push(`${profile.profileName}：${message}`)
       } finally {
         updatePendingIds(setStoppingIds, id, false)
       }
     }
-    setBatchLoading(false)
+    setBatchStopping(false)
     const summary = [`成功 ${success}`]
     if (failed > 0) summary.push(`失败 ${failed}`)
     if (skipped > 0) summary.push(`跳过 ${skipped}`)
@@ -302,14 +434,30 @@ export function BrowserListPage() {
     } else {
       toast.info(`没有可停止的实例${skipped > 0 ? `，跳过 ${skipped}` : ''}`)
     }
-    loadProfiles()
+    if (failureMessages.length > 0) {
+      const preview = failureMessages.slice(0, 3)
+      const more = failureMessages.length > preview.length ? `\n另有 ${failureMessages.length - preview.length} 个实例停止失败。` : ''
+      toast.error(`以下实例停止失败：\n${preview.join('\n')}${more}`)
+    }
+    void loadProfiles({ silent: true, syncRuntimeState: true })
+  }
+
+  const handleBringToFront = async (profileId: string) => {
+    try {
+      const ok = await bringProfileWindowToFront(profileId)
+      if (!ok) {
+        toast.warning('未找到运行中的浏览器主窗口')
+      }
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '窗口置顶失败'))
+    }
   }
 
   const requestProfileExport = (ids: string[]) => {
     if (ids.length === 0 || profilePackageBusy) return
     const runningNames = profiles
-      .filter(profile => ids.includes(profile.profileId) && profile.running)
-      .map(profile => profile.profileName)
+      .filter((profile) => ids.includes(profile.profileId) && profile.running)
+      .map((profile) => profile.profileName)
     if (runningNames.length > 0) {
       toast.error(`请先停止实例再导出：${runningNames.slice(0, 3).join('、')}${runningNames.length > 3 ? ' 等' : ''}`, undefined, {
         title: '无法导出运行中实例',
@@ -407,13 +555,13 @@ export function BrowserListPage() {
   }
 
   const notifyRunningProfilesCannotBeDeleted = (profileIds: string[]) => {
-    if (!profileIds.some(profileId => profiles.find(profile => profile.profileId === profileId)?.running)) return false
+    if (!profileIds.some((profileId) => profiles.find((profile) => profile.profileId === profileId)?.running)) return false
     toast.warning('请先停止实例再删除')
     return true
   }
 
   const openDeleteConfirm = (profileId: string) => {
-    const profile = profiles.find(item => item.profileId === profileId)
+    const profile = profiles.find((item) => item.profileId === profileId)
     if (notifyRunningProfilesCannotBeDeleted([profileId])) return
     setDeleteConfirm({
       open: true,
@@ -427,7 +575,17 @@ export function BrowserListPage() {
   const loadTrashProfiles = async () => {
     setTrashLoading(true)
     try {
-      setTrashProfiles(await fetchBrowserProfileTrash())
+      const items = await fetchBrowserProfileTrashWithSize()
+      setTrashProfiles(items)
+      setTrashSelectedIds((prev) => {
+        const valid = new Set(items.map((item) => item.profileId))
+        const next = new Set<string>()
+        prev.forEach((id) => {
+          if (valid.has(id)) next.add(id)
+        })
+        return next
+      })
+      void refreshTrashCount()
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, '加载回收站失败'), undefined, { title: '加载回收站失败' })
     } finally {
@@ -436,8 +594,25 @@ export function BrowserListPage() {
   }
 
   const openTrashModal = () => {
+    setTrashSelectedIds(new Set())
     setTrashModalOpen(true)
     void loadTrashProfiles()
+  }
+
+  const handleToggleTrashSelect = (profileId: string) => {
+    setTrashSelectedIds((prev) => {
+      const next = new Set(prev)
+      next.has(profileId) ? next.delete(profileId) : next.add(profileId)
+      return next
+    })
+  }
+
+  const handleToggleTrashSelectAll = (checked: boolean) => {
+    if (checked) {
+      setTrashSelectedIds(new Set(trashProfiles.map((item) => item.profileId)))
+    } else {
+      setTrashSelectedIds(new Set())
+    }
   }
 
   const handleRestoreProfile = async (profileId: string) => {
@@ -451,6 +626,23 @@ export function BrowserListPage() {
       toast.error(extractErrorMessage(error, '恢复实例失败'), undefined, { title: '恢复实例失败' })
     } finally {
       setRestoringId('')
+    }
+  }
+
+  const handleBatchRestoreTrash = async () => {
+    const ids = Array.from(trashSelectedIds)
+    if (ids.length === 0) return
+    setTrashBatchBusy(true)
+    try {
+      const count = await batchRestoreBrowserProfiles(ids)
+      toast.success(`已恢复 ${count} 个实例`)
+      setTrashSelectedIds(new Set())
+      await loadTrashProfiles()
+      await loadProfiles()
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '批量恢复失败'))
+    } finally {
+      setTrashBatchBusy(false)
     }
   }
 
@@ -470,6 +662,38 @@ export function BrowserListPage() {
     }
   }
 
+  const handleConfirmBatchPermanentDelete = async () => {
+    const ids = Array.from(trashSelectedIds)
+    if (ids.length === 0) return
+    setTrashBatchBusy(true)
+    try {
+      const count = await batchPermanentlyDeleteBrowserProfiles(ids)
+      toast.success(`已彻底删除 ${count} 个实例`)
+      setBatchPermanentDeleteConfirmOpen(false)
+      setTrashSelectedIds(new Set())
+      await loadTrashProfiles()
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '批量彻底删除失败'))
+    } finally {
+      setTrashBatchBusy(false)
+    }
+  }
+
+  const handleConfirmCleanupTrash = async () => {
+    setTrashBatchBusy(true)
+    try {
+      await cleanupBrowserProfileTrash()
+      toast.success('回收站已清空')
+      setCleanupTrashConfirmOpen(false)
+      setTrashSelectedIds(new Set())
+      await loadTrashProfiles()
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '清空回收站失败'))
+    } finally {
+      setTrashBatchBusy(false)
+    }
+  }
+
   const openBatchDeleteConfirm = () => {
     const ids = Array.from(selectedIds)
     if (ids.length === 0) return
@@ -478,7 +702,7 @@ export function BrowserListPage() {
   }
 
   const closeDeleteConfirm = () => {
-    if (batchLoading) return
+    if (batchOperating) return
     setDeleteConfirm({ open: false, mode: 'single', count: 0 })
   }
 
@@ -488,23 +712,23 @@ export function BrowserListPage() {
       : deleteConfirm.profileId ? [deleteConfirm.profileId] : []
     if (ids.length === 0) return
     if (notifyRunningProfilesCannotBeDeleted(ids)) return
-    setBatchLoading(true)
+    setBatchOperating(true)
     try {
       for (const id of ids) {
         await deleteBrowserProfile(id)
       }
-      setSelectedIds(prev => {
+      setSelectedIds((prev) => {
         const next = new Set(prev)
-        ids.forEach(id => next.delete(id))
+        ids.forEach((id) => next.delete(id))
         return next
       })
       toast.success(ids.length > 1 ? `已删除 ${ids.length} 个实例` : '实例已删除')
       setDeleteConfirm({ open: false, mode: 'single', count: 0 })
-      loadProfiles()
+      await Promise.all([loadProfiles(), refreshTrashCount()])
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, '删除实例失败'), undefined, { title: '删除实例失败' })
     } finally {
-      setBatchLoading(false)
+      setBatchOperating(false)
     }
   }
 
@@ -515,7 +739,7 @@ export function BrowserListPage() {
       await copyBrowserProfile(profileId, copyName.trim(), copyOptions)
       toast.success('实例已复制')
       closeCopyModal()
-      loadProfiles()
+      await loadProfiles()
     } catch (error: unknown) {
       setOpError(extractErrorMessage(error, '复制失败'))
     } finally {
@@ -526,16 +750,18 @@ export function BrowserListPage() {
   const copyConfirmDisabled =
     !copyName.trim() || !isBrowserProfileCopyOptionsValid(copyOptions)
 
-  const saveProfileProxy = async (profile: BrowserProfile, proxy: BrowserProxy) => {
+  // R1.1: 行内切换代理：动态实例先确认切换为固定节点模式，禁止发送 proxyMode: 'dynamic' + 非空 proxyId
+  const executeSaveProfileProxy = async (profile: BrowserProfile, proxy: BrowserProxy) => {
+    setSwitchingProxy(true)
     try {
       const updated = await updateBrowserProfile(profile.profileId, {
         profileName: profile.profileName,
         userDataDir: profile.userDataDir,
         coreId: profile.coreId,
+        restoreLastSession: profile.restoreLastSession,
         fingerprintArgs: profile.fingerprintArgs,
-        // 仅动态实例需要保留模式,避免快速切换被解析为固定代理;固定/本地实例沿用原有推断(选择池代理即转为固定)。
-        proxyMode: profile.proxyMode === 'dynamic' ? profile.proxyMode : undefined,
-        proxyGroupName: profile.proxyMode === 'dynamic' ? profile.proxyGroupName : undefined,
+        proxyMode: 'fixed',
+        proxyGroupName: '',
         proxyId: proxy.proxyId,
         proxyConfig: '',
         memoryLimitMb: profile.memoryLimitMb || 0,
@@ -544,23 +770,77 @@ export function BrowserListPage() {
         keywords: profile.keywords || [],
         groupId: profile.groupId || '',
       })
-      mergeProfileState(updated || { ...profile, proxyId: proxy.proxyId, proxyConfig: '' })
+      if (!updated || updated.proxyMode === 'dynamic' || (updated.proxyId || '') !== proxy.proxyId) {
+        toast.error('代理切换未生效：后端返回的绑定状态与预期不一致', undefined, { title: '切换代理失败' })
+        await loadProfiles({ silent: true })
+        return
+      }
+      mergeProfileState(updated)
+      setDynamicSwitchConfirm({ open: false, profile: null, proxy: null })
       toast.success('代理已切换')
+      void refreshConsistency()
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, '切换代理失败'), undefined, { title: '切换代理失败' })
+    } finally {
+      setSwitchingProxy(false)
     }
+  }
+
+  const saveProfileProxy = (profile: BrowserProfile, proxy: BrowserProxy) => {
+    if (profile.proxyMode === 'dynamic') {
+      setDynamicSwitchConfirm({ open: true, profile, proxy })
+      return
+    }
+    void executeSaveProfileProxy(profile, proxy)
   }
 
   const handleProxyDeletedFromPicker = (deletedProxyId: string, nextProxies: BrowserProxy[]) => {
     updateProxiesState(nextProxies)
     if (!proxyPickerProfile || proxyPickerProfile.proxyId !== deletedProxyId) return
-    // 不再自动回退直连：直连会暴露真实 IP。保留绑定，由用户显式重新选择代理。
     toast.error(`${proxyPickerProfile.profileName} 绑定的代理已被删除，请重新选择代理（不会自动改为直连）`, undefined, {
       title: '需重新绑定代理',
       dedupeKey: `proxy-deleted-${proxyPickerProfile.profileId}-${deletedProxyId}`,
     })
   }
 
+  const handleConfirmBatchMoveGroup = async () => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    setMovingGroup(true)
+    try {
+      await moveInstancesToGroup(ids, batchTargetGroupId)
+      toast.success(`已将 ${ids.length} 个实例移入目标分组`)
+      setBatchMoveGroupOpen(false)
+      await Promise.all([loadProfiles(), loadGroups()])
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '批量移动分组失败'))
+    } finally {
+      setMovingGroup(false)
+    }
+  }
+
+  const handleConfirmBatchEditTags = async () => {
+    const ids = Array.from(selectedIds)
+    if (ids.length === 0) return
+    setSavingBatchTags(true)
+    try {
+      if (batchTagsMode === 'remove') {
+        await batchRemoveProfileTags(ids, batchTagsInput)
+        toast.success(`已从 ${ids.length} 个实例移除指定标签`)
+      } else {
+        await batchSetProfileTags(ids, batchTagsInput, batchTagsMode === 'replace')
+        toast.success(`已更新 ${ids.length} 个实例的标签`)
+      }
+      setBatchEditTagsOpen(false)
+      await loadProfiles()
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '批量更新标签失败'))
+    } finally {
+      setSavingBatchTags(false)
+    }
+  }
+
+  const selectedIdArray = Array.from(selectedIds)
 
   return (
     <div className="flex h-full min-h-0 w-full max-w-[1440px] flex-col gap-4 animate-fade-in">
@@ -569,6 +849,7 @@ export function BrowserListPage() {
           profileCount={profiles.length}
           filteredProfileCount={filteredProfiles.length}
           runningCount={runningCount}
+          trashCount={trashCount}
           headerCollapsed={headerCollapsed}
           viewMode={viewMode}
           proxies={proxies}
@@ -576,11 +857,20 @@ export function BrowserListPage() {
           groups={groups}
           allTags={allTags}
           filters={filters}
+          searchInputRef={searchInputRef}
           onFiltersChange={setFilters}
           onToggleHeaderCollapsed={() => setHeaderCollapsed((prev) => !prev)}
-          onRefresh={() => { void loadProfiles() }}
+          onRefresh={() => {
+            void loadProfiles()
+            void refreshTrashCount()
+          }}
           onOpenSettings={handleOpenSettings}
+          onOpenGroups={() => setGroupModalOpen(true)}
           onOpenTrash={openTrashModal}
+          onOpenBatchCreate={() => {
+            void loadSettings()
+            setBatchCreateOpen(true)
+          }}
           onImportProfiles={handleImportProfiles}
           importingProfiles={profilePackageBusy}
           onViewModeChange={setViewMode}
@@ -594,18 +884,34 @@ export function BrowserListPage() {
         onSelectAll={handleSelectAll}
         onDeselectAll={handleDeselectAll}
         onBatchStart={handleBatchStart}
+        onCancelBatchStart={handleCancelBatchStart}
         onBatchStop={handleBatchStop}
         onBatchExport={handleBatchExport}
         onBatchDelete={openBatchDeleteConfirm}
-        batchLoading={batchLoading}
+        onOpenBatchSwitchCore={() => setBatchSwitchCoreOpen(true)}
+        onOpenBatchMoveGroup={() => {
+          setBatchTargetGroupId('')
+          setBatchMoveGroupOpen(true)
+        }}
+        onOpenBatchEditTags={() => {
+          setBatchTagsInput([])
+          setBatchTagsMode('append')
+          setBatchEditTagsOpen(true)
+        }}
+        onOpenBatchAssignProxy={() => setBatchAssignProxyOpen(true)}
+        batchStarting={batchStarting}
+        batchStopping={batchStopping}
+        batchOperating={batchOperating}
         exporting={profilePackageBusy}
       />
 
       <BrowserProfilesPanel
         loading={loading}
         viewMode={viewMode}
+        sortBy={filters.sortBy}
         profiles={filteredProfiles}
         proxies={proxies}
+        consistencyMap={consistencyMap}
         selectedIds={selectedIds}
         resolveProfileCore={resolveProfileCore}
         getProfileCoreLabel={getProfileCoreLabel}
@@ -619,6 +925,7 @@ export function BrowserListPage() {
         onStart={(profileId) => { void handleStart(profileId) }}
         onStop={(profileId) => { void handleStop(profileId) }}
         onRestart={(profileId) => { void handleRestart(profileId) }}
+        onBringToFront={(profileId) => { void handleBringToFront(profileId) }}
         onOpenKeywords={openKwModal}
         onOpenExtensions={openExtensionModal}
         onOpenDataDir={(profile) => { void handleOpenUserDataDir(profile) }}
@@ -635,7 +942,7 @@ export function BrowserListPage() {
             currentProxyId={proxyPickerProfile.proxyId || directProxyID}
             title={`切换代理：${proxyPickerProfile.profileName}`}
             onSelect={(proxy: BrowserProxy) => {
-              void saveProfileProxy(proxyPickerProfile, proxy)
+              saveProfileProxy(proxyPickerProfile, proxy)
             }}
             onProxyListUpdated={updateProxiesState}
             onProxyDeleted={handleProxyDeletedFromPicker}
@@ -655,7 +962,7 @@ export function BrowserListPage() {
       </Suspense>
 
       {settingsModalOpen ? (
-        <BrowserListSettingsModal
+        <GlobalBrowserSettingsModal
           open={settingsModalOpen}
           settings={settings}
           fingerprintText={fingerprintText}
@@ -663,7 +970,7 @@ export function BrowserListPage() {
           startUrlsText={startUrlsText}
           savingSettings={savingSettings}
           cores={cores}
-          onClose={() => setSettingsModalOpen(false)}
+          onClose={closeSettingsModal}
           onSave={handleSaveSettings}
           onSettingsChange={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
           onFingerprintTextChange={setFingerprintText}
@@ -700,6 +1007,169 @@ export function BrowserListPage() {
         />
       ) : null}
 
+      <GroupManagementModal
+        open={groupModalOpen}
+        groups={groups}
+        onClose={() => setGroupModalOpen(false)}
+        onGroupsChanged={async () => {
+          await Promise.all([loadGroups(), loadProfiles({ silent: true })])
+        }}
+      />
+
+      <BatchCreateProfileModal
+        open={batchCreateOpen}
+        cores={cores}
+        groups={groups}
+        proxies={proxies}
+        profiles={profiles}
+        allTags={allTags}
+        settings={settings}
+        onClose={() => setBatchCreateOpen(false)}
+        onCreated={async () => {
+          await Promise.all([loadProfiles(), loadGroups()])
+        }}
+      />
+
+      <BatchSwitchCoreModal
+        open={batchSwitchCoreOpen}
+        profileIds={selectedIdArray}
+        profiles={profiles}
+        cores={cores}
+        onClose={() => setBatchSwitchCoreOpen(false)}
+        onUpdated={async () => {
+          await loadProfiles()
+        }}
+      />
+
+      <BatchAssignProxyModal
+        open={batchAssignProxyOpen}
+        profileIds={selectedIdArray}
+        profiles={profiles}
+        proxies={proxies}
+        onClose={() => setBatchAssignProxyOpen(false)}
+        onAssigned={async () => {
+          await loadProfiles()
+        }}
+      />
+
+      <Modal
+        open={batchMoveGroupOpen}
+        onClose={() => {
+          if (!movingGroup) setBatchMoveGroupOpen(false)
+        }}
+        title="批量移动分组"
+        size="sm"
+        closable={!movingGroup}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBatchMoveGroupOpen(false)} disabled={movingGroup}>
+              取消
+            </Button>
+            <Button onClick={() => void handleConfirmBatchMoveGroup()} loading={movingGroup}>
+              确认移动
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[13px] text-[var(--color-text-secondary)]">
+            将选中的 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{selectedIdArray.length}</span> 个实例移至指定分组：
+          </p>
+          <FormItem label="目标分组">
+            <GroupSelector
+              groups={groups}
+              value={batchTargetGroupId}
+              onChange={setBatchTargetGroupId}
+              placeholder="未分组"
+            />
+          </FormItem>
+        </div>
+      </Modal>
+
+      <Modal
+        open={batchEditTagsOpen}
+        onClose={() => {
+          if (!savingBatchTags) setBatchEditTagsOpen(false)
+        }}
+        title="批量编辑标签"
+        size="md"
+        closable={!savingBatchTags}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBatchEditTagsOpen(false)} disabled={savingBatchTags}>
+              取消
+            </Button>
+            <Button
+              onClick={() => void handleConfirmBatchEditTags()}
+              loading={savingBatchTags}
+              disabled={batchTagsMode !== 'replace' && batchTagsInput.length === 0}
+            >
+              确认应用
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-[13px] text-[var(--color-text-secondary)]">
+            针对选中的 <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">{selectedIdArray.length}</span> 个实例批量调整标签：
+          </p>
+          <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="标签操作模式">
+            {[
+              { id: 'append' as const, label: '追加标签' },
+              { id: 'replace' as const, label: '覆盖原有标签' },
+              { id: 'remove' as const, label: '移除指定标签' },
+            ].map((item) => {
+              const active = batchTagsMode === item.id
+              return (
+                <label
+                  key={item.id}
+                  className={`inline-flex cursor-pointer items-center gap-2 rounded-[6px] border px-3 py-1.5 text-[13px] transition-colors ${
+                    active
+                      ? 'border-[#2563EB] bg-[#EFF6FF] font-medium text-[#1D4ED8]'
+                      : 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)] text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="batch-tags-mode"
+                    value={item.id}
+                    checked={active}
+                    onChange={() => setBatchTagsMode(item.id)}
+                    className="h-3.5 w-3.5 accent-[#2563EB]"
+                  />
+                  <span>{item.label}</span>
+                </label>
+              )
+            })}
+          </div>
+          <FormItem label="标签列表">
+            <TagInput
+              value={batchTagsInput}
+              onChange={setBatchTagsInput}
+              suggestions={allTags}
+              placeholder="输入标签后按回车，支持从已有标签选择"
+            />
+          </FormItem>
+        </div>
+      </Modal>
+
+      <ConfirmModal
+        open={dynamicSwitchConfirm.open}
+        onClose={() => {
+          if (!switchingProxy) setDynamicSwitchConfirm({ open: false, profile: null, proxy: null })
+        }}
+        onConfirm={async () => {
+          if (dynamicSwitchConfirm.profile && dynamicSwitchConfirm.proxy) {
+            await executeSaveProfileProxy(dynamicSwitchConfirm.profile, dynamicSwitchConfirm.proxy)
+          }
+        }}
+        loading={switchingProxy}
+        preventAutoClose
+        title="切换为固定代理模式"
+        content={`实例「${dynamicSwitchConfirm.profile?.profileName || ''}」当前处于动态代理模式，选择具体节点「${dynamicSwitchConfirm.proxy?.proxyName || dynamicSwitchConfirm.proxy?.proxyId || ''}」将切换为固定节点模式，是否继续？`}
+        confirmText="确认切换"
+      />
+
       <BrowserListDialogs
         proxyErrorModal={proxyErrorModal}
         pendingStartId={pendingStartId}
@@ -717,9 +1187,9 @@ export function BrowserListPage() {
         kwModal={kwModal}
         onCloseKeywords={closeKwModal}
         onKeywordsSaved={(keywords) => {
-          updateProfilesState(prev => prev.map(p =>
-            p.profileId === kwModal.profile!.profileId ? { ...p, keywords } : p
-          ))
+          updateProfilesState((prev) =>
+            prev.map((p) => (p.profileId === kwModal.profile!.profileId ? { ...p, keywords } : p)),
+          )
         }}
         copyModal={copyModal}
         copyName={copyName}
@@ -731,16 +1201,29 @@ export function BrowserListPage() {
         copyConfirmDisabled={copyConfirmDisabled}
         copying={copying}
         deleteConfirm={deleteConfirm}
-        deleting={batchLoading}
+        deleting={batchOperating}
         onCloseDeleteConfirm={closeDeleteConfirm}
         onConfirmDelete={() => { void handleConfirmDelete() }}
         trashModalOpen={trashModalOpen}
         trashProfiles={trashProfiles}
         trashLoading={trashLoading}
+        trashSelectedIds={trashSelectedIds}
+        trashBatchBusy={trashBatchBusy}
         restoringId={restoringId}
         permanentlyDeletingId={permanentlyDeletingId}
         permanentDeleteConfirm={permanentDeleteConfirm}
+        batchPermanentDeleteConfirmOpen={batchPermanentDeleteConfirmOpen}
+        cleanupTrashConfirmOpen={cleanupTrashConfirmOpen}
         onCloseTrash={() => setTrashModalOpen(false)}
+        onToggleTrashSelect={handleToggleTrashSelect}
+        onToggleTrashSelectAll={handleToggleTrashSelectAll}
+        onBatchRestoreTrash={() => { void handleBatchRestoreTrash() }}
+        onOpenBatchPermanentDelete={() => setBatchPermanentDeleteConfirmOpen(true)}
+        onCloseBatchPermanentDelete={() => setBatchPermanentDeleteConfirmOpen(false)}
+        onConfirmBatchPermanentDelete={() => { void handleConfirmBatchPermanentDelete() }}
+        onOpenCleanupTrash={() => setCleanupTrashConfirmOpen(true)}
+        onCloseCleanupTrash={() => setCleanupTrashConfirmOpen(false)}
+        onConfirmCleanupTrash={() => { void handleConfirmCleanupTrash() }}
         onRestoreProfile={(profileId) => { void handleRestoreProfile(profileId) }}
         onOpenPermanentDelete={(profile) => setPermanentDeleteConfirm({ open: true, profile })}
         onClosePermanentDelete={() => setPermanentDeleteConfirm({ open: false, profile: null })}

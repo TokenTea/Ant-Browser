@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Clock3, Download, Info, Settings2, Upload } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, Clock3, Info, Settings2 } from 'lucide-react'
 
 import { Button, PageHeader, Progress, toast } from '../../shared/components'
 import { extractErrorMessage } from '../../shared/utils/errors'
@@ -17,7 +17,7 @@ import {
 } from './api'
 import { BackupTypeModal } from './components/BackupTypeModal'
 import type { BackupTypeSelection } from './components/BackupTypeModal'
-import { BackupScopeModal } from './components/BackupScopeModal'
+import { BackupScopeModal, type BackupScopeConfirmOptions } from './components/BackupScopeModal'
 import { BackupHistoryTable } from './components/BackupHistoryTable'
 import { ProfilePackageConflictModal } from './components/ProfilePackageConflictModal'
 import { fetchOpenListSettings } from './channels/openlist/api'
@@ -64,6 +64,7 @@ export function BackupPage() {
   const [localBackupDirectory, setLocalBackupDirectory] = useState('')
   const [pendingBackupTypes, setPendingBackupTypes] = useState<BackupTypeSelection | null>(null)
   const [pendingProfileIds, setPendingProfileIds] = useState<string[]>([])
+  const [pendingAllowSkipRunning, setPendingAllowSkipRunning] = useState(false)
   const openListConfigurationCompletedRef = useRef(false)
   const openListConfiguredConnectionRef = useRef<OpenListConnection | null>(null)
   const [historyRefreshToken, setHistoryRefreshToken] = useState(0)
@@ -147,12 +148,12 @@ export function BackupPage() {
     navigate(location.pathname, { replace: true, state: null })
   }, [location.key, location.pathname, location.state, navigate])
 
-  const handleBackup = async (destinations: BackupTypeSelection, profileIds: string[]) => {
+  const handleBackup = async (destinations: BackupTypeSelection, profileIds: string[], allowSkipRunning = false) => {
     setActionLoading('export')
     setExportLogs([])
     setExportProgress({ phase: 'starting', progress: 0, message: '准备备份...' })
     try {
-      const res = await createBackupPackage(destinations, profileIds)
+      const res = await createBackupPackage(destinations, profileIds, { allowSkipRunning })
       if (res.cancelled) {
         setExportProgress(null)
         setExportLogs([])
@@ -212,12 +213,13 @@ export function BackupPage() {
     }
   }
 
-  const requestBackup = (destinations: BackupTypeSelection, profileIds: string[]) => {
-    void handleBackup(destinations, profileIds)
+  const requestBackup = (destinations: BackupTypeSelection, profileIds: string[], allowSkipRunning = false) => {
+    void handleBackup(destinations, profileIds, allowSkipRunning)
   }
 
-  const handleBackupScopeConfirm = (profileIds: string[]) => {
+  const handleBackupScopeConfirm = (profileIds: string[], options?: BackupScopeConfirmOptions) => {
     setPendingProfileIds(profileIds)
+    setPendingAllowSkipRunning(Boolean(options?.allowSkipRunning))
     setBackupScopeModalOpen(false)
     setBackupTypeModalOpen(true)
   }
@@ -250,9 +252,11 @@ export function BackupPage() {
     }
 
     const profileIds = pendingProfileIds
+    const allowSkipRunning = pendingAllowSkipRunning
     setPendingBackupTypes(null)
     setPendingProfileIds([])
-    requestBackup(destinations, profileIds)
+    setPendingAllowSkipRunning(false)
+    requestBackup(destinations, profileIds, allowSkipRunning)
   }, [
     backupScopeModalOpen,
     channelConfigModalOpen,
@@ -262,6 +266,7 @@ export function BackupPage() {
     openListConfigModalOpen,
     openListConnection,
     localBackupDirectory,
+    pendingAllowSkipRunning,
     pendingBackupTypes,
     pendingProfileIds,
     s3Connection,
@@ -294,10 +299,12 @@ export function BackupPage() {
       return
     }
     const profileIds = pendingProfileIds
+    const allowSkipRunning = pendingAllowSkipRunning
     setPendingBackupTypes(null)
     setPendingProfileIds([])
+    setPendingAllowSkipRunning(false)
     setBackupTypeModalOpen(false)
-    requestBackup(destinations, profileIds)
+    requestBackup(destinations, profileIds, allowSkipRunning)
   }
 
   const handleImportSystem = async () => {
@@ -333,7 +340,7 @@ export function BackupPage() {
           .map(item => (item?.componentName || item?.componentId || '').trim())
           .filter(Boolean)
         const moduleHint = moduleNames.length > 0 ? `：${moduleNames.slice(0, 3).join('、')}` : ''
-        toast.error(`导入失败，未应用任何更改，已回滚${moduleHint}`)
+        toast.error(res.message?.trim() || `导入失败，未应用任何更改，已回滚${moduleHint}`)
       } else if (res.packageType === 'profile') {
         const importedProfiles = res.importedCount ?? res.profileCount ?? imported
         const overwrittenCount = res.overwrittenCount ?? 0
@@ -353,7 +360,9 @@ export function BackupPage() {
         const moduleHint = moduleNames.length > 0
           ? `：${moduleNames.slice(0, 3).join('、')}${moduleNames.length > 3 ? ` 等 ${moduleNames.length} 个模块` : ''}`
           : ''
-        if (componentTotal > 0) {
+        if (res.message?.trim()) {
+          toast.warning(res.message.trim())
+        } else if (componentTotal > 0) {
           const componentSuccess = Math.max(0, componentTotal - componentFailed)
           toast.warning(`导入完成（部分成功）：模块成功 ${componentSuccess}/${componentTotal}，异常 ${componentFailed}${moduleHint}`)
         } else {
@@ -419,18 +428,6 @@ export function BackupPage() {
         actions={(
           <>
             <Button
-              onClick={() => {
-                setPendingProfileIds([])
-                setBackupScopeModalOpen(true)
-              }}
-              loading={actionLoading === 'export'}
-              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
-              title="选择备份类型并开始备份"
-            >
-              <Upload className="h-4 w-4" />
-              备份
-            </Button>
-            <Button
               variant="secondary"
               onClick={() => {
                 setImportProgress(null)
@@ -439,7 +436,7 @@ export function BackupPage() {
               disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
               title="导入本地 ZIP 备份"
             >
-              <Download className="h-4 w-4" />
+              <ArrowDownToLine className="h-4 w-4" />
               导入
             </Button>
             <Button
@@ -447,6 +444,7 @@ export function BackupPage() {
               onClick={() => {
                 openListConfigurationCompletedRef.current = false
                 setPendingBackupTypes(null)
+                setPendingAllowSkipRunning(false)
                 setChannelConfigModalOpen(true)
               }}
               disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
@@ -459,10 +457,23 @@ export function BackupPage() {
               variant="secondary"
               onClick={() => setScheduledBackupModalOpen(true)}
               disabled={remoteBackupBusy || actionLoading !== 'none'}
-              title="设置 OpenList 定时备份"
+              title="设置定时备份（本地目录 / OpenList / S3）"
             >
               <Clock3 className="h-4 w-4" />
               定时
+            </Button>
+            <Button
+              onClick={() => {
+                setPendingProfileIds([])
+                setPendingAllowSkipRunning(false)
+                setBackupScopeModalOpen(true)
+              }}
+              loading={actionLoading === 'export'}
+              disabled={remoteBackupBusy || scheduledBackupBusy || actionLoading !== 'none'}
+              title="选择备份范围并导出备份"
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+              备份
             </Button>
           </>
         )}
@@ -558,6 +569,7 @@ export function BackupPage() {
         onLocalConfigured={directory => {
           setLocalBackupDirectory(directory)
           setHistoryRefreshToken(previous => previous + 1)
+          setScheduledBackupRefreshToken(previous => previous + 1)
           setChannelConfigModalOpen(false)
         }}
         onClose={() => {
@@ -565,6 +577,7 @@ export function BackupPage() {
           if (!pendingBackupTypes?.local || !localBackupDirectory.trim()) {
             setPendingBackupTypes(null)
             setPendingProfileIds([])
+            setPendingAllowSkipRunning(false)
           }
         }}
         onSelect={channelId => {
@@ -587,6 +600,7 @@ export function BackupPage() {
           setBackupTypeModalOpen(false)
           setPendingBackupTypes(null)
           setPendingProfileIds([])
+          setPendingAllowSkipRunning(false)
         }}
         onConfirm={handleBackupTypeConfirm}
         initialSelection={pendingBackupTypes || undefined}
@@ -616,6 +630,7 @@ export function BackupPage() {
         onClose={() => {
           setBackupScopeModalOpen(false)
           setPendingProfileIds([])
+          setPendingAllowSkipRunning(false)
         }}
         onConfirm={handleBackupScopeConfirm}
       />
@@ -624,10 +639,18 @@ export function BackupPage() {
         open={scheduledBackupModalOpen}
         onClose={() => setScheduledBackupModalOpen(false)}
         refreshToken={scheduledBackupRefreshToken}
+        onRequestLocalConfig={() => {
+          setScheduledBackupModalOpen(false)
+          setChannelConfigModalOpen(true)
+        }}
         onRequestOpenListConfig={() => {
           openListConfigurationCompletedRef.current = false
           openListConfiguredConnectionRef.current = null
           setOpenListConfigModalOpen(true)
+        }}
+        onRequestS3Config={() => {
+          setScheduledBackupModalOpen(false)
+          navigate('/system/backup/s3')
         }}
         onBusyChange={setScheduledBackupBusy}
       />
@@ -640,6 +663,7 @@ export function BackupPage() {
           if (!configured) {
             setPendingBackupTypes(null)
             setPendingProfileIds([])
+            setPendingAllowSkipRunning(false)
             openListConfiguredConnectionRef.current = null
           }
           openListConfigurationCompletedRef.current = false

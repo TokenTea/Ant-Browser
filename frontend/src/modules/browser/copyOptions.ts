@@ -15,19 +15,19 @@ export const BROWSER_PROFILE_AUTOMATION_TARGET_OPTIONS: BrowserProfileAutomation
   { value: 'identity', label: '浏览器身份', detail: '品牌 / 平台' },
   { value: 'locale', label: '语言与时区', detail: '语言 / 时区' },
   { value: 'screen', label: '窗口大小', detail: '浏览器窗口' },
-  { value: 'hardware', label: '硬件参数', detail: '逻辑处理器数' },
+  { value: 'hardware', label: '硬件参数', detail: '逻辑处理器数 / GPU 主机' },
   { value: 'network', label: '网络与伪装', detail: 'WebRTC / 排除伪装' },
 ]
 
 export const BROWSER_PROFILE_AUTOMATION_TARGET_PREFIXES: Record<BrowserProfileAutomationTarget, string[]> = {
   seed: ['--fingerprint'],
   identity: ['--fingerprint-brand', '--fingerprint-brand-version', '--fingerprint-platform', '--fingerprint-platform-version'],
-  locale: ['--lang', '--accept-lang', '--timezone'],
+  locale: ['--lang', '--accept-lang', '--timezone', '--fingerprint-locale', '--fingerprint-timezone'],
   screen: ['--window-size'],
-  hardware: ['--fingerprint-hardware-concurrency'],
+  hardware: ['--fingerprint-hardware-concurrency', '--fingerprint-gpu-host'],
   render: ['--fingerprint'],
   fonts: ['--fingerprint'],
-  network: ['--webrtc-ip-handling-policy', '--disable-non-proxied-udp', '--disable-spoofing'],
+  network: ['--webrtc-ip-handling-policy', '--force-webrtc-ip-handling-policy', '--disable-non-proxied-udp', '--fingerprint-webrtc-udp', '--disable-spoofing'],
   devices: ['--fingerprint'],
 }
 

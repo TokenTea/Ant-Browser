@@ -1,7 +1,7 @@
 {
   "name": "ant-browser-frontend",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
   "type": "module",
   "scripts": {
     "ensure:native": "node ./scripts/ensure-rollup-native.mjs",
@@ -13,7 +13,7 @@
     "build:clean": "cross-env FRONTEND_CLEAN_DIST=1 npm run build:keep",
     "build:vite-clean": "cross-env FRONTEND_CLEAN_DIST=1 node --max-old-space-size=1024 ./node_modules/vite/bin/vite.js build",
     "preview": "npm run ensure:native && node --max-old-space-size=256 --max-semi-space-size=16 ./node_modules/vite/bin/vite.js preview",
-    "test": "node --test src/modules/browser/utils/*.test.ts"
+    "test": "node --test src/modules/browser/utils/*.test.ts src/modules/browser/*.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

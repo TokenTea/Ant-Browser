@@ -4,6 +4,7 @@ import (
 	"ant-chrome/backend/internal/logger"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,6 +197,200 @@ func (m *Manager) PermanentlyDelete(profileId string) error {
 	})
 	log.Info("回收站实例已彻底删除", logger.F("profile_id", profileId))
 	return nil
+}
+
+// BrowserProfileDirSizeBytes 计算指定实例用户数据目录的磁盘占用字节数。
+func (m *Manager) BrowserProfileDirSizeBytes(profile *Profile) int64 {
+	if m == nil || profile == nil {
+		return 0
+	}
+	dir := strings.TrimSpace(m.ResolveUserDataDir(profile))
+	if dir == "" {
+		return 0
+	}
+	var total int64
+	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if info, statErr := d.Info(); statErr == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// BatchRestore 批量从回收站恢复实例（先全量校验，再逐条恢复，返回恢复数量）。
+func (m *Manager) BatchRestore(profileIds []string) (int, error) {
+	if m == nil {
+		return 0, fmt.Errorf("浏览器管理器未就绪")
+	}
+	ids := dedupeNonEmptyProfileIDs(profileIds)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	log := logger.New("Browser")
+	m.InitData()
+	m.Mutex.Lock()
+	defer m.Mutex.Unlock()
+	if m.ProfileDAO == nil {
+		return 0, fmt.Errorf("当前环境不支持回收站恢复")
+	}
+
+	profiles := make([]*Profile, 0, len(ids))
+	for _, id := range ids {
+		profile, err := m.ProfileDAO.GetById(id)
+		if err != nil {
+			return 0, err
+		}
+		if strings.TrimSpace(profile.DeletedAt) == "" {
+			return 0, fmt.Errorf("实例不在回收站：%s", fallbackBatchProfileName(profile))
+		}
+		profiles = append(profiles, profile)
+	}
+
+	restored := 0
+	for _, profile := range profiles {
+		if err := m.ProfileDAO.Restore(profile.ProfileId); err != nil {
+			return restored, err
+		}
+		resolvedDir := m.ResolveUserDataDir(profile)
+		dataDirExists := pathExists(resolvedDir)
+		m.writeProfileDeleteAudit(log, profileDeleteAuditEntry{
+			Action:               "restore",
+			ProfileID:            profile.ProfileId,
+			ProfileName:          profile.ProfileName,
+			UserDataDir:          profile.UserDataDir,
+			ResolvedDir:          resolvedDir,
+			DeletedAt:            profile.DeletedAt,
+			DataDirExistedBefore: dataDirExists,
+			DataDirExistsAfter:   dataDirExists,
+			Success:              true,
+		})
+		profile.DeletedAt = ""
+		profile.UpdatedAt = time.Now().Format(time.RFC3339)
+		profile.CoreId = normalizeProfileCoreID(profile.CoreId)
+		m.Profiles[profile.ProfileId] = profile
+		restored++
+	}
+	log.Info("批量恢复回收站实例完成", logger.F("count", restored))
+	return restored, nil
+}
+
+// BatchPermanentlyDelete 批量彻底删除回收站实例及其关联数据（先全量校验，再清理）。
+func (m *Manager) BatchPermanentlyDelete(profileIds []string) (int, error) {
+	if m == nil {
+		return 0, fmt.Errorf("浏览器管理器未就绪")
+	}
+	ids := dedupeNonEmptyProfileIDs(profileIds)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	log := logger.New("Browser")
+	m.InitData()
+	m.Mutex.Lock()
+	defer m.Mutex.Unlock()
+	if m.ProfileDAO == nil {
+		return 0, fmt.Errorf("当前环境不支持回收站物理删除")
+	}
+
+	profiles := make([]*Profile, 0, len(ids))
+	for _, id := range ids {
+		profile, err := m.ProfileDAO.GetById(id)
+		if err != nil {
+			return 0, err
+		}
+		if strings.TrimSpace(profile.DeletedAt) == "" {
+			return 0, fmt.Errorf("只能彻底删除回收站内的实例：%s", fallbackBatchProfileName(profile))
+		}
+		if m.BrowserProcesses[id] != nil || m.profileHasRuntime(profile) {
+			return 0, ErrProfileRunning
+		}
+		profiles = append(profiles, profile)
+	}
+
+	deleted := 0
+	for _, profile := range profiles {
+		resolvedDir := m.ResolveUserDataDir(profile)
+		dataDirExistedBefore := pathExists(resolvedDir)
+		if err := m.deleteProfileRelatedDataLocked(log, profile); err != nil {
+			m.writeProfileDeleteAudit(log, profileDeleteAuditEntry{
+				Action:               "permanent_delete",
+				ProfileID:            profile.ProfileId,
+				ProfileName:          profile.ProfileName,
+				UserDataDir:          profile.UserDataDir,
+				ResolvedDir:          resolvedDir,
+				DeletedAt:            profile.DeletedAt,
+				DataDirExistedBefore: dataDirExistedBefore,
+				DataDirExistsAfter:   pathExists(resolvedDir),
+				Success:              false,
+				Error:                err.Error(),
+			})
+			return deleted, err
+		}
+		if err := m.ProfileDAO.Delete(profile.ProfileId); err != nil {
+			m.writeProfileDeleteAudit(log, profileDeleteAuditEntry{
+				Action:               "permanent_delete",
+				ProfileID:            profile.ProfileId,
+				ProfileName:          profile.ProfileName,
+				UserDataDir:          profile.UserDataDir,
+				ResolvedDir:          resolvedDir,
+				DeletedAt:            profile.DeletedAt,
+				DataDirExistedBefore: dataDirExistedBefore,
+				DataDirExistsAfter:   pathExists(resolvedDir),
+				Success:              false,
+				Error:                err.Error(),
+			})
+			return deleted, err
+		}
+		m.writeProfileDeleteAudit(log, profileDeleteAuditEntry{
+			Action:               "permanent_delete",
+			ProfileID:            profile.ProfileId,
+			ProfileName:          profile.ProfileName,
+			UserDataDir:          profile.UserDataDir,
+			ResolvedDir:          resolvedDir,
+			DeletedAt:            profile.DeletedAt,
+			DataDirExistedBefore: dataDirExistedBefore,
+			DataDirExistsAfter:   pathExists(resolvedDir),
+			Success:              true,
+		})
+		deleted++
+	}
+	log.Info("批量彻底删除回收站实例完成", logger.F("count", deleted))
+	return deleted, nil
+}
+
+func dedupeNonEmptyProfileIDs(profileIds []string) []string {
+	if len(profileIds) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(profileIds))
+	seen := make(map[string]struct{}, len(profileIds))
+	for _, raw := range profileIds {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out
+}
+
+func fallbackBatchProfileName(profile *Profile) string {
+	if profile == nil {
+		return ""
+	}
+	if name := strings.TrimSpace(profile.ProfileName); name != "" {
+		return name
+	}
+	return profile.ProfileId
 }
 
 // CleanupExpiredTrash 清理超过保留期的回收站实例

@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers } from 'lucide-react'
+import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers, RotateCcw, Save } from 'lucide-react'
 import { Button, Card, ConfirmModal, FormItem, Input, Modal, PageHeader, Select, Textarea, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
+import { useLayoutStore } from '../../../store/layoutStore'
 import type { BrowserCore, BrowserCoreExtended, BrowserFingerprintCapabilityReport, BrowserFingerprintCapabilityRow, BrowserFingerprintCapabilityTable, BrowserGroup, BrowserProfile, BrowserProfileInput, BrowserProxy, ProxyIPHealthResult, ProxyLocationResolveResult } from '../types'
 import { browserProxyResolveLocation, createBrowserProfile, fetchAllTags, fetchBrowserCores, fetchBrowserFingerprintCapabilityTable, fetchBrowserProfileFingerprintMatrix, fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserSettings, fetchCoreExtendedInfo, fetchGroups, openBrowserFingerprintCheck, openUserDataDir, updateBrowserProfile, validateProxyConfig } from '../api'
 import { FingerprintPanel } from '../components/FingerprintPanel'
@@ -767,7 +768,16 @@ export function BrowserEditPage() {
   const [proxyPickerOpen, setProxyPickerOpen] = useState(false)
   const [proxyMode, setProxyMode] = useState<ProxySourceMode>('fixed')
   const [initialSnapshot, setInitialSnapshot] = useState<EditDirtySnapshot | null>(null)
+  const [savedInitialState, setSavedInitialState] = useState<{
+    formData: BrowserProfileEditForm
+    proxyMode: ProxySourceMode
+    launchArgsText: string
+  } | null>(null)
   const [leaveConfirm, setLeaveConfirm] = useState(false)
+  const setDirtyNavigationActive = useLayoutStore((state) => state.setDirtyNavigationActive)
+  const pendingNavigationAction = useLayoutStore((state) => state.pendingNavigationAction)
+  const confirmPendingNavigation = useLayoutStore((state) => state.confirmPendingNavigation)
+  const cancelPendingNavigation = useLayoutStore((state) => state.cancelPendingNavigation)
   const [saveError, setSaveError] = useState('')
   const [nameError, setNameError] = useState('')
   const [localProxyError, setLocalProxyError] = useState('')
@@ -855,6 +865,7 @@ export function BrowserEditPage() {
           setProxyMode('fixed')
           setFormData(initialFormData)
           setLaunchArgsText(initialLaunchArgsText)
+          setSavedInitialState({ formData: initialFormData, proxyMode: 'fixed', launchArgsText: initialLaunchArgsText })
           setInitialSnapshot(buildEditDirtySnapshot(initialFormData, 'fixed', initialLaunchArgsText))
           return
         }
@@ -894,10 +905,11 @@ export function BrowserEditPage() {
         setFormData(initialFormData)
         setLaunchArgsText(currentLaunchArgsText)
         setIsProfileRunning(Boolean(current.running))
+        setSavedInitialState({ formData: initialFormData, proxyMode: resolvedProxy.mode, launchArgsText: currentLaunchArgsText })
         setInitialSnapshot(buildEditDirtySnapshot(initialFormData, resolvedProxy.mode, currentLaunchArgsText))
       } catch (error: unknown) {
         if (!cancelled) {
-          setLoadError((error as Error)?.message || '加载实例配置失败')
+          setLoadError(extractErrorMessage(error, '加载实例配置失败'))
         }
       }
     }
@@ -962,6 +974,7 @@ export function BrowserEditPage() {
       proxyMode: mode,
       proxyId: mode === 'fixed' ? prev.proxyId || directProxyID : '',
       proxyConfig: mode === 'local' ? prev.proxyConfig : '',
+      proxyGroupName: mode === 'dynamic' ? prev.proxyGroupName : '',
     }))
   }
 
@@ -1055,12 +1068,58 @@ export function BrowserEditPage() {
         toast.success(needsRestart ? '实例已更新，部分启动配置将在下次重启实例后生效' : '实例已更新')
       }
       setInitialSnapshot(nextSnapshot)
+      setDirtyNavigationActive(false)
       navigate(returnPath)
     } catch (error: unknown) {
       setSaveError(extractErrorMessage(error, '保存失败'))
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleSaveRef = useRef(handleSave)
+  handleSaveRef.current = handleSave
+
+  useEffect(() => {
+    setDirtyNavigationActive(isDirty)
+    return () => {
+      setDirtyNavigationActive(false)
+    }
+  }, [isDirty, setDirtyNavigationActive])
+
+  useEffect(() => {
+    if (!isDirty) return
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', handleBeforeUnload)
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload)
+  }, [isDirty])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing) return
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
+      event.preventDefault()
+      if (isDirty && !saving && !loadError) {
+        void handleSaveRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isDirty, saving, loadError])
+
+  const handleDiscardChanges = () => {
+    if (!savedInitialState) return
+    setFormData(savedInitialState.formData)
+    setProxyMode(savedInitialState.proxyMode)
+    setLaunchArgsText(savedInitialState.launchArgsText)
+    setNameError('')
+    setLocalProxyError('')
+    setSaveError('')
+    setLocationResult(null)
+    toast.info('已放弃未保存的修改')
   }
 
   const handleBack = () => {
@@ -1117,7 +1176,7 @@ export function BrowserEditPage() {
       }
       toast.success('已在目标浏览器打开指纹检测页')
     } catch (error: unknown) {
-      toast.error((error as Error)?.message || '打开指纹检测页失败')
+      toast.error(extractErrorMessage(error, '打开指纹检测页失败'))
     } finally {
       setFingerprintPageOpening(false)
     }
@@ -1184,11 +1243,10 @@ export function BrowserEditPage() {
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <PageHeader
         title={isCreate ? '新建实例' : '编辑实例'}
+        onBack={handleBack}
+        backLabel={returnPath === '/browser/list' ? '返回列表' : '返回详情'}
         actions={(
-          <>
-            <Button variant="secondary" onClick={handleBack}>{returnPath === '/browser/list' ? '返回列表' : '返回详情'}</Button>
-            <Button onClick={handleSave} loading={saving} disabled={Boolean(loadError)}>保存实例</Button>
-          </>
+          <Button onClick={handleSave} loading={saving} disabled={Boolean(loadError)}>保存实例</Button>
         )}
       />
 
@@ -1339,11 +1397,15 @@ export function BrowserEditPage() {
                   ]}
                   className="flex-1 min-w-0"
                 />
-                <Tooltip content="按分组选择代理" side="top">
-                  <Button type="button" variant="secondary" size="icon-md" aria-label="按分组选择代理" onClick={() => setProxyPickerOpen(true)}>
-                    <Layers className="w-4 h-4" />
-                  </Button>
-                </Tooltip>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="shrink-0 whitespace-nowrap"
+                  onClick={() => setProxyPickerOpen(true)}
+                >
+                  <Layers className="w-4 h-4" />
+                  选择代理
+                </Button>
                 <Button
                   variant="secondary"
                   onClick={handleApplyProxyLocation}
@@ -1470,7 +1532,7 @@ export function BrowserEditPage() {
         <FingerprintPanel
           value={formData.fingerprintArgs}
           onChange={args => handleChange('fingerprintArgs', args)}
-          engineType={fingerprintMatrix?.engineType}
+          engineType={effectiveEngineType}
         />
       </Card>
       </div>
@@ -1563,15 +1625,45 @@ export function BrowserEditPage() {
       </Modal>
 
       <ConfirmModal
-        open={leaveConfirm}
-        onClose={() => setLeaveConfirm(false)}
-        onConfirm={() => navigate(returnPath)}
+        open={leaveConfirm || pendingNavigationAction !== null}
+        onClose={() => {
+          setLeaveConfirm(false)
+          cancelPendingNavigation()
+        }}
+        onConfirm={() => {
+          if (pendingNavigationAction !== null) {
+            setLeaveConfirm(false)
+            confirmPendingNavigation()
+          } else {
+            setLeaveConfirm(false)
+            setDirtyNavigationActive(false)
+            navigate(returnPath)
+          }
+        }}
         title="放弃未保存的更改？"
-        content="当前页面有未保存的修改，离开后将丢失这些更改。"
+        content="有未保存的指纹/配置修改，确认放弃并离开？"
         confirmText="放弃并离开"
         cancelText="继续编辑"
         danger
       />
+
+      {isDirty && !loadError && (
+        <div className="sticky bottom-3 z-20 flex items-center justify-between gap-3 rounded-[8px] border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2.5 shadow-[0_6px_16px_rgba(16,24,40,0.08)]">
+          <div className="text-[13px] font-medium text-[#1D4ED8]">
+            当前页面有未保存的更改（可按 Ctrl+S 快速保存）
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button size="sm" variant="secondary" onClick={handleDiscardChanges} disabled={saving}>
+              <RotateCcw className="w-3.5 h-3.5" />
+              放弃更改
+            </Button>
+            <Button size="sm" onClick={() => void handleSave()} loading={saving}>
+              <Save className="w-3.5 h-3.5" />
+              保存实例
+            </Button>
+          </div>
+        </div>
+      )}
 
       <Modal
         open={fingerprintMatrixOpen}

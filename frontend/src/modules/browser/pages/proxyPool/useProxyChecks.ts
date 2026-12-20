@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from '../../../../shared/components'
 import { extractErrorMessage } from '../../../../shared/utils/errors'
+import { isDirectProxyConfig } from '../../utils/proxyStatusDisplay'
 import { EventsOn } from '../../../../wailsjs/runtime/runtime'
 import {
   browserProxyBatchCheckIPHealth,
@@ -114,7 +115,7 @@ export function useProxyChecks({ proxies }: UseProxyChecksOptions) {
   }, [])
 
   const handleTestOne = useCallback(async (record: ProxyDisplayInfo) => {
-    if (record.proxyConfig === 'direct://') {
+    if (isDirectProxyConfig(record.proxyId, record.proxyConfig)) {
       toast.info('直连模式无需测速')
       return
     }
@@ -130,7 +131,7 @@ export function useProxyChecks({ proxies }: UseProxyChecksOptions) {
   }, [])
 
   const handleTestAll = useCallback(async (items: ProxyDisplayInfo[]) => {
-    const testable = items.filter((proxy) => proxy.proxyConfig !== 'direct://')
+    const testable = items.filter((proxy) => !isDirectProxyConfig(proxy.proxyId, proxy.proxyConfig))
     if (testable.length === 0) return
     setTestingAll(true)
     try {
@@ -155,7 +156,7 @@ export function useProxyChecks({ proxies }: UseProxyChecksOptions) {
   }, [])
 
   const handleCheckOneIPHealth = useCallback(async (record: ProxyDisplayInfo) => {
-    if (record.proxyConfig === 'direct://') {
+    if (isDirectProxyConfig(record.proxyId, record.proxyConfig)) {
       toast.info('直连模式无需检测')
       return
     }
@@ -189,7 +190,7 @@ export function useProxyChecks({ proxies }: UseProxyChecksOptions) {
   }, [])
 
   const handleCheckAllIPHealth = useCallback(async (items: ProxyDisplayInfo[]) => {
-    const testable = items.filter((p) => p.proxyConfig !== 'direct://')
+    const testable = items.filter((p) => !isDirectProxyConfig(p.proxyId, p.proxyConfig))
     if (testable.length === 0) return
     setCheckingAllIPHealth(true)
 

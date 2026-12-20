@@ -1,6 +1,8 @@
 package config
 
 import (
+	"net"
+	"net/url"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -177,13 +179,67 @@ func (c *BackupConfig) UnmarshalYAML(node *yaml.Node) error {
 	c.LocalDirectory = strings.TrimSpace(decoded.LocalDirectory)
 	c.Channels = channels
 	c.Schedule = decoded.Schedule
+	c.Schedule.Targets = NormalizeBackupScheduleTargets(c.Schedule.Targets)
+	if len(c.Schedule.Targets) == 0 && c.Schedule.Enabled && strings.TrimSpace(openList.BaseURL) != "" {
+		c.Schedule.Targets = []string{"openlist"}
+	}
+	if c.Schedule.RetentionCount < 0 {
+		c.Schedule.RetentionCount = 0
+	}
 	return nil
 }
 
 type BackupScheduleConfig struct {
-	Enabled           bool     `yaml:"enabled"`
-	DailyTime         string   `yaml:"daily_time"`
-	RecentBackupTimes []string `yaml:"recent_backup_times,omitempty"`
+	Enabled           bool     `yaml:"enabled" json:"enabled"`
+	DailyTime         string   `yaml:"daily_time" json:"dailyTime"`
+	Targets           []string `yaml:"targets,omitempty" json:"targets,omitempty"`
+	RetentionCount    int      `yaml:"retention_count,omitempty" json:"retentionCount,omitempty"`
+	RecentBackupTimes []string `yaml:"recent_backup_times,omitempty" json:"recentBackupTimes,omitempty"`
+}
+
+// NormalizeBackupScheduleTargets 规范化定时备份目标列表，仅保留 local / openlist / s3 并去重。
+func NormalizeBackupScheduleTargets(targets []string) []string {
+	if len(targets) == 0 {
+		return nil
+	}
+	result := make([]string, 0, len(targets))
+	seen := make(map[string]struct{}, len(targets))
+	for _, raw := range targets {
+		target := strings.ToLower(strings.TrimSpace(raw))
+		switch target {
+		case "local", "openlist", "s3":
+		default:
+			continue
+		}
+		if _, exists := seen[target]; exists {
+			continue
+		}
+		seen[target] = struct{}{}
+		result = append(result, target)
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+// EffectiveTargets 返回规范化后的定时备份目标；旧配置未显式设置 targets 且启用了定时备份并配置了 OpenList 时兼容回退为 ["openlist"]。
+func (s BackupScheduleConfig) EffectiveTargets(openListConfigured bool) []string {
+	if targets := NormalizeBackupScheduleTargets(s.Targets); len(targets) > 0 {
+		return targets
+	}
+	if s.Enabled && openListConfigured {
+		return []string{"openlist"}
+	}
+	return nil
+}
+
+// NormalizedRetentionCount 返回规范化后的保留份数（<=0 表示不自动清理）。
+func (s BackupScheduleConfig) NormalizedRetentionCount() int {
+	if s.RetentionCount <= 0 {
+		return 0
+	}
+	return s.RetentionCount
 }
 
 type AppConfig struct {
@@ -246,6 +302,44 @@ type BrowserConfig struct {
 	// ProxySourceIgnoredNames 按 sourceId 记录订阅刷新时要跳过的节点名（导入预览里被用户取消勾选的节点）。
 	// 之前只存在前端 localStorage，后端定时刷新无法感知，导致被忽略节点反复“复活”。
 	ProxySourceIgnoredNames map[string][]string `yaml:"proxy_source_ignored_names,omitempty" json:"proxySourceIgnoredNames,omitempty"`
+	// ExternalURLRules 按域名记忆的外部链接默认打开规则。
+	ExternalURLRules []ExternalURLRule `yaml:"external_url_rules,omitempty" json:"externalUrlRules,omitempty"`
+}
+
+// ExternalURLRule 按域名记忆的外部 URL 打开方式规则。
+type ExternalURLRule struct {
+	Domain     string `yaml:"domain" json:"domain"`
+	TargetType string `yaml:"target_type" json:"targetType"`
+	TargetID   string `yaml:"target_id" json:"targetId"`
+	UpdatedAt  string `yaml:"updated_at" json:"updatedAt"`
+}
+
+// NormalizeExternalURLDomain 规范化外部 URL 域名（小写、去除协议/路径/端口与末尾点）。
+func NormalizeExternalURLDomain(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	host := trimmed
+	if strings.Contains(trimmed, "://") {
+		if parsed, err := url.Parse(trimmed); err == nil && parsed != nil && strings.TrimSpace(parsed.Host) != "" {
+			host = parsed.Host
+		}
+	} else if idx := strings.IndexAny(trimmed, "/?#"); idx >= 0 {
+		host = trimmed[:idx]
+	}
+	host = strings.TrimSpace(host)
+	if parsedHost, _, err := net.SplitHostPort(host); err == nil {
+		host = parsedHost
+	} else if strings.Count(host, ":") == 1 {
+		if colonIdx := strings.Index(host, ":"); colonIdx > 0 {
+			host = host[:colonIdx]
+		}
+	}
+	host = strings.TrimPrefix(host, "[")
+	host = strings.TrimSuffix(host, "]")
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	return host
 }
 
 // AutoSyncDisplayScaleEnabled 未显式配置时默认开启高分屏自适应缩放（仅 Aliasmode 生效）。

@@ -93,6 +93,16 @@ export function isSelectableProxyDisplay(record: Pick<ProxyDisplayInfo, 'proxyId
   return !BUILTIN_PROXY_IDS.has(record.proxyId)
 }
 
+export interface ProxyUsageData {
+  proxyUsageMap: Map<string, import('../../types').BrowserProfile[]>
+  proxyChainRefMap: Map<string, import('../../types').BrowserProxy[]>
+}
+
+export interface ProxyDeleteImpact {
+  affectedProfiles: import('../../types').BrowserProfile[]
+  affectedChains: import('../../types').BrowserProxy[]
+}
+
 export interface URLImportSourceMeta {
   sourceId: string
   sourceUrl: string

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertCircle, Loader2, RotateCcw } from 'lucide-react'
-import { Button, Checkbox, Modal, Switch, toast } from '../../../shared/components'
+import { Badge, Button, Checkbox, Modal, Switch, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { BrowserExtension, BrowserProfile } from '../types'
 import {
@@ -20,15 +20,20 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
   const [extensions, setExtensions] = useState<BrowserExtension[]>([])
   const [configured, setConfigured] = useState(false)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [hasManualDraft, setHasManualDraft] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const navigate = useNavigate()
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
-  const defaultInstallCount = useMemo(
-    () => extensions.filter((item) => item.enabled && item.defaultInstall).length,
+  const defaultEnabledIds = useMemo(
+    () => extensions.filter((item) => item.enabled && item.defaultInstall).map((item) => item.extensionId),
     [extensions],
+  )
+  const defaultInstallCount = defaultEnabledIds.length
+  const effectiveDisplaySet = useMemo(
+    () => new Set(configured ? selectedIds : defaultEnabledIds),
+    [configured, selectedIds, defaultEnabledIds],
   )
   const goToExtensionManagement = () => {
     onClose()
@@ -46,7 +51,8 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
       if (aliveRef && !aliveRef.current) return
       setExtensions(extensionItems)
       setConfigured(settings.configured)
-      setSelectedIds(settings.extensionIds)
+      setSelectedIds(settings.extensionIds || [])
+      setHasManualDraft(settings.configured)
     } catch (error: unknown) {
       if (aliveRef && !aliveRef.current) return
       setLoadError(extractErrorMessage(error, '加载实例插件配置失败'))
@@ -71,6 +77,16 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
       if (checked) return current.includes(extensionId) ? current : [...current, extensionId]
       return current.filter((item) => item !== extensionId)
     })
+  }
+
+  const handleToggleConfigured = (nextConfigured: boolean) => {
+    if (nextConfigured && !configured && !hasManualDraft) {
+      setSelectedIds(defaultEnabledIds)
+      setHasManualDraft(true)
+    } else if (nextConfigured) {
+      setHasManualDraft(true)
+    }
+    setConfigured(nextConfigured)
   }
 
   const handleSave = async () => {
@@ -105,7 +121,7 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
             <span
               className={`select-none text-sm font-medium text-[var(--color-text-primary)] ${switchDisabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
               onClick={() => {
-                if (!switchDisabled) setConfigured(prev => !prev)
+                if (!switchDisabled) handleToggleConfigured(!configured)
               }}
             >
               手动设置本实例
@@ -117,7 +133,7 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
           <Switch
             aria-label="手动设置本实例"
             checked={configured}
-            onChange={setConfigured}
+            onChange={handleToggleConfigured}
             disabled={switchDisabled}
           />
         </div>
@@ -156,10 +172,10 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
 
           <div className="space-y-2">
             {extensions.map((extension) => (
-              <label key={extension.extensionId} className={`flex items-start gap-3 rounded-lg border border-[var(--color-border-default)] px-3 py-2 transition-colors ${configured ? 'cursor-pointer bg-[var(--color-bg-surface)] hover:bg-[var(--color-bg-row-hover)]' : 'cursor-not-allowed bg-[var(--color-bg-primary)] opacity-70'}`}>
+              <label key={extension.extensionId} className={`flex items-start gap-3 rounded-lg border border-[var(--color-border-default)] px-3 py-2 transition-colors ${configured ? 'cursor-pointer bg-[var(--color-bg-surface)] hover:bg-[var(--color-bg-row-hover)]' : 'cursor-not-allowed bg-[var(--color-bg-primary)] opacity-80'}`}>
                 <Checkbox
                   disabled={!configured}
-                  checked={selectedSet.has(extension.extensionId)}
+                  checked={effectiveDisplaySet.has(extension.extensionId)}
                   onChange={(checked) => toggleExtension(extension.extensionId, checked)}
                   className="mt-0.5 shrink-0"
                 />
@@ -167,7 +183,14 @@ export function ProfileExtensionModal({ open, profile, onClose }: ProfileExtensi
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-[var(--color-text-primary)]">
                     <span>{extension.name || extension.extensionId}</span>
                     {extension.version ? <span className="text-xs font-normal text-[var(--color-text-muted)]">v{extension.version}</span> : null}
-                    {!extension.enabled ? <span className="rounded bg-[var(--color-bg-muted)] px-1.5 py-0.5 text-xs text-[var(--color-text-muted)]">全局停用</span> : null}
+                    {extension.enabled && extension.defaultInstall ? (
+                      <Badge variant="info" size="sm">默认安装</Badge>
+                    ) : null}
+                    {!extension.enabled && extension.defaultInstall ? (
+                      <Badge variant="stopped" size="sm">已停用（原默认）</Badge>
+                    ) : !extension.enabled ? (
+                      <Badge variant="stopped" size="sm">全局停用</Badge>
+                    ) : null}
                   </div>
                   <div className="mt-1 break-all font-mono text-xs text-[var(--color-text-muted)]">{extension.extensionId}</div>
                 </div>

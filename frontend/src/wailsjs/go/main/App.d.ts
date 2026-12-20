@@ -135,6 +135,8 @@ export function BrowserExtensionSetEnabled(arg1:string,arg2:boolean):Promise<bro
 
 export function BrowserGetAllTags():Promise<Array<string>>;
 
+export function BrowserInstanceBringToFront(arg1:string):Promise<boolean>;
+
 export function BrowserInstanceOpenFingerprintCheck(arg1:string):Promise<browser.Profile>;
 
 export function BrowserInstanceOpenUrl(arg1:string,arg2:string):Promise<boolean>;
@@ -151,9 +153,21 @@ export function BrowserInstanceStatus(arg1:string):Promise<browser.Profile>;
 
 export function BrowserInstanceStop(arg1:string):Promise<browser.Profile>;
 
+export function BrowserProfileBatchAssignIdleProxies(arg1:Array<string>,arg2:string,arg3:boolean):Promise<backend.BatchProxyAssignResult>;
+
+export function BrowserProfileBatchCheckConsistency(arg1:Array<string>):Promise<Array<backend.ProfileConsistencyReport>>;
+
+export function BrowserProfileBatchCreate(arg1:backend.BrowserProfileBatchCreateInput):Promise<Array<browser.Profile>>;
+
+export function BrowserProfileBatchPermanentlyDelete(arg1:Array<string>):Promise<number>;
+
 export function BrowserProfileBatchRemoveTags(arg1:Array<string>,arg2:Array<string>):Promise<void>;
 
+export function BrowserProfileBatchRestore(arg1:Array<string>):Promise<number>;
+
 export function BrowserProfileBatchSetTags(arg1:Array<string>,arg2:Array<string>,arg3:boolean):Promise<void>;
+
+export function BrowserProfileBatchUpdateCore(arg1:Array<string>,arg2:string):Promise<number>;
 
 export function BrowserProfileCopy(arg1:string,arg2:string):Promise<browser.Profile>;
 
@@ -198,6 +212,8 @@ export function BrowserProfileSetKeywords(arg1:string,arg2:Array<string>):Promis
 export function BrowserProfileTrashCleanup():Promise<void>;
 
 export function BrowserProfileTrashList():Promise<Array<browser.Profile>>;
+
+export function BrowserProfileTrashListWithSize():Promise<Array<backend.TrashProfileItem>>;
 
 export function BrowserProfileUpdate(arg1:string,arg2:browser.ProfileInput):Promise<browser.Profile>;
 
@@ -288,6 +304,12 @@ export function DownloadAppUpdateWithProxySelection(arg1:string,arg2:string,arg3
 export function EnableDefaultBrowser():Promise<backend.DefaultBrowserStatus>;
 
 export function EnqueueExternalURL(arg1:string):Promise<boolean>;
+
+export function ExternalURLRuleDelete(arg1:string):Promise<Array<config.ExternalURLRule>>;
+
+export function ExternalURLRuleList():Promise<Array<config.ExternalURLRule>>;
+
+export function ExternalURLRuleSave(arg1:config.ExternalURLRule):Promise<Array<config.ExternalURLRule>>;
 
 export function FetchRemoteAuthorProfile(arg1:string,arg2:number):Promise<Record<string, any>>;
 

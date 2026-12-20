@@ -71,3 +71,42 @@ func TestProxyQueriesDoNotUseFallbackWhenDatabaseIsEmpty(t *testing.T) {
 		t.Fatalf("proxy list for empty DAO = %#v, want direct proxy only", list)
 	}
 }
+
+func TestLoadLatestProxiesSanitizesStaleDirectSpeedCache(t *testing.T) {
+	dao := &proxyQueryTestDAO{
+		list: []Proxy{
+			{
+				ProxyId:        directProxyID,
+				ProxyName:      "直连（不走代理）",
+				ProxyConfig:    "direct://",
+				LastTestOk:     true,
+				LastLatencyMs:  0,
+				LastTestedAt:   "2026-08-01T00:00:00Z",
+				LastTestEngine: "direct",
+			},
+			{
+				ProxyId:       "node-1",
+				ProxyName:     "Node 1",
+				ProxyConfig:   "http://127.0.0.1:8080",
+				LastTestOk:    true,
+				LastLatencyMs: 42,
+				LastTestedAt:  "2026-08-01T00:00:00Z",
+			},
+		},
+	}
+
+	list, err := LoadLatestProxiesWithFallback(dao, nil)
+	if err != nil {
+		t.Fatalf("LoadLatestProxiesWithFallback returned error: %v", err)
+	}
+	for _, item := range list {
+		if item.ProxyId == directProxyID {
+			if item.LastTestOk || item.LastLatencyMs != -1 || item.LastTestedAt != "" || item.LastTestEngine != "" {
+				t.Fatalf("stale direct proxy cache was not sanitized: %#v", item)
+			}
+		}
+		if item.ProxyId == "node-1" && (!item.LastTestOk || item.LastLatencyMs != 42) {
+			t.Fatalf("non-direct proxy speed cache unexpectedly altered: %#v", item)
+		}
+	}
+}

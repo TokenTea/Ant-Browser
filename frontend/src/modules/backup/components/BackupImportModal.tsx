@@ -24,13 +24,20 @@ interface BackupImportModalProps {
 }
 
 function BackupProgressPanel({ progress, loadingLabel, logs = [], logsRef }: BackupProgressPanelProps) {
+  const showBanner = progress.phase === 'error' || progress.phase === 'done'
   return (
     <div className="space-y-3 border-t border-[var(--color-border-muted)] pt-3">
       <div className="flex items-start justify-between gap-3">
-        <NotificationMessage message={progress.message} context='backup' className="min-w-0 flex-1 text-[var(--color-text-secondary)]" />
+        {showBanner ? (
+          <span className="min-w-0 flex-1 text-xs font-medium text-[var(--color-text-secondary)]">
+            {progress.phase === 'error' ? '操作未完成，请查看下方错误信息' : '导入流程已结束'}
+          </span>
+        ) : (
+          <NotificationMessage message={progress.message} context='backup' className="min-w-0 flex-1 text-[var(--color-text-secondary)]" />
+        )}
         {progress.phase === 'error' && <span className="shrink-0 text-xs font-medium text-[var(--color-error)]">失败</span>}
         {progress.phase === 'done' && <span className="shrink-0 text-xs font-medium text-[var(--color-success)]">完成</span>}
-        {progress.phase !== 'done' && progress.phase !== 'error' && (
+        {!showBanner && (
           <span className="shrink-0 text-xs font-medium text-[var(--color-text-muted)]">{loadingLabel}</span>
         )}
       </div>
@@ -101,13 +108,14 @@ export function BackupImportModal({
   onClose,
   onImport,
 }: BackupImportModalProps) {
+  const busy = actionLoading !== 'none'
   const importRunning = actionLoading === 'import-merge'
 
   return (
     <Modal
       open={open}
       onClose={() => {
-        if (actionLoading !== 'none') {
+        if (busy) {
           return
         }
         onClose()
@@ -115,16 +123,22 @@ export function BackupImportModal({
       title="导入备份"
       size="md"
       minHeight={importProgress ? '320px' : undefined}
-      closable={!importRunning}
+      closable={!busy}
       footer={(
         <>
-          <Button variant="secondary" onClick={onClose} disabled={importRunning}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              if (!busy) onClose()
+            }}
+            disabled={busy}
+          >
             取消
           </Button>
           <Button
             onClick={onImport}
-            loading={actionLoading === 'import-merge'}
-            disabled={actionLoading !== 'none' && actionLoading !== 'import-merge'}
+            loading={importRunning}
+            disabled={busy}
           >
             合并导入
           </Button>
@@ -138,7 +152,7 @@ export function BackupImportModal({
         )}
         {importRunning && (
           <p className="text-xs text-[var(--color-warning)]">
-            当前正在导入备份，弹窗不可关闭。若需中断，请直接关闭应用。
+            正在执行导入，请等待完成后再关闭窗口。
           </p>
         )}
       </div>

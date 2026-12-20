@@ -60,6 +60,10 @@ func (a *App) BackupS3Upload(input map[string]string) (map[string]interface{}, e
 }
 
 func (a *App) backupS3UploadLocked(input map[string]string) (map[string]interface{}, error) {
+	return a.backupS3UploadLockedWithOptions(input, backupExportOptions{})
+}
+
+func (a *App) backupS3UploadLockedWithOptions(input map[string]string, opts backupExportOptions) (map[string]interface{}, error) {
 	client, err := a.backupS3Client(input)
 	if err != nil {
 		return nil, err
@@ -72,7 +76,7 @@ func (a *App) backupS3UploadLocked(input map[string]string) (map[string]interfac
 
 	fileName := fmt.Sprintf("ant-chrome-backup-%s.zip", time.Now().Format("20060102-150405.000000000"))
 	localPath := filepath.Join(temporaryRoot, fileName)
-	result, err := a.backupExportPackageToPath(localPath)
+	result, err := a.backupExportPackageToPathWithOptions(localPath, opts)
 	if err != nil {
 		return nil, err
 	}

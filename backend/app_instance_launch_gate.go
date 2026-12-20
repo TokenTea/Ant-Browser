@@ -13,6 +13,15 @@ import (
 //
 // 占用计数统计"经本闸门获准启动或已恢复的运行实例"；释放统一挂在
 // markProfileStoppedLocked（全部停止路径的总汇：手动停止/状态巡检/备份恢复/关机）。
+type instanceLaunchGateEvent struct {
+	Name string
+	Data map[string]interface{}
+}
+
+var launchGateEmitEvent = func(a *App, eventName string, payload map[string]interface{}) {
+	a.emitRuntimeEvent(eventName, payload)
+}
+
 type instanceLaunchGate struct {
 	mu        sync.Mutex
 	admitted  map[string]int  // profileId -> 获准占用槽位（恒为 1）
@@ -208,7 +217,12 @@ func (a *App) acquireInstanceLaunchSlotWithCommit(profileId string) (release fun
 				gate.waiting--
 			}
 			gate.mu.Unlock()
-			a.emitRuntimeEvent("instance:launch:admitted", map[string]interface{}{"profileId": profileId})
+			if queued {
+				launchGateEmitEvent(a, "instance:launch:admitted", map[string]interface{}{
+					"profileId": profileId,
+					"queued":    true,
+				})
+			}
 			rel, com := newHandle()
 			return rel, com, queued
 		}
@@ -218,7 +232,7 @@ func (a *App) acquireInstanceLaunchSlotWithCommit(profileId string) (release fun
 			gate.waiting++
 			position := gate.waiting
 			gate.mu.Unlock()
-			a.emitRuntimeEvent("instance:launch:queued", map[string]interface{}{
+			launchGateEmitEvent(a, "instance:launch:queued", map[string]interface{}{
 				"profileId": profileId,
 				"position":  position,
 				"limit":     limit,

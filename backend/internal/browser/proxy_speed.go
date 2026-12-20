@@ -253,6 +253,9 @@ func (s *ProxySpeedScheduler) tickInterval() time.Duration {
 	if intervalFn != nil && dao != nil {
 		if proxies, err := dao.List(); err == nil {
 			for _, proxy := range proxies {
+				if isDirectProxyRecord(proxy) {
+					continue
+				}
 				if custom := intervalFn(proxy); custom > 0 && custom < tick {
 					tick = custom
 				}
@@ -318,7 +321,7 @@ func (s *ProxySpeedScheduler) runAll() {
 	checkedAt := time.Now()
 	for _, p := range proxies {
 		// 跳过直连（无意义测速）
-		if p.ProxyConfig == "direct://" {
+		if isDirectProxyRecord(p) {
 			continue
 		}
 		nextInterval := s.interval
@@ -380,6 +383,9 @@ dispatchLoop:
 		default:
 		}
 		p := job.proxy
+		if isDirectProxyRecord(p) {
+			continue
+		}
 		wg.Add(1)
 		select {
 		case sem <- struct{}{}:

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { create } from 'zustand'
 import { Link } from 'react-router-dom'
@@ -96,17 +96,63 @@ function ToastItem({ toast: t }: { toast: Toast }) {
   const exitDuration = TOAST_EXIT_DURATIONS[t.type]
   const exitAnimation = t.type === 'success' ? 'animate-toast-success-out' : 'animate-toast-out'
   const [leaving, setLeaving] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const remainingMsRef = useRef(duration)
+  const startedAtRef = useRef<number | null>(null)
+  const timerRef = useRef<number | null>(null)
 
   const startExit = useCallback(() => {
     setLeaving(true)
   }, [])
 
   useEffect(() => {
-    if (duration <= 0) return
+    remainingMsRef.current = duration
+    startedAtRef.current = null
+  }, [duration, t.id])
 
-    const timer = window.setTimeout(startExit, duration)
-    return () => window.clearTimeout(timer)
-  }, [duration, startExit])
+  const paused = hovered || focused
+
+  useEffect(() => {
+    if (duration <= 0 || leaving) return
+    if (paused) {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      if (startedAtRef.current !== null) {
+        const elapsed = Date.now() - startedAtRef.current
+        remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed)
+        startedAtRef.current = null
+      }
+      return
+    }
+
+    if (remainingMsRef.current <= 0) {
+      startExit()
+      return
+    }
+
+    startedAtRef.current = Date.now()
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      startedAtRef.current = null
+      remainingMsRef.current = 0
+      startExit()
+    }, remainingMsRef.current)
+
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      if (startedAtRef.current !== null) {
+        const elapsed = Date.now() - startedAtRef.current
+        remainingMsRef.current = Math.max(0, remainingMsRef.current - elapsed)
+        startedAtRef.current = null
+      }
+    }
+  }, [duration, leaving, paused, startExit])
 
   useEffect(() => {
     if (!leaving) return
@@ -115,31 +161,32 @@ function ToastItem({ toast: t }: { toast: Toast }) {
   }, [exitDuration, leaving, removeToast, t.id])
 
   const isCritical = t.type === 'error' || t.type === 'warning'
-  const isError = t.type === 'error'
   const toneClass = `toast-${t.type}`
-  const titleClass = isError
-    ? 'font-bold text-[var(--color-error)]'
-    : 'font-semibold text-[var(--color-text-primary)]'
-  const iconSizeClass = isCritical ? 'h-9 w-9' : 'h-8 w-8'
 
   return (
     <div
       role={isCritical ? 'alert' : 'status'}
       aria-live={isCritical ? 'assertive' : 'polite'}
       aria-atomic="true"
-      className={`toast-card pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-lg border px-4 py-3 ${toneClass} ${leaving ? exitAnimation : 'animate-toast-in'}`}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setFocused(false)
+        }
+      }}
+      className={`toast-card pointer-events-auto relative flex w-full items-start gap-2.5 overflow-hidden rounded-[8px] border px-3.5 py-2.5 ${toneClass} ${leaving ? exitAnimation : 'animate-toast-in'}`}
     >
-      <span className={`mt-0.5 flex shrink-0 items-center justify-center rounded-lg ${iconSizeClass} ${visual.iconBackground}`}>
-        <Icon className={`h-5 w-5 ${visual.iconClass}`} />
-      </span>
+      <Icon className={`mt-[2px] h-4 w-4 shrink-0 ${visual.iconClass}`} aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className={`text-sm leading-5 ${titleClass}`}>{t.title}</p>
-        <NotificationMessage message={t.message} className='mt-0.5 text-[var(--color-text-secondary)]' compact />
+        <p className="text-[13px] font-semibold leading-5 text-[var(--color-text-primary)]">{t.title}</p>
+        <NotificationMessage message={t.message} className="mt-0.5 text-[12.5px] leading-[18px] text-[var(--color-text-secondary)]" compact />
         {t.action?.type === 'navigate' && (
           <Link
             to={t.action.path}
             onClick={() => startExit()}
-            className="mt-3 inline-flex cursor-pointer items-center rounded-md border border-[var(--color-border-strong)] bg-[var(--color-bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-muted)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-1"
+            className="mt-2 inline-flex cursor-pointer items-center rounded-[5px] border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-info)] focus-visible:ring-offset-1"
           >
             {t.action.label}
           </Link>
@@ -149,9 +196,9 @@ function ToastItem({ toast: t }: { toast: Toast }) {
         type="button"
         onClick={() => startExit()}
         aria-label="关闭通知"
-        className="-mr-1 -mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
+        className="-mr-1 -mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-[5px] text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
       >
-        <X className="h-4 w-4" />
+        <X className="h-3.5 w-3.5" />
       </button>
     </div>
   )
@@ -161,8 +208,8 @@ export function ToastContainer() {
   const toasts = useToastStore((state) => state.toasts)
 
   return (
-    <div className="pointer-events-none fixed right-3 top-3 z-[10000] flex max-h-[calc(100vh-1.5rem)] w-[min(480px,calc(100vw-1.5rem))] flex-col gap-3 overflow-y-auto overscroll-contain sm:right-4 sm:top-4 sm:w-[min(480px,calc(100vw-2rem))]">
-      {[...toasts].reverse().map((t) => (
+    <div className="pointer-events-none fixed bottom-3 right-3 z-[10000] flex max-h-[calc(100vh-1.5rem)] w-[min(372px,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto overscroll-contain sm:bottom-4 sm:right-4 sm:w-[min(372px,calc(100vw-2rem))]">
+      {toasts.map((t) => (
         <ToastItem key={t.id} toast={t} />
       ))}
     </div>

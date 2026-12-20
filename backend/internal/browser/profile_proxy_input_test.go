@@ -5,12 +5,28 @@ import (
 	"testing"
 )
 
-func TestResolveProfileProxyInputDynamicDropsFixedBinding(t *testing.T) {
+func TestResolveProfileProxyInputDynamicRejectsFixedBinding(t *testing.T) {
+	manager := NewManager(config.DefaultConfig(), "")
+	if _, err := manager.resolveProfileProxyInput(ProfileInput{
+		ProxyMode:      ProxyModeDynamic,
+		ProxyId:        "fixed-proxy",
+		ProxyGroupName: "  mobile  ",
+	}); err == nil {
+		t.Fatal("expected error when ProxyModeDynamic is combined with non-empty ProxyId")
+	}
+	if _, err := manager.resolveProfileProxyInput(ProfileInput{
+		ProxyMode:      ProxyModeDynamic,
+		ProxyConfig:    "http://127.0.0.1:8080",
+		ProxyGroupName: "  mobile  ",
+	}); err == nil {
+		t.Fatal("expected error when ProxyModeDynamic is combined with non-empty ProxyConfig")
+	}
+}
+
+func TestResolveProfileProxyInputDynamicAllowsGroupOnly(t *testing.T) {
 	manager := NewManager(config.DefaultConfig(), "")
 	resolved, err := manager.resolveProfileProxyInput(ProfileInput{
 		ProxyMode:      ProxyModeDynamic,
-		ProxyId:        "fixed-proxy",
-		ProxyConfig:    "http://127.0.0.1:8080",
 		ProxyGroupName: "  mobile  ",
 	})
 	if err != nil {
@@ -192,5 +208,52 @@ func TestApplyDefaultsRebindsBySnapshotAndReportsNotice(t *testing.T) {
 	}
 	if notice == "" {
 		t.Fatal("自动重关联必须给出可见提示")
+	}
+}
+
+func TestManagerCreateAndUpdateRejectDynamicWithFixedBinding(t *testing.T) {
+	manager := NewManager(config.DefaultConfig(), t.TempDir())
+	manager.Config.Browser.Proxies = []config.BrowserProxy{
+		{ProxyId: "px-1", ProxyName: "Node 1", ProxyConfig: "http://127.0.0.1:8080"},
+	}
+
+	if _, err := manager.Create(ProfileInput{
+		ProfileName:    "dyn-bad-id",
+		ProxyMode:      "DYNAMIC",
+		ProxyId:        "__direct__",
+		ProxyGroupName: "US",
+	}); err == nil {
+		t.Fatal("Create should reject dynamic proxy mode with fixed proxyId")
+	}
+
+	if _, err := manager.Create(ProfileInput{
+		ProfileName:    "dyn-bad-cfg",
+		ProxyMode:      ProxyModeDynamic,
+		ProxyConfig:    "http://127.0.0.1:8080",
+		ProxyGroupName: "US",
+	}); err == nil {
+		t.Fatal("Create should reject dynamic proxy mode with proxyConfig")
+	}
+
+	created, err := manager.Create(ProfileInput{
+		ProfileName:    "dyn-ok",
+		ProxyMode:      ProxyModeDynamic,
+		ProxyGroupName: "US",
+	})
+	if err != nil {
+		t.Fatalf("Create valid dynamic profile failed: %v", err)
+	}
+
+	if _, err := manager.Update(created.ProfileId, ProfileInput{
+		ProfileName:    "dyn-ok",
+		UserDataDir:    created.UserDataDir,
+		ProxyMode:      ProxyModeDynamic,
+		ProxyId:        "px-1",
+		ProxyGroupName: "US",
+	}); err == nil {
+		t.Fatal("Update should reject dynamic proxy mode with fixed proxyId")
+	}
+	if manager.Profiles[created.ProfileId].ProxyId != "" || manager.Profiles[created.ProfileId].ProxyMode != ProxyModeDynamic {
+		t.Fatalf("Update mutated profile on rejection: %#v", manager.Profiles[created.ProfileId])
 	}
 }

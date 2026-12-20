@@ -106,8 +106,8 @@ export function BrowserProfileCopyForm({
               onChange={() => setMode('auto_fingerprint')}
             />
             <span className="min-w-0">
-              <span className="block text-sm font-medium text-[var(--color-text-primary)]">自动化指纹</span>
-              <span className="block text-xs text-[var(--color-text-muted)]">按勾选项自动处理</span>
+              <span className="block text-sm font-medium text-[var(--color-text-primary)]">一键随机指纹（防关联）</span>
+              <span className="block text-xs text-[var(--color-text-muted)]">按勾选维度重新随机化对应参数</span>
             </span>
           </label>
         </div>
@@ -117,7 +117,7 @@ export function BrowserProfileCopyForm({
             <FormItem
               label={
                 <span className="flex items-center justify-between gap-3">
-                  <span>自动化哪些指纹<span className="ml-0.5 text-[var(--color-error)]">*</span></span>
+                  <span>选择需重新随机化的指纹维度<span className="ml-0.5 text-[var(--color-error)]">*</span></span>
                   <span className="text-xs font-normal text-[var(--color-text-muted)]">已选 {selectedAutomationCount} 项</span>
                 </span>
               }

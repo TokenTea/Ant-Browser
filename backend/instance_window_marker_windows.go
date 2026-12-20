@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	swShow             = 5
+	swRestore          = 9
 	wmSetIcon          = 0x0080
 	iconSmall          = 0
 	iconBig            = 1
@@ -53,15 +55,23 @@ const (
 )
 
 var (
-	user32WindowMarker  = windows.NewLazySystemDLL("user32.dll")
-	gdi32WindowMarker   = windows.NewLazySystemDLL("gdi32.dll")
-	shell32WindowMarker = windows.NewLazySystemDLL("shell32.dll")
-	ole32WindowMarker   = windows.NewLazySystemDLL("ole32.dll")
+	user32WindowMarker   = windows.NewLazySystemDLL("user32.dll")
+	gdi32WindowMarker    = windows.NewLazySystemDLL("gdi32.dll")
+	shell32WindowMarker  = windows.NewLazySystemDLL("shell32.dll")
+	ole32WindowMarker    = windows.NewLazySystemDLL("ole32.dll")
+	kernel32WindowMarker = windows.NewLazySystemDLL("kernel32.dll")
 
 	procEnumWindowsMarker              = user32WindowMarker.NewProc("EnumWindows")
 	procGetWindowThreadProcessIDMarker = user32WindowMarker.NewProc("GetWindowThreadProcessId")
 	procIsWindowVisibleMarker          = user32WindowMarker.NewProc("IsWindowVisible")
 	procIsIconicMarker                 = user32WindowMarker.NewProc("IsIconic")
+	procShowWindowMarker               = user32WindowMarker.NewProc("ShowWindow")
+	procGetForegroundWindowMarker      = user32WindowMarker.NewProc("GetForegroundWindow")
+	procAttachThreadInputMarker        = user32WindowMarker.NewProc("AttachThreadInput")
+	procBringWindowToTopMarker         = user32WindowMarker.NewProc("BringWindowToTop")
+	procSetForegroundWindowMarker      = user32WindowMarker.NewProc("SetForegroundWindow")
+	procSwitchToThisWindowMarker       = user32WindowMarker.NewProc("SwitchToThisWindow")
+	procGetCurrentThreadIDMarker       = kernel32WindowMarker.NewProc("GetCurrentThreadId")
 	procGetWindowMarker                = user32WindowMarker.NewProc("GetWindow")
 	procGetWindowTextLengthMarker      = user32WindowMarker.NewProc("GetWindowTextLengthW")
 	procGetWindowTextMarker            = user32WindowMarker.NewProc("GetWindowTextW")
@@ -197,6 +207,104 @@ type profileWindowMarkerWindow struct {
 
 func profileWindowMarkerSupported() bool {
 	return true
+}
+
+var (
+	findProfileWindowsForBringToFrontFn = findProfileWindowsForBringToFront
+	isWindowIconicMarkerFn              = func(hwnd uintptr) bool {
+		ret, _, _ := procIsIconicMarker.Call(hwnd)
+		return ret != 0
+	}
+	showWindowMarkerFn = func(hwnd uintptr, cmdShow int32) bool {
+		ret, _, _ := procShowWindowMarker.Call(hwnd, uintptr(cmdShow))
+		return ret != 0
+	}
+	getForegroundWindowMarkerFn = func() uintptr {
+		ret, _, _ := procGetForegroundWindowMarker.Call()
+		return ret
+	}
+	getWindowThreadIDMarkerFn = func(hwnd uintptr) uint32 {
+		if hwnd == 0 {
+			return 0
+		}
+		threadID, _, _ := procGetWindowThreadProcessIDMarker.Call(hwnd, 0)
+		return uint32(threadID)
+	}
+	getCurrentThreadIDMarkerFn = func() uint32 {
+		threadID, _, _ := procGetCurrentThreadIDMarker.Call()
+		return uint32(threadID)
+	}
+	attachThreadInputMarkerFn = func(idAttach uint32, idAttachTo uint32, attach bool) bool {
+		var flag uintptr
+		if attach {
+			flag = 1
+		}
+		ret, _, _ := procAttachThreadInputMarker.Call(uintptr(idAttach), uintptr(idAttachTo), flag)
+		return ret != 0
+	}
+	bringWindowToTopMarkerFn = func(hwnd uintptr) bool {
+		ret, _, _ := procBringWindowToTopMarker.Call(hwnd)
+		return ret != 0
+	}
+	setForegroundWindowMarkerFn = func(hwnd uintptr) bool {
+		ret, _, _ := procSetForegroundWindowMarker.Call(hwnd)
+		return ret != 0
+	}
+	switchToThisWindowMarkerFn = func(hwnd uintptr, altTab bool) {
+		var flag uintptr
+		if altTab {
+			flag = 1
+		}
+		procSwitchToThisWindowMarker.Call(hwnd, flag)
+	}
+)
+
+func findProfileWindowsForBringToFront(target profileWindowMarkerTarget) []profileWindowMarkerWindow {
+	var pidWindows []profileWindowMarkerWindow
+	if target.pid > 0 {
+		pidWindows = findTopLevelWindowsForProfileMarker(uint32(target.pid))
+	}
+	if len(pidWindows) > 0 {
+		return pidWindows
+	}
+	return findTopLevelWindowsForProfileMarkerByUserData(target)
+}
+
+func bringProfileWindowToFrontOS(target profileWindowMarkerTarget) (bool, error) {
+	candidates := findProfileWindowsForBringToFrontFn(target)
+	if len(candidates) == 0 {
+		return false, nil
+	}
+	hwnd := candidates[0].hwnd
+	if hwnd == 0 {
+		return false, nil
+	}
+
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	if isWindowIconicMarkerFn(hwnd) {
+		showWindowMarkerFn(hwnd, swRestore)
+	} else {
+		showWindowMarkerFn(hwnd, swShow)
+	}
+
+	fgHwnd := getForegroundWindowMarkerFn()
+	if fgHwnd != hwnd {
+		fgThread := getWindowThreadIDMarkerFn(fgHwnd)
+		curThread := getCurrentThreadIDMarkerFn()
+		if fgThread != 0 && curThread != 0 && fgThread != curThread {
+			if attachThreadInputMarkerFn(curThread, fgThread, true) {
+				defer attachThreadInputMarkerFn(curThread, fgThread, false)
+			}
+		}
+	}
+
+	bringWindowToTopMarkerFn(hwnd)
+	if !setForegroundWindowMarkerFn(hwnd) {
+		switchToThisWindowMarkerFn(hwnd, true)
+	}
+	return true, nil
 }
 
 func runProfileWindowMarker(app *App, marker *profileWindowMarker) {

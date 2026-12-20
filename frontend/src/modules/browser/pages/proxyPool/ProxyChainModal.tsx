@@ -19,6 +19,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react'
 import { Badge, Button, Combobox, FormItem, Input, Modal, OverlayScrollArea, Select, toast } from '../../../../shared/components'
 import type { BrowserProxy } from '../../types'
+import { isDirectProxyConfig } from '../../utils/proxyStatusDisplay'
 import { buildChainProxyConfig, isChainProxyConfig, parseChainHopIds, parseProxyInfo } from './helpers'
 
 interface ProxyChainModalProps {
@@ -55,7 +56,7 @@ function SortableHopItem({
     transform: CSS.Transform.toString(transform),
     transition,
   }
-  const missing = !proxy || proxy.proxyConfig.trim() === 'direct://' || isChainProxyConfig(proxy.proxyConfig)
+  const missing = !proxy || isDirectProxyConfig(proxy.proxyId, proxy.proxyConfig) || isChainProxyConfig(proxy.proxyConfig)
   const info = proxy ? parseProxyInfo(proxy.proxyConfig) : { type: '-', server: '-', port: 0 }
   const roleLabel = index === 0 ? '入口' : index === total - 1 ? '出口' : `中继 ${index}`
 
@@ -162,7 +163,7 @@ export function ProxyChainModal({
     () =>
       proxies.filter((proxy) => {
         const cfg = proxy.proxyConfig.trim()
-        if (!proxy.proxyId || cfg === 'direct://' || isChainProxyConfig(cfg)) return false
+        if (!proxy.proxyId || isDirectProxyConfig(proxy.proxyId, cfg) || isChainProxyConfig(cfg)) return false
         return !hopIds.includes(proxy.proxyId)
       }),
     [proxies, hopIds],
@@ -217,7 +218,7 @@ export function ProxyChainModal({
 
   const hasMissingHop = hopIds.some((id) => {
     const matched = proxyById.get(id)
-    return !matched || matched.proxyConfig.trim() === 'direct://' || isChainProxyConfig(matched.proxyConfig)
+    return !matched || isDirectProxyConfig(matched.proxyId, matched.proxyConfig) || isChainProxyConfig(matched.proxyConfig)
   })
 
   const handleSubmit = async () => {

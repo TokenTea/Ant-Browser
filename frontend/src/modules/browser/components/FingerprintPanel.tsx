@@ -15,7 +15,7 @@ import {
   serialize,
   validateFingerprintArgs,
 } from '../utils/fingerprintSerializer'
-import { FINGERPRINT_CAPABILITIES, FINGERPRINT_PERSONAS, capabilityModeLabel } from '../utils/fingerprintCapabilities'
+import { FINGERPRINT_PERSONAS } from '../utils/fingerprintCapabilities'
 
 interface FingerprintPanelProps {
   value: string[]
@@ -266,7 +266,7 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [advancedHelpOpen, setAdvancedHelpOpen] = useState(false)
   const [confirmSeedOpen, setConfirmSeedOpen] = useState(false)
-  const [capabilitiesOpen, setCapabilitiesOpen] = useState(false)
+  const [ignoredAliasOpen, setIgnoredAliasOpen] = useState(false)
 
   const valueKey = (value || []).map(item => item.trim()).join('\n')
 
@@ -343,59 +343,33 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
         </div>
       )}
 
-      <div className="p-3.5 rounded-[8px] bg-[var(--color-bg-elevated)] border border-[var(--color-border-muted)] space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-[var(--color-text-secondary)]">指纹种子</span>
-          <button
-            type="button"
-            className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:underline"
-            onClick={() => setConfirmSeedOpen(true)}
-          >
-            <RefreshCw className="w-3 h-3" />
-            重新生成
-          </button>
-        </div>
-        <Input value={config.seed ?? ''} onChange={e => update({ seed: e.target.value || undefined })} placeholder="留空则启动时按实例 ID 自动生成" />
-      </div>
-
-      <ConfirmModal
-        open={confirmSeedOpen}
-        onClose={() => setConfirmSeedOpen(false)}
-        onConfirm={() => update({ seed: randomFingerprintSeed() })}
-        title="重新生成指纹种子"
-        content="重新生成后，会影响当前内核支持的随机指纹项；具体生效范围以检测结果为准。确定继续？"
-        confirmText="确定重新生成"
-      />
-
-      <Modal
-        open={capabilitiesOpen}
-        onClose={() => setCapabilitiesOpen(false)}
-        title="指纹能力覆盖"
-        width="860px"
-        footer={<Button variant="secondary" onClick={() => setCapabilitiesOpen(false)}>关闭</Button>}
-      >
-        {(isAliasmode || isVanilla) && (
-          <div className="mb-3 rounded-[6px] border border-[var(--color-border-muted)] bg-[var(--color-bg-elevated)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
-            {isAliasmode
-              ? '当前实例绑定 Aliasmode 驱动：主要映射 --fingerprint、语言、时区、WebRTC UDP 与 GPU 透传，其余字段由种子自动推导；完整参数映射请点卡片右上角「?」查看内核能力表。'
-              : '当前实例绑定 Vanilla 原生模式：仅保留 --lang、--window-size 与标准 WebRTC IP 策略；完整剥离明细请点卡片右上角「?」查看内核能力表。'}
-          </div>
-        )}
-        <div className="rounded-lg border border-[var(--color-border)] overflow-hidden">
-          <div className="grid grid-cols-[120px_96px_minmax(0,1fr)] gap-3 px-3 py-2 text-xs font-medium text-[var(--color-text-muted)] border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)]">
-            <div>能力</div>
-            <div>模式</div>
-            <div>覆盖</div>
-          </div>
-          {FINGERPRINT_CAPABILITIES.map(item => (
-            <div key={item.id} className="grid grid-cols-[120px_96px_minmax(0,1fr)] gap-3 px-3 py-2 text-xs border-b last:border-b-0 border-[var(--color-border)]">
-              <div className="font-medium text-[var(--color-text-primary)]">{item.name}</div>
-              <div className="text-[var(--color-text-secondary)]">{capabilityModeLabel(item.mode)}</div>
-              <div className="text-[var(--color-text-muted)]">{item.coverage}</div>
+      {!isVanilla && (
+        <>
+          <div className="p-3.5 rounded-[8px] bg-[var(--color-bg-elevated)] border border-[var(--color-border-muted)] space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[var(--color-text-secondary)]">指纹种子</span>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-primary)] hover:underline"
+                onClick={() => setConfirmSeedOpen(true)}
+              >
+                <RefreshCw className="w-3 h-3" />
+                重新生成
+              </button>
             </div>
-          ))}
-        </div>
-      </Modal>
+            <Input value={config.seed ?? ''} onChange={e => update({ seed: e.target.value || undefined })} placeholder="留空则启动时按实例 ID 自动生成" />
+          </div>
+
+          <ConfirmModal
+            open={confirmSeedOpen}
+            onClose={() => setConfirmSeedOpen(false)}
+            onConfirm={() => update({ seed: randomFingerprintSeed() })}
+            title="重新生成指纹种子"
+            content="重新生成后，会影响当前内核支持的随机指纹项；具体生效范围以检测结果为准。确定继续？"
+            confirmText="确定重新生成"
+          />
+        </>
+      )}
 
       <Modal
         open={advancedHelpOpen}
@@ -420,40 +394,50 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
         </div>
       </Modal>
 
-      <FingerprintSection title="快速生成">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormItem label="快速预设">
-            <Select value="" onChange={e => handlePresetChange(e.target.value)} options={PRESET_OPTIONS} />
-          </FormItem>
+      {!isVanilla && (
+        <FingerprintSection
+          title="快速生成"
+          subtitle={isAliasmode ? 'Aliasmode 下应用预设仅生效种子、语言、时区、窗口大小与 WebRTC 策略' : undefined}
+        >
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <FormItem label="快速预设">
+              <Select value="" onChange={e => handlePresetChange(e.target.value)} options={PRESET_OPTIONS} />
+            </FormItem>
 
-          <FormItem label="高级画像">
-            <Select value="" onChange={e => handlePersonaChange(e.target.value)} options={PERSONA_OPTIONS} />
-          </FormItem>
-        </div>
-        <div className="flex justify-end">
-          <Button type="button" variant="secondary" size="sm" onClick={() => setCapabilitiesOpen(true)}>
-            查看能力覆盖
-          </Button>
-        </div>
-      </FingerprintSection>
+            <FormItem label="高级画像">
+              <Select value="" onChange={e => handlePersonaChange(e.target.value)} options={PERSONA_OPTIONS} />
+            </FormItem>
+          </div>
+        </FingerprintSection>
+      )}
 
       <FingerprintSection
         title="身份与定位"
-        subtitle={isAliasmode ? 'Aliasmode 下仅映射语言与时区，品牌/平台由种子自动推导' : undefined}
+        subtitle={
+          isAliasmode
+            ? 'Aliasmode 下仅映射语言与时区，品牌/平台由种子自动推导'
+            : isVanilla
+              ? 'Vanilla 原生模式仅保留语言设置；时区继承宿主机'
+              : undefined
+        }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormItem label="浏览器品牌">
-            <Select value={config.brand ?? ''} onChange={e => update({ brand: e.target.value || undefined })} options={BRAND_OPTIONS} />
-          </FormItem>
-          <FormItem label="品牌版本">
-            <EditableOptionInput value={config.brandVersion ?? ''} onChange={nextValue => update({ brandVersion: nextValue || undefined })} options={BRAND_VERSION_OPTIONS} placeholder="默认跟随内核" />
-          </FormItem>
-          <FormItem label="平台">
-            <Select value={config.platform ?? ''} onChange={e => update({ platform: e.target.value || undefined })} options={PLATFORM_OPTIONS} />
-          </FormItem>
-          <FormItem label="系统版本">
-            <EditableOptionInput value={config.platformVersion ?? ''} onChange={nextValue => update({ platformVersion: nextValue || undefined })} options={PLATFORM_VERSION_OPTIONS} placeholder="如 15.2.0" />
-          </FormItem>
+          {!isAliasmode && !isVanilla && (
+            <>
+              <FormItem label="浏览器品牌">
+                <Select value={config.brand ?? ''} onChange={e => update({ brand: e.target.value || undefined })} options={BRAND_OPTIONS} />
+              </FormItem>
+              <FormItem label="品牌版本">
+                <EditableOptionInput value={config.brandVersion ?? ''} onChange={nextValue => update({ brandVersion: nextValue || undefined })} options={BRAND_VERSION_OPTIONS} placeholder="默认跟随内核" />
+              </FormItem>
+              <FormItem label="平台">
+                <Select value={config.platform ?? ''} onChange={e => update({ platform: e.target.value || undefined })} options={PLATFORM_OPTIONS} />
+              </FormItem>
+              <FormItem label="系统版本">
+                <EditableOptionInput value={config.platformVersion ?? ''} onChange={nextValue => update({ platformVersion: nextValue || undefined })} options={PLATFORM_VERSION_OPTIONS} placeholder="如 15.2.0" />
+              </FormItem>
+            </>
+          )}
           <FormItem label="语言" hint={config.fingerprintLocale ? `当前包含显式 --fingerprint-locale=${config.fingerprintLocale}` : undefined}>
             <Select
               value={effectiveLang}
@@ -506,14 +490,16 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
               <Input value={config.customResolution ?? ''} onChange={e => update({ customResolution: e.target.value || undefined })} placeholder="1920,1080" />
             </FormItem>
           )}
-          <FormItem label="逻辑处理器数" hint="对应 navigator.hardwareConcurrency，不等同于 CPU 型号中的物理核心数；可直接输入 1 到 128 的整数">
-            <EditableOptionInput
-              value={config.hardwareConcurrency ?? ''}
-              onChange={nextValue => update({ hardwareConcurrency: nextValue || undefined })}
-              options={HARDWARE_CONCURRENCY_OPTIONS}
-              placeholder="如 16"
-            />
-          </FormItem>
+          {!isAliasmode && !isVanilla && (
+            <FormItem label="逻辑处理器数" hint="对应 navigator.hardwareConcurrency，不等同于 CPU 型号中的物理核心数；可直接输入 1 到 128 的整数">
+              <EditableOptionInput
+                value={config.hardwareConcurrency ?? ''}
+                onChange={nextValue => update({ hardwareConcurrency: nextValue || undefined })}
+                options={HARDWARE_CONCURRENCY_OPTIONS}
+                placeholder="如 16"
+              />
+            </FormItem>
+          )}
           <FormItem label="WebRTC 策略">
             <Select value={config.webrtcPolicy ?? ''} onChange={e => update({ webrtcPolicy: e.target.value || undefined })} options={WEBRTC_OPTIONS} />
           </FormItem>
@@ -532,45 +518,81 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
         </div>
       </FingerprintSection>
 
-      <FingerprintSection
-        title="兼容伪装"
-        subtitle={isAliasmode ? 'Aliasmode 驱动仅映射「禁用 GPU」为 --fingerprint-gpu-host 透传真实显卡' : isVanilla ? 'Vanilla 原生模式启动时剥离以下伪装开关' : undefined}
-      >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormItem label="Canvas 噪声" hint="默认不注入额外 Canvas 噪声开关，由 --fingerprint 种子统一派生；仅排障或特定站点需要时可显式开启">
-            <Select value={config.canvasNoise ?? ''} onChange={e => update({ canvasNoise: e.target.value || undefined })} options={NOISE_OPTIONS} />
-          </FormItem>
-          <FormItem label="ClientRects 噪声" hint="144+ 内核叠加 --fingerprint 会导致 getClientRects() 畸变，启动时会自动剥离，建议保持默认">
-            <Select value={config.clientRectsNoise ?? ''} onChange={e => update({ clientRectsNoise: e.target.value || undefined })} options={NOISE_OPTIONS} />
-            {config.clientRectsNoise === '1' && (
-              <p className="mt-1.5 text-xs text-[#92400E]">
-                当前已显式开启：144+ 内核叠加 --fingerprint 可能导致 getClientRects() 畸变，启动时会被自动剥离（仅 144 以下旧内核保留）。
-              </p>
-            )}
-          </FormItem>
-        </div>
+      {!isVanilla && (
+        <FingerprintSection
+          title="兼容伪装"
+          subtitle={isAliasmode ? 'Aliasmode 驱动仅映射「禁用 GPU」为 --fingerprint-gpu-host 透传真实显卡' : undefined}
+        >
+          {!isAliasmode && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormItem label="Canvas 噪声" hint="默认不注入额外 Canvas 噪声开关，由 --fingerprint 种子统一派生；仅排障或特定站点需要时可显式开启">
+                <Select value={config.canvasNoise ?? ''} onChange={e => update({ canvasNoise: e.target.value || undefined })} options={NOISE_OPTIONS} />
+              </FormItem>
+              <FormItem label="ClientRects 噪声" hint="144+ 内核叠加 --fingerprint 会导致 getClientRects() 畸变，启动时会自动剥离，建议保持默认">
+                <Select value={config.clientRectsNoise ?? ''} onChange={e => update({ clientRectsNoise: e.target.value || undefined })} options={NOISE_OPTIONS} />
+                {config.clientRectsNoise === '1' && (
+                  <p className="mt-1.5 text-xs text-[#92400E]">
+                    当前已显式开启：144+ 内核叠加 --fingerprint 可能导致 getClientRects() 畸变，启动时会被自动剥离（仅 144 以下旧内核保留）。
+                  </p>
+                )}
+              </FormItem>
+            </div>
+          )}
 
-        <div className="pt-2 border-t border-[var(--color-border-muted)] space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-[14px] font-medium text-[var(--color-text-primary)]">禁用某项伪装</div>
-            <div className="text-[12px] text-[var(--color-text-muted)]">关闭开关 = 保持伪装</div>
+          <div className={isAliasmode ? 'space-y-3' : 'pt-2 border-t border-[var(--color-border-muted)] space-y-3'}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-[14px] font-medium text-[var(--color-text-primary)]">
+                {isAliasmode ? 'GPU 真实显卡透传（--fingerprint-gpu-host）' : '禁用某项伪装'}
+              </div>
+              <div className="text-[12px] text-[var(--color-text-muted)]">关闭开关 = 保持伪装</div>
+            </div>
+            <p className="text-[12px] text-[var(--color-text-muted)]">
+              {isAliasmode
+                ? '独显物理机如遇 WebGL 与 WebGPU 厂商冲突或人机验证循环，可开启「禁用 GPU」透传宿主机真实显卡（Aliasmode 映射为 --fingerprint-gpu-host）。'
+                : <>独显物理机如遇 WebGL 与 WebGPU 厂商冲突或人机验证循环，可开启「禁用 GPU」（<code className="font-mono text-[var(--color-text-secondary)]">--disable-spoofing=gpu</code>）消除硬件矛盾。</>}
+            </p>
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {(isAliasmode ? SPOOFING_OPTIONS.filter((opt) => opt.value === 'gpu') : SPOOFING_OPTIONS).map(option => (
+                <label key={option.value} className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--color-border-muted)] bg-[var(--color-bg-elevated)] px-3 py-2 text-[13px] text-[var(--color-text-primary)]">
+                  <span className="truncate">禁用 {option.label}</span>
+                  <Switch
+                    checked={(config.disableSpoofing ?? []).includes(option.value)}
+                    onChange={checked => toggleDisableSpoofing(option.value, checked)}
+                  />
+                </label>
+              ))}
+            </div>
           </div>
-          <p className="text-[12px] text-[var(--color-text-muted)]">
-            独显物理机如遇 WebGL 与 WebGPU 厂商冲突或人机验证循环，可开启「禁用 GPU」（<code className="font-mono text-[var(--color-text-secondary)]">--disable-spoofing=gpu</code>）消除硬件矛盾。
-          </p>
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {SPOOFING_OPTIONS.map(option => (
-              <label key={option.value} className="flex items-center justify-between gap-2 rounded-[6px] border border-[var(--color-border-muted)] bg-[var(--color-bg-elevated)] px-3 py-2 text-[13px] text-[var(--color-text-primary)]">
-                <span className="truncate">禁用 {option.label}</span>
-                <Switch
-                  checked={(config.disableSpoofing ?? []).includes(option.value)}
-                  onChange={checked => toggleDisableSpoofing(option.value, checked)}
-                />
-              </label>
-            ))}
-          </div>
+        </FingerprintSection>
+      )}
+
+      {isAliasmode && (
+        <div className="rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)]">
+          <button
+            type="button"
+            aria-expanded={ignoredAliasOpen}
+            onClick={() => setIgnoredAliasOpen((prev) => !prev)}
+            className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left text-[13px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] transition-colors"
+          >
+            <span className="font-medium">当前内核不支持的扩展参数（已被 Aliasmode 内核忽略）</span>
+            {ignoredAliasOpen ? <ChevronUp className="w-4 h-4 shrink-0" /> : <ChevronDown className="w-4 h-4 shrink-0" />}
+          </button>
+          {ignoredAliasOpen && (
+            <div className="border-t border-[var(--color-border-muted)] px-3.5 py-3 text-[12px] text-[var(--color-text-muted)] space-y-2">
+              <p>Aliasmode 驱动由统一指纹种子直接派生浏览器身份、硬件并发与渲染特征，以下参数即使历史配置中保留，启动时也会被驱动忽略（只读展示）：</p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 font-mono-data text-[12px]">
+                <div>浏览器品牌：{config.brand || '（未设置，内核自动）'}</div>
+                <div>品牌版本：{config.brandVersion || '（未设置，内核自动）'}</div>
+                <div>系统平台：{config.platform || '（未设置，内核自动）'}</div>
+                <div>系统版本：{config.platformVersion || '（未设置，内核自动）'}</div>
+                <div>逻辑处理器数：{config.hardwareConcurrency || '（未设置，内核自动）'}</div>
+                <div>Canvas / ClientRects 噪声：{config.canvasNoise || config.clientRectsNoise ? `canvas=${config.canvasNoise || '-'}, clientRects=${config.clientRectsNoise || '-'}` : '（未设置，由种子派生）'}</div>
+                <div>非 GPU 排除项：{(config.disableSpoofing || []).filter((item) => item !== 'gpu').join(', ') || '（无）'}</div>
+              </div>
+            </div>
+          )}
         </div>
-      </FingerprintSection>
+      )}
 
       <div className="pt-4 border-t border-[var(--color-border-muted)]">
         <div className="flex items-center justify-between py-1 text-[14px] text-[var(--color-text-primary)]">

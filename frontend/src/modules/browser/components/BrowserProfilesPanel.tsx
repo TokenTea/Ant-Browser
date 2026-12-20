@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Copy, Download, FolderOpen, Inbox, Key, Link2, Loader2, MoreHorizontal, Play, Plus, Puzzle, Repeat2, RotateCcw, Settings, Square, Trash2, Wifi } from 'lucide-react'
+import { AppWindow, ArrowUpFromLine, Copy, FolderOpen, HeartPulse, Inbox, Key, Link2, Loader2, MoreHorizontal, Play, Plus, Puzzle, Repeat2, RotateCcw, Settings, Square, Trash2 } from 'lucide-react'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { formatLocalDateTime } from '../../../shared/utils/format'
 
@@ -21,17 +21,19 @@ import {
 } from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components/Table'
 
-import type { BrowserCore, BrowserProfile, BrowserProxy, ProxySpeedTestResult } from '../types'
+import type { BrowserCore, BrowserProfile, BrowserProxy, ProfileConsistencyReport, ProxySpeedTestResult } from '../types'
 import { testProxyConnectivity } from '../api'
 import { useProxySpeedFreshness } from '../proxySpeedFreshness'
 import { isProxySpeedResultFresh } from '../pages/proxyPool/storage'
 import { useProxySpeedStore } from '../proxySpeedStore'
 import { ensureProxySpeedListener, recordProxySpeedResult, testProxySpeedOnce } from '../proxySpeedService'
+import { formatLatencyLabel, getLatencyToneClass, isDirectProxyConfig, maskProxyUriOrConfig } from '../utils/proxyStatusDisplay'
 import { EventsOn } from '../../../wailsjs/runtime/runtime'
 import type { BrowserViewMode } from './BrowserListLayout'
+import type { BrowserSortOption } from './InstanceFilterBar'
 import { KeywordInlineRow } from './BrowserListWidgets'
 
-type ProfileStatusVariant = 'default' | 'success' | 'error' | 'warning' | 'info'
+type ProfileStatusVariant = 'default' | 'success' | 'error' | 'warning' | 'info' | 'stopped'
 
 interface ProfileStatus {
   variant: ProfileStatusVariant
@@ -52,7 +54,13 @@ function ProfileStatusIndicator({ status }: { status: ProfileStatus }) {
       aria-label={status.label}
       title={status.label}
     >
-      <span className={`h-2.5 w-2.5 rounded-full ${dotColor}`} />
+      {status.variant === 'info' ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-info)]" />
+      ) : status.variant === 'warning' ? (
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--color-warning)]" />
+      ) : (
+        <span className={`h-2.5 w-2.5 rounded-full ${dotColor}`} />
+      )}
     </span>
   )
 }
@@ -73,8 +81,10 @@ function ProfileWindowMarkerCode({ code }: { code: string }) {
 interface BrowserProfilesPanelProps {
   loading: boolean
   viewMode: BrowserViewMode
+  sortBy?: BrowserSortOption
   profiles: BrowserProfile[]
   proxies: BrowserProxy[]
+  consistencyMap?: Record<string, ProfileConsistencyReport>
   selectedIds: Set<string>
   resolveProfileCore: (profile: BrowserProfile) => BrowserCore | null
   getProfileCoreLabel: (profile: BrowserProfile) => string
@@ -88,6 +98,7 @@ interface BrowserProfilesPanelProps {
   onStart: (profileId: string) => void
   onStop: (profileId: string) => void
   onRestart: (profileId: string) => void
+  onBringToFront: (profileId: string) => void
   onOpenKeywords: (profile: BrowserProfile) => void
   onOpenExtensions: (profile: BrowserProfile) => void
   onOpenDataDir: (profile: BrowserProfile) => void
@@ -165,6 +176,9 @@ function formatProxyLabel(profile: BrowserProfile, proxy?: BrowserProxy): string
   if (isDynamicProfile(profile)) {
     return profile.proxyGroupName?.trim() ? `动态代理 · ${profile.proxyGroupName.trim()}` : '动态代理'
   }
+  if (isDirectProxyConfig(profile.proxyId, profile.proxyConfig)) {
+    return '直连（不走代理）'
+  }
   if (proxy?.proxyName) {
     return proxy.proxyName
   }
@@ -173,29 +187,25 @@ function formatProxyLabel(profile: BrowserProfile, proxy?: BrowserProxy): string
   }
   const customProxy = (profile.proxyConfig || '').trim()
   if (customProxy) {
-    return `自定义: ${customProxy}`
+    return `自定义: ${maskProxyUriOrConfig(customProxy)}`
   }
   return '-'
 }
 
-function ProxyLatency({ result }: { result?: ProxySpeedTestResult | null }) {
-  // 不渲染空白：没有可展示的结果时明确显示“未测速”，
-  // 失败显示“失败”，避免“数据凭空消失”的观感。
-  if (!result) {
-    return <span className="whitespace-nowrap shrink-0 text-[var(--color-text-muted)] text-xs">未测速</span>
+function ProxyLatency({ result, isDirect = false }: { result?: ProxySpeedTestResult | null; isDirect?: boolean }) {
+  if (isDirect) {
+    return <span className="whitespace-nowrap shrink-0 text-[var(--color-text-muted)] text-xs">不适用</span>
   }
-  if (!result.ok) {
-    return (
-      <span
-        className="whitespace-nowrap shrink-0 text-xs text-red-500"
-        title={result.error?.trim() || '测速失败'}
-      >
-        失败
-      </span>
-    )
-  }
-  const color = result.latencyMs < 200 ? 'text-[#059669]' : result.latencyMs < 500 ? 'text-[#D97706]' : 'text-[#DC2626]'
-  return <span className={`font-mono-data whitespace-nowrap shrink-0 text-xs font-medium ${color}`}>{result.latencyMs}ms</span>
+  const label = formatLatencyLabel(result?.latencyMs, result?.ok, false, result?.testedAt)
+  const toneClass = getLatencyToneClass(result?.latencyMs, result?.ok, false)
+  return (
+    <span
+      className={`font-mono-data whitespace-nowrap shrink-0 text-xs font-medium ${toneClass}`}
+      title={result && !result.ok ? (result.error?.trim() || '不可用') : undefined}
+    >
+      {label}
+    </span>
+  )
 }
 
 const ProxyInlineActions = memo(function ProxyInlineActions({
@@ -219,11 +229,12 @@ const ProxyInlineActions = memo(function ProxyInlineActions({
 }) {
   const [testing, setTesting] = useState(false)
   const isDynamic = isDynamicProfile(profile)
+  const isDirect = !isDynamic && isDirectProxyConfig(profile.proxyId, profile.proxyConfig)
   const speedTargetProxy = isDynamic ? dynamicProxy : proxy
-  const customSpeedProxyId = !isDynamic && !profile.proxyId && profile.proxyConfig.trim()
+  const customSpeedProxyId = !isDynamic && !isDirect && !profile.proxyId && profile.proxyConfig.trim()
     ? `__custom__:${profile.profileId}`
     : ''
-  const speedTargetProxyId = (speedTargetProxy?.proxyId || profile.proxyId || customSpeedProxyId).trim()
+  const speedTargetProxyId = isDirect ? '' : (speedTargetProxy?.proxyId || profile.proxyId || customSpeedProxyId).trim()
   const speedTargetKey = normalizeProxyKey(speedTargetProxyId)
   // 细粒度订阅当前实例所绑定代理的测速条目，避免其他节点测速触发全表所有行重渲染。
   const matchedSpeedResult = useProxySpeedStore((state) => {
@@ -233,12 +244,12 @@ const ProxyInlineActions = memo(function ProxyInlineActions({
     return Object.values(state.results).find((result) => normalizeProxyKey(result.proxyId) === speedTargetKey)
   })
   const displayResult = useMemo(() => {
-    if (!matchedSpeedResult) return null
+    if (isDirect || !matchedSpeedResult) return null
     if (!isProxySpeedResultFresh(matchedSpeedResult.testedAt, now, speedResultMaxAgeMs)) return null
     return matchedSpeedResult
-  }, [matchedSpeedResult, now, speedResultMaxAgeMs])
+  }, [isDirect, matchedSpeedResult, now, speedResultMaxAgeMs])
   const bindError = (profile.proxyBindError || '').trim()
-  const canTest = !bindError && (isDynamic
+  const canTest = !bindError && !isDirect && (isDynamic
     ? !!dynamicProxy
     : !!profile.proxyId || !!profile.proxyConfig.trim())
 
@@ -295,11 +306,13 @@ const ProxyInlineActions = memo(function ProxyInlineActions({
   const proxyTooltip = isChainProxy ? `代理链 · ${proxyLabel}` : proxyLabel
 
   return (
-    <div className={`inline-flex ${maxWidthClass} items-center gap-1.5 whitespace-nowrap text-xs`} title={proxyTooltip}>
+    <div className={`inline-flex ${maxWidthClass} items-center gap-1.5 whitespace-nowrap text-xs`}>
       {isChainProxy && <Link2 className="h-3 w-3 shrink-0 text-[var(--color-text-muted)]" aria-hidden="true" />}
-      <span className={`min-w-0 truncate ${bindError ? 'text-red-500' : 'text-[var(--color-text-primary)]'}`}>
-        {bindError ? '代理已失效' : proxyLabel}
-      </span>
+      <Tooltip content={proxyTooltip} side="top" className="max-w-[380px] break-words">
+        <span className={`min-w-0 truncate ${bindError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-primary)]'}`}>
+          {bindError ? '代理已失效' : proxyLabel}
+        </span>
+      </Tooltip>
       <Tooltip content={isBusy ? '实例操作中，暂不可切换代理' : '切换代理'} side="top">
         <button
           type="button"
@@ -311,23 +324,60 @@ const ProxyInlineActions = memo(function ProxyInlineActions({
           <Repeat2 className="h-3.5 w-3.5" />
         </button>
       </Tooltip>
-      <Tooltip content={canTest ? (isDynamic ? '测速当前动态代理候选' : '测速') : (isDynamic ? '暂无有效动态代理候选' : '无可测速代理')} side="top">
+      <Tooltip
+        content={
+          isDirect
+            ? '直连模式无需测速'
+            : canTest
+              ? (isDynamic ? '测速当前动态代理候选' : '测速')
+              : (isDynamic ? '暂无有效动态代理候选' : '无可测速代理')
+        }
+        side="top"
+      >
         <button
           type="button"
-          aria-label={canTest ? (isDynamic ? '测速当前动态代理候选' : '测速') : (isDynamic ? '暂无有效动态代理候选' : '无可测速代理')}
+          aria-label={
+            isDirect
+              ? '直连模式无需测速'
+              : canTest
+                ? (isDynamic ? '测速当前动态代理候选' : '测速')
+                : (isDynamic ? '暂无有效动态代理候选' : '无可测速代理')
+          }
           className="shrink-0 rounded-[4px] p-0.5 text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-40"
           disabled={testing || !canTest}
           onClick={handleTest}
         >
-          {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wifi className="h-3.5 w-3.5" />}
+          {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <HeartPulse className="h-3.5 w-3.5" />}
         </button>
       </Tooltip>
       {bindError
-        ? <span className="text-xs text-red-500">需重选</span>
-        : <ProxyLatency result={displayResult} />}
+        ? <span className="text-xs text-[var(--color-error)]">需重选</span>
+        : <ProxyLatency result={displayResult} isDirect={isDirect} />}
     </div>
   )
 })
+
+function ConsistencyBadge({
+  profileId,
+  report,
+}: {
+  profileId: string
+  report?: ProfileConsistencyReport
+}) {
+  if (!report || (report.level !== 'warn' && report.level !== 'error')) {
+    return null
+  }
+  const tooltipText = report.issues?.length ? report.issues.join('；') : (report.summary || '存在防关联风险')
+  return (
+    <Tooltip content={tooltipText} side="top">
+      <Link to={`/browser/edit/${profileId}`} className="inline-flex shrink-0">
+        <Badge variant={report.level === 'error' ? 'error' : 'warning'} size="sm">
+          {report.issues?.length || 1} 项风险
+        </Badge>
+      </Link>
+    </Tooltip>
+  )
+}
 
 function ProfileMoreActions({
   disabled,
@@ -348,7 +398,7 @@ function ProfileMoreActions({
     <DropdownMenu>
       <Tooltip content="更多操作" side="top" disabledWrapper={disabled}>
         <DropdownMenuTrigger asChild>
-          <Button type="button" size="icon-sm" variant="ghost" aria-label="更多操作" disabled={disabled}>
+          <Button type="button" size="icon-sm" variant="ghost" aria-label="更多操作" disabled={disabled} className="h-7 w-7">
             <MoreHorizontal className="w-4 h-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -372,7 +422,7 @@ function ProfileMoreActions({
           <span>数据目录</span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={onExport}>
-          <Download className="w-4 h-4 text-[var(--color-text-muted)]" />
+          <ArrowUpFromLine className="w-4 h-4 text-[var(--color-text-muted)]" />
           <span>导出</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -384,9 +434,11 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   profile,
   proxy,
   dynamicProxy,
+  consistencyReport,
   isSelected,
   status,
   coreLabel,
+  sortBy = 'created_desc',
   isStarting,
   isStopping,
   isBusy,
@@ -394,6 +446,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   onStart,
   onStop,
   onRestart,
+  onBringToFront,
   onOpenKeywords,
   onOpenExtensions,
   onOpenCopy,
@@ -405,9 +458,11 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   profile: BrowserProfile
   proxy: BrowserProxy | undefined
   dynamicProxy?: BrowserProxy
+  consistencyReport?: ProfileConsistencyReport
   isSelected: boolean
   status: ProfileStatus
   coreLabel: string
+  sortBy?: BrowserSortOption
   isStarting: boolean
   isStopping: boolean
   isBusy: boolean
@@ -415,6 +470,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   onStart: (profileId: string) => void
   onStop: (profileId: string) => void
   onRestart: (profileId: string) => void
+  onBringToFront: (profileId: string) => void
   onOpenKeywords: (profile: BrowserProfile) => void
   onOpenExtensions: (profile: BrowserProfile) => void
   onOpenCopy: (profile: BrowserProfile) => void
@@ -425,6 +481,12 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
 }) {
   const markerCode = profile.running ? (profile.windowMarkerCode || '').trim().toUpperCase() : ''
   const identitySummary = extractProfileIdentitySummary(profile.fingerprintArgs)
+  const isLastStartSort = sortBy === 'last_start_desc'
+  const timeTooltip = `上次启动：${profile.lastStartAt ? formatTime(profile.lastStartAt) : '未启动'}\n上次更新：${formatTime(profile.updatedAt)}`
+  const timeDisplay = isLastStartSort
+    ? (profile.lastStartAt ? formatTime(profile.lastStartAt) : '未启动')
+    : formatTime(profile.updatedAt)
+  const isMutedUnstarted = isLastStartSort && !profile.lastStartAt
 
   return (
     <div
@@ -441,9 +503,11 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
                 checked={isSelected}
                 onChange={() => onToggleSelect(profile.profileId)}
               />
-              <Link className="text-[var(--color-text-primary)] font-semibold text-[14px] hover:text-[#2563EB] transition-colors truncate max-w-[240px]" to={`/browser/detail/${profile.profileId}`}>
-                {profile.profileName}
-              </Link>
+              <Tooltip content={profile.profileName} side="top" className="max-w-[380px] break-words">
+                <Link className="text-[var(--color-text-primary)] font-semibold text-[14px] hover:text-[#2563EB] transition-colors truncate max-w-[240px]" to={`/browser/detail/${profile.profileId}`}>
+                  {profile.profileName}
+                </Link>
+              </Tooltip>
               {profile.tags && profile.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1">
                   {profile.tags.map(tag => <Badge variant="default" key={tag}>{tag}</Badge>)}
@@ -451,13 +515,16 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
               )}
             </div>
             {identitySummary && (
-              <div className="mt-1 pl-6 font-mono-data text-[12px] text-[var(--color-text-muted)] truncate" title={identitySummary}>
-                {identitySummary}
-              </div>
+              <Tooltip content={identitySummary} side="top" className="max-w-[380px] break-words">
+                <div className="mt-1 pl-6 font-mono-data text-[12px] text-[var(--color-text-muted)] truncate">
+                  {identitySummary}
+                </div>
+              </Tooltip>
             )}
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <ConsistencyBadge profileId={profile.profileId} report={consistencyReport} />
             <ProfileStatusIndicator status={status} />
             {markerCode && <ProfileWindowMarkerCode code={markerCode} />}
           </div>
@@ -465,10 +532,15 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
 
         <div className="flex items-center gap-1.5 flex-wrap">
           {profile.running ? (
-            <Button size="sm" variant="secondary" onClick={() => onStop(profile.profileId)} title={isStopping ? '停止中' : '停止'} loading={isStopping}>
-              {!isStopping && <Square className="w-4 h-4" />}
-              {isStopping ? '停止中' : '停止'}
-            </Button>
+            <>
+              <Button size="sm" variant="secondary" onClick={() => onStop(profile.profileId)} title={isStopping ? '停止中' : '停止'} loading={isStopping}>
+                {!isStopping && <Square className="w-4 h-4" />}
+                {isStopping ? '停止中' : '停止'}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => onBringToFront(profile.profileId)} title="切到前台" disabled={isBusy}>
+                <AppWindow className="w-4 h-4" />切到前台
+              </Button>
+            </>
           ) : (
             <Button size="sm" onClick={() => onStart(profile.profileId)} title={isStarting ? '启动中' : '启动'} loading={isStarting}>
               {!isStarting && <Play className="w-4 h-4 fill-current" />}
@@ -488,11 +560,21 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
       <div className="grid grid-cols-2 gap-x-4 gap-y-3 py-3 shrink-0">
         <div className="flex flex-col gap-1 min-w-0">
           <span className="text-[12px] text-[var(--color-text-muted)] font-medium">内核版本</span>
-          <span className="text-[13px] text-[var(--color-text-primary)] truncate">{coreLabel}</span>
+          <Tooltip content={coreLabel} side="top" className="max-w-[380px] break-words">
+            <span className="text-[13px] text-[var(--color-text-primary)] truncate">{coreLabel}</span>
+          </Tooltip>
         </div>
         <div className="flex flex-col gap-1 min-w-0">
-          <span className="text-[12px] text-[var(--color-text-muted)] font-medium">上次更新时间</span>
-          <span className="font-mono-data text-[13px] text-[var(--color-text-primary)] truncate">{formatTime(profile.updatedAt)}</span>
+          <span className="text-[12px] text-[var(--color-text-muted)] font-medium">
+            {isLastStartSort ? '最近启动时间' : '上次更新时间'}
+          </span>
+          <Tooltip content={<span className="whitespace-pre-line">{timeTooltip}</span>} side="top">
+            <span
+              className={`font-mono-data text-[13px] truncate ${isMutedUnstarted ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-text-primary)]'}`}
+            >
+              {timeDisplay}
+            </span>
+          </Tooltip>
         </div>
         <div className="col-span-2 flex flex-col gap-1 min-w-0">
           <span className="text-[12px] text-[var(--color-text-muted)] font-medium">代理配置</span>
@@ -522,8 +604,10 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
 export function BrowserProfilesPanel({
   loading,
   viewMode,
+  sortBy = 'created_desc',
   profiles,
   proxies,
+  consistencyMap = {},
   selectedIds,
   resolveProfileCore,
   getProfileCoreLabel,
@@ -537,6 +621,7 @@ export function BrowserProfilesPanel({
   onStart,
   onStop,
   onRestart,
+  onBringToFront,
   onOpenKeywords,
   onOpenExtensions,
   onOpenDataDir,
@@ -608,8 +693,12 @@ export function BrowserProfilesPanel({
       offAdmitted?.()
     }
   }, [])
-  const allSelected = profiles.length > 0 && selectedIds.size === profiles.length
-  const partiallySelected = selectedIds.size > 0 && selectedIds.size < profiles.length
+  const visibleSelectedCount = useMemo(
+    () => profiles.reduce((count, profile) => count + (selectedIds.has(profile.profileId) ? 1 : 0), 0),
+    [profiles, selectedIds],
+  )
+  const allSelected = profiles.length > 0 && visibleSelectedCount === profiles.length
+  const partiallySelected = visibleSelectedCount > 0 && visibleSelectedCount < profiles.length
 
   const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null)
   const restoredModeRef = useRef<BrowserViewMode | null>(null)
@@ -675,7 +764,7 @@ export function BrowserProfilesPanel({
           }}
         />
       ),
-      width: 48,
+      width: 44,
       render: (_, record) => (
         <Checkbox
           aria-label={`选择实例 ${record.profileName}`}
@@ -689,12 +778,16 @@ export function BrowserProfilesPanel({
       title: '实例名称',
       render: (value, record) => {
         const identitySummary = extractProfileIdentitySummary(record.fingerprintArgs)
+        const report = consistencyMap[record.profileId]
         return (
           <div className="min-w-[180px] max-w-[420px]">
             <div className="flex items-center gap-2 whitespace-nowrap">
-              <Link className="block min-w-0 truncate text-[var(--color-text-primary)] text-[14px] font-medium hover:text-[#2563EB] hover:underline" to={`/browser/detail/${record.profileId}`} title={String(value || '')}>
-                {value}
-              </Link>
+              <Tooltip content={String(value || '')} side="top" className="max-w-[380px] break-words">
+                <Link className="block min-w-0 truncate text-[var(--color-text-primary)] text-[14px] font-medium hover:text-[#2563EB] hover:underline" to={`/browser/detail/${record.profileId}`}>
+                  {value}
+                </Link>
+              </Tooltip>
+              <ConsistencyBadge profileId={record.profileId} report={report} />
               {record.tags && record.tags.length > 0 && (
                 <div className="flex shrink-0 gap-1 overflow-hidden">
                   {record.tags.slice(0, 2).map(tag => <Badge variant="default" key={tag}>{tag}</Badge>)}
@@ -703,9 +796,11 @@ export function BrowserProfilesPanel({
               )}
             </div>
             {identitySummary && (
-              <div className="mt-0.5 font-mono-data text-[12px] text-[var(--color-text-muted)] truncate" title={identitySummary}>
-                {identitySummary}
-              </div>
+              <Tooltip content={identitySummary} side="top" className="max-w-[380px] break-words">
+                <div className="mt-0.5 font-mono-data text-[12px] text-[var(--color-text-muted)] truncate">
+                  {identitySummary}
+                </div>
+              </Tooltip>
             )}
             {record.keywords && record.keywords.length > 0 && (
               <div className="mt-1">
@@ -719,7 +814,7 @@ export function BrowserProfilesPanel({
     {
       key: 'running',
       title: '状态',
-      width: 68,
+      width: 64,
       render: (_, record) => {
         const status = getProfileStatus(record)
         const markerCode = record.running ? (record.windowMarkerCode || '').trim().toUpperCase() : ''
@@ -734,13 +829,15 @@ export function BrowserProfilesPanel({
     {
       key: 'coreId',
       title: '内核',
-      width: 112,
+      width: 160,
       render: (_, record) => {
         const fullLabel = getProfileCoreLabel(record)
         return (
-          <span className="block max-w-[96px] truncate text-[13px] whitespace-nowrap" title={fullLabel}>
-            {formatCompactCoreLabel(fullLabel)}
-          </span>
+          <Tooltip content={fullLabel} side="top" className="max-w-[380px] break-words">
+            <span className="block max-w-[136px] truncate text-[13px] whitespace-nowrap">
+              {formatCompactCoreLabel(fullLabel)}
+            </span>
+          </Tooltip>
         )
       },
     },
@@ -758,18 +855,30 @@ export function BrowserProfilesPanel({
     },
     {
       key: 'updatedAt',
-      title: '上次更新',
-      width: 112,
-      render: (value) => (
-        <span className="font-mono-data text-[13px] text-[var(--color-text-secondary)] whitespace-nowrap" title={formatTime(value)}>
-          {formatCompactTime(value)}
-        </span>
-      ),
+      title: sortBy === 'last_start_desc' ? '最近启动' : '上次更新',
+      width: 104,
+      render: (_, record) => {
+        const isLastStartSort = sortBy === 'last_start_desc'
+        const tooltipText = `上次启动：${record.lastStartAt ? formatTime(record.lastStartAt) : '未启动'}\n上次更新：${formatTime(record.updatedAt)}`
+        const displayText = isLastStartSort
+          ? (record.lastStartAt ? formatCompactTime(record.lastStartAt) : '未启动')
+          : formatCompactTime(record.updatedAt)
+        const isMutedUnstarted = isLastStartSort && !record.lastStartAt
+        return (
+          <Tooltip content={<span className="whitespace-pre-line">{tooltipText}</span>} side="top">
+            <span
+              className={`font-mono-data text-[13px] whitespace-nowrap ${isMutedUnstarted ? 'text-[var(--color-text-muted)]' : 'text-[var(--color-text-secondary)]'}`}
+            >
+              {displayText}
+            </span>
+          </Tooltip>
+        )
+      },
     },
     {
       key: 'actions',
       title: '操作',
-      width: 196,
+      width: 216,
       align: 'right',
       render: (_, record) => {
         const isStarting = isProfileStarting(record.profileId)
@@ -777,27 +886,34 @@ export function BrowserProfilesPanel({
         const isBusy = isProfileBusy(record.profileId)
 
         return (
-          <div className="inline-flex items-center justify-end gap-1 whitespace-nowrap">
+          <div className="inline-flex items-center justify-end gap-0.5 whitespace-nowrap">
             {record.running ? (
               <Tooltip content={isStopping ? '停止中' : '停止'} side="top">
-                <Button type="button" size="icon-sm" variant="secondary" aria-label={isStopping ? '停止中' : '停止'} onClick={() => onStop(record.profileId)} loading={isStopping}>
+                <Button type="button" size="icon-sm" variant="secondary" aria-label={isStopping ? '停止中' : '停止'} onClick={() => onStop(record.profileId)} loading={isStopping} className="h-7 w-7">
                   {!isStopping && <Square className="w-4 h-4" />}
                 </Button>
               </Tooltip>
             ) : (
               <Tooltip content={isStarting ? '启动中' : '启动'} side="top">
-                <Button type="button" size="icon-sm" aria-label={isStarting ? '启动中' : '启动'} onClick={() => onStart(record.profileId)} loading={isStarting}>
+                <Button type="button" size="icon-sm" aria-label={isStarting ? '启动中' : '启动'} onClick={() => onStart(record.profileId)} loading={isStarting} className="h-7 w-7">
                   {!isStarting && <Play className="w-4 h-4 fill-current" />}
+                </Button>
+              </Tooltip>
+            )}
+            {record.running && (
+              <Tooltip content="切到前台" side="top">
+                <Button type="button" size="icon-sm" variant="ghost" aria-label="切到前台" onClick={() => onBringToFront(record.profileId)} disabled={isBusy} className="h-7 w-7">
+                  <AppWindow className="w-4 h-4" />
                 </Button>
               </Tooltip>
             )}
             <Link to={`/browser/edit/${record.profileId}`} tabIndex={isBusy ? -1 : undefined}>
               <Tooltip content="配置" side="top">
-                <Button type="button" size="icon-sm" variant="ghost" aria-label="配置" disabled={isBusy}><Settings className="w-4 h-4" /></Button>
+                <Button type="button" size="icon-sm" variant="ghost" aria-label="配置" disabled={isBusy} className="h-7 w-7"><Settings className="w-4 h-4" /></Button>
               </Tooltip>
             </Link>
             <Tooltip content="复制" side="top">
-              <Button type="button" size="icon-sm" variant="ghost" aria-label="复制" onClick={() => onOpenCopy(record)} disabled={isBusy}><Copy className="w-4 h-4" /></Button>
+              <Button type="button" size="icon-sm" variant="ghost" aria-label="复制" onClick={() => onOpenCopy(record)} disabled={isBusy} className="h-7 w-7"><Copy className="w-4 h-4" /></Button>
             </Tooltip>
             <ProfileMoreActions
               disabled={isBusy}
@@ -808,7 +924,7 @@ export function BrowserProfilesPanel({
               onExport={() => onExport(record)}
             />
             <Tooltip content={record.running ? '请先停止实例再删除' : '删除'} side="top">
-              <Button type="button" size="icon-sm" variant="ghost" aria-label={record.running ? '请先停止实例再删除' : '删除'} onClick={() => onDelete(record.profileId)} disabled={isBusy || record.running} className="text-[#DC2626] hover:bg-[#FEF2F2]"><Trash2 className="w-4 h-4" /></Button>
+              <Button type="button" size="icon-sm" variant="ghost" aria-label={record.running ? '请先停止实例再删除' : '删除'} onClick={() => onDelete(record.profileId)} disabled={isBusy || record.running} className="h-7 w-7 text-[#DC2626] hover:bg-[#FEF2F2]"><Trash2 className="w-4 h-4" /></Button>
             </Tooltip>
           </div>
         )
@@ -816,6 +932,7 @@ export function BrowserProfilesPanel({
     },
   ], [
     allSelected,
+    consistencyMap,
     dynamicCandidateByGroup,
     getProfileCoreLabel,
     getProfileStatus,
@@ -823,6 +940,7 @@ export function BrowserProfilesPanel({
     isProfileStarting,
     isProfileStopping,
     now,
+    onBringToFront,
     onDelete,
     onDeselectAll,
     onOpenCopy,
@@ -838,6 +956,7 @@ export function BrowserProfilesPanel({
     partiallySelected,
     proxyById,
     selectedIds,
+    sortBy,
     speedResultMaxAgeMs,
   ])
 
@@ -849,16 +968,18 @@ export function BrowserProfilesPanel({
         maxHeight="100%"
         viewportRef={setViewportEl}
       >
-        <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-2">
           {profiles.map((profile) => (
             <div key={profile.profileId} className="min-w-0">
               <BrowserProfileCard
                 profile={profile}
                 proxy={profile.proxyId ? proxyById.get(profile.proxyId) : undefined}
                 dynamicProxy={isDynamicProfile(profile) ? dynamicCandidateByGroup.get(normalizeProxyKey(profile.proxyGroupName)) : undefined}
+                consistencyReport={consistencyMap[profile.profileId]}
                 isSelected={selectedIds.has(profile.profileId)}
                 status={getProfileStatus(profile)}
                 coreLabel={resolveProfileCore(profile)?.coreName || getProfileCoreLabel(profile)}
+                sortBy={sortBy}
                 isStarting={isProfileStarting(profile.profileId)}
                 isStopping={isProfileStopping(profile.profileId)}
                 isBusy={isProfileBusy(profile.profileId)}
@@ -866,6 +987,7 @@ export function BrowserProfilesPanel({
                 onStart={onStart}
                 onStop={onStop}
                 onRestart={onRestart}
+                onBringToFront={onBringToFront}
                 onOpenKeywords={onOpenKeywords}
                 onOpenExtensions={onOpenExtensions}
                 onOpenCopy={onOpenCopy}
@@ -904,7 +1026,7 @@ export function BrowserProfilesPanel({
           columns={columns}
           data={profiles}
           rowKey="profileId"
-          tableMinWidth={960}
+          tableMinWidth={940}
           maxHeight="100%"
           compact
           viewportRef={setViewportEl}

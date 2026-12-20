@@ -1,4 +1,4 @@
-import { CheckCircle2, Download, ExternalLink, FolderOpen } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Download, ExternalLink, FolderOpen } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PROJECT_GITHUB_URL } from '../../config/links'
 import { Alert, Button, ConfirmModal, FormItem, Input, Modal, Progress, Select, toast } from '../../shared/components'
@@ -7,13 +7,16 @@ import { EventsOn, Quit } from '../../wailsjs/runtime/runtime'
 import { useLayoutStore } from '../../store/layoutStore'
 import {
   applyAppUpdate,
+  applyPendingAppUpdate,
   checkAppUpdateVersion,
+  clearPendingAppUpdate,
   downloadAppUpdateWithChannel,
   getDownloadedAppUpdate,
+  getPendingAppUpdate,
   openUpdatePackageLocation,
 } from './api'
 import { ProxyNodeSelect } from './ProxyNodeSelect'
-import type { AppDownloadedUpdate, AppUpdateInfo, UpdateProgress } from './types'
+import type { AppDownloadedUpdate, AppUpdateInfo, UpdatePendingInfo, UpdateProgress } from './types'
 import { resolveUpdateError } from './updateErrors'
 import {
   loadUpdateChannel,
@@ -48,6 +51,7 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
   const [proxyId, setProxyId] = useState(savedSelection?.proxyId ?? '')
   const [customProxy, setCustomProxy] = useState(savedSelection?.customProxy ?? '')
   const [downloaded, setDownloaded] = useState<AppDownloadedUpdate | null>(null)
+  const [pendingUpdate, setPendingUpdate] = useState<UpdatePendingInfo | null>(null)
   const { options: proxyOptions, ready: proxyOptionsReady } = useUpdateDownloadProxies(open)
   // 下载完成后自动进入安装确认；用户中途关掉弹窗则不打扰。
   const autoInstallRef = useRef(false)
@@ -123,7 +127,16 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
     if (!open) return
     void getDownloadedAppUpdate()
       .then(setDownloaded)
-      .catch(() => setDownloaded(null))
+      .catch((error: unknown) => {
+        console.warn('读取已下载更新失败:', error)
+        setDownloaded(null)
+      })
+    void getPendingAppUpdate()
+      .then(setPendingUpdate)
+      .catch((error: unknown) => {
+        console.warn('读取待安装更新失败:', error)
+        setPendingUpdate(null)
+      })
   }, [open])
 
   // 打开或切换代理后自动检查：代理池模式要等节点列表就绪且能匹配到上次的节点。
@@ -149,9 +162,18 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
           autoInstallRef.current = false
           toast.error(payload.message || '更新下载失败')
         } else {
+          void clearPendingAppUpdate()
+            .then(() => setPendingUpdate(null))
+            .catch((error: unknown) => {
+              console.warn('清除待安装更新标记失败:', error)
+              setPendingUpdate(null)
+            })
           void getDownloadedAppUpdate()
             .then(setDownloaded)
-            .catch(() => setDownloaded(null))
+            .catch((error: unknown) => {
+              console.warn('读取已下载更新失败:', error)
+              setDownloaded(null)
+            })
           if (autoInstallRef.current) {
             autoInstallRef.current = false
             if (openRef.current) setConfirmInstall(true)
@@ -226,8 +248,35 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
     }
   }
 
+  const handlePendingInstall = async () => {
+    if (installing) return
+    setInstalling(true)
+    try {
+      const started = await applyPendingAppUpdate()
+      if (!started) {
+        toast.error('当前环境不支持自动安装', undefined, { title: '操作提示', persistent: false })
+        return
+      }
+      setConfirmInstall(true)
+    } catch (error: unknown) {
+      toast.error(resolveUpdateError(error, '重新准备安装失败'))
+      void getPendingAppUpdate()
+        .then(setPendingUpdate)
+        .catch((refreshError: unknown) => {
+          console.warn('刷新待安装更新状态失败:', refreshError)
+        })
+    } finally {
+      setInstalling(false)
+    }
+  }
+
   const handleInstall = async () => {
     if (installing) return
+    if (pendingUpdate && !pendingUpdate.missing && !canInstallDownloaded) {
+      toast.success('即将退出并更新')
+      window.setTimeout(() => Quit(), 800)
+      return
+    }
     setInstalling(true)
     try {
       const started = await applyAppUpdate(downloaded?.version || info?.latestVersion || '', '')
@@ -242,7 +291,10 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
       // 安装包可能已被清理，重新读取一次状态，避免按钮继续停在可安装状态。
       void getDownloadedAppUpdate()
         .then(setDownloaded)
-        .catch(() => setDownloaded(null))
+        .catch((refreshError: unknown) => {
+          console.warn('刷新已下载更新状态失败:', refreshError)
+          setDownloaded(null)
+        })
     } finally {
       setInstalling(false)
     }
@@ -406,19 +458,60 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
             ) : null}
           </div>
 
+          {pendingUpdate ? (
+            pendingUpdate.missing ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--color-error)]" />
+                  <span>上次下载的安装包已丢失（v{pendingUpdate.version || '未知'}），请重新下载更新</span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    void clearPendingAppUpdate()
+                      .then(() => setPendingUpdate(null))
+                      .catch((error: unknown) => toast.error(resolveUpdateError(error, '清除安装提示失败')))
+                  }}
+                >
+                  清除提示
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs">
+                <div className="flex items-center gap-2 text-[var(--color-text-primary)]">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
+                  <span>上次下载的安装包尚未安装（v{pendingUpdate.version || '未知'}）</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button size="sm" onClick={() => { void handlePendingInstall() }} loading={installing}>
+                    重新打开安装
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      void clearPendingAppUpdate()
+                        .then(() => setPendingUpdate(null))
+                        .catch((error: unknown) => toast.error(resolveUpdateError(error, '清除安装提示失败')))
+                    }}
+                  >
+                    忽略
+                  </Button>
+                </div>
+              </div>
+            )
+          ) : null}
+
           {info && !info.ok ? (
             <Alert
               type="error"
               title="检查更新失败"
               message={
                 <div className="space-y-1">
-                  <p>
-                    {info.error.includes('预览版本')
-                      ? '预览通道当前没有可用的预览版本，可切换回正式版。'
-                      : '当前网络或代理无法获取 GitHub 更新信息，请在上方切换代理或节点。'}
-                  </p>
-                  {info.error ? (
-                    <p className="break-all text-xs text-[var(--color-text-muted)]">{info.error}</p>
+                  <p className="break-all">{info.error || '检查更新失败'}</p>
+                  {info.error.includes('预览版本') ? (
+                    <p className="text-xs text-[var(--color-text-muted)]">预览通道当前没有可用的预览版本，可切换回正式版。</p>
                   ) : null}
                 </div>
               }
@@ -457,6 +550,7 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
             <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--color-border-muted)] px-3 py-2">
               <span className="text-xs text-[var(--color-text-muted)]">尚未下载</span>
               <Button size="sm" variant="secondary" onClick={handleDownloadOnly} loading={downloading}>
+                <Download className="h-3.5 w-3.5" />
                 下载
               </Button>
             </div>

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Plug } from 'lucide-react'
 
 import { Button, Modal, toast } from '../../../shared/components'
+import { extractErrorMessage } from '../../../shared/utils/errors'
 import { backupChannelDefinitions, type BackupChannelId } from '../channels'
 import { selectLocalBackupDirectory } from '../api'
 import { fetchOpenListSettings, testOpenListConnection } from '../channels/openlist/api'
@@ -12,13 +13,6 @@ interface BackupChannelConfigModalProps {
   onClose: () => void
   onSelect: (channelId: BackupChannelId) => void
   onLocalConfigured?: (directory: string) => void
-}
-
-function errorMessage(error: unknown, fallback: string) {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    return error.message
-  }
-  return fallback
 }
 
 export function BackupChannelConfigModal({
@@ -68,7 +62,7 @@ export function BackupChannelConfigModal({
       }
       toast.success(`${label} 连接测试成功`)
     } catch (testError) {
-      toast.error(errorMessage(testError, `${label} 连接测试失败`))
+      toast.error(extractErrorMessage(testError, `${label} 连接测试失败`))
     } finally {
       setBusyChannel(null)
     }
@@ -87,7 +81,7 @@ export function BackupChannelConfigModal({
       onLocalConfigured?.(result.localDirectory)
       toast.success('本地备份目录已保存')
     } catch (localError) {
-      toast.error(errorMessage(localError, '选择本地备份目录失败'))
+      toast.error(extractErrorMessage(localError, '选择本地备份目录失败'))
     } finally {
       setBusyChannel(null)
     }

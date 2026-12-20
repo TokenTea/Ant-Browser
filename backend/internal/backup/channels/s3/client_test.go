@@ -547,6 +547,53 @@ func TestPlanMultipartPartsScalesUpForLargeFiles(t *testing.T) {
 	}
 }
 
+func TestClientDeleteRemovesZipAndMetadata(t *testing.T) {
+	store := newMemoryS3()
+	store.verifySigV4Secret = "secret-key"
+	store.verifySigV4Access = "access-key"
+	store.verifySigV4Region = "us-east-1"
+	store.objects["ant-chrome/backups/ant-chrome-backup-20260831-020000.zip"] = []byte("zip")
+	store.objects["ant-chrome/backups/ant-chrome-backup-20260831-020000.json"] = []byte("json")
+	store.objects["ant-chrome/backups/ant-chrome-backup-20260831-020000.meta.json"] = []byte("meta")
+	store.objects["ant-chrome/backups/ant-chrome-backup-20260831-020000.zip.meta.json"] = []byte("zipmeta")
+	server := httptest.NewServer(store.handler())
+	defer server.Close()
+
+	client, err := NewClient(Config{
+		Endpoint:        server.URL,
+		Region:          "us-east-1",
+		Bucket:          "backup-bucket",
+		Prefix:          "ant-chrome/backups",
+		AccessKeyID:     "access-key",
+		SecretAccessKey: "secret-key",
+		ForcePathStyle:  true,
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	if err := client.Delete(context.Background(), "../bad.zip"); err == nil {
+		t.Fatal("expected invalid filename error")
+	}
+	if err := client.Delete(context.Background(), "ant-chrome-backup-20260831-020000.zip"); err != nil {
+		t.Fatalf("Delete failed: %v", err)
+	}
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if store.sigV4Mismatch {
+		t.Fatal("SigV4 signature mismatch during Delete")
+	}
+	for _, key := range []string{
+		"ant-chrome/backups/ant-chrome-backup-20260831-020000.zip",
+		"ant-chrome/backups/ant-chrome-backup-20260831-020000.json",
+		"ant-chrome/backups/ant-chrome-backup-20260831-020000.meta.json",
+		"ant-chrome/backups/ant-chrome-backup-20260831-020000.zip.meta.json",
+	} {
+		if _, exists := store.objects[key]; exists {
+			t.Fatalf("S3 object %q was not deleted", key)
+		}
+	}
+}
+
 type memoryUploadSession struct {
 	key   string
 	parts map[int][]byte
@@ -792,7 +839,10 @@ func (store *memoryS3) handler() http.Handler {
 				response.WriteHeader(http.StatusNoContent)
 				return
 			}
-			response.WriteHeader(http.StatusBadRequest)
+			store.mu.Lock()
+			delete(store.objects, key)
+			store.mu.Unlock()
+			response.WriteHeader(http.StatusNoContent)
 		case http.MethodHead:
 			store.verifyRequestSignature(request, request.Header.Get("x-amz-content-sha256"))
 			store.writeHead(response, key)

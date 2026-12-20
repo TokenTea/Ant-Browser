@@ -1,5 +1,6 @@
 // Settings 模块 API
 import { getWailsBindings } from '../../shared/wails/bindings'
+import type { ExternalURLRule } from '../browser/types'
 import type { AppSettings, LogLevel } from './types'
 import { defaultSettings } from './types'
 
@@ -166,4 +167,31 @@ export async function openExternalURLInSystemBrowser(browserId: string, url: str
     throw new Error('当前环境不支持在系统浏览器中打开链接')
   }
   await bindings.OpenExternalURLInSystemBrowser(browserId, url)
+}
+
+export async function fetchExternalURLRules(): Promise<ExternalURLRule[]> {
+  const bindings = await getWailsBindings()
+  if (!bindings?.ExternalURLRuleList) {
+    return []
+  }
+  const rules = await bindings.ExternalURLRuleList()
+  return Array.isArray(rules) ? rules : []
+}
+
+export async function saveExternalURLRule(rule: ExternalURLRule): Promise<ExternalURLRule[]> {
+  const bindings = await getWailsBindings()
+  if (!bindings?.ExternalURLRuleSave) {
+    throw new Error('当前环境不支持保存域名打开规则')
+  }
+  const rules = await bindings.ExternalURLRuleSave(rule)
+  return Array.isArray(rules) ? rules : []
+}
+
+export async function deleteExternalURLRule(domain: string): Promise<ExternalURLRule[]> {
+  const bindings = await getWailsBindings()
+  if (!bindings?.ExternalURLRuleDelete) {
+    throw new Error('当前环境不支持删除域名打开规则')
+  }
+  const rules = await bindings.ExternalURLRuleDelete(domain)
+  return Array.isArray(rules) ? rules : []
 }

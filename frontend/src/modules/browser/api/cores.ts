@@ -85,9 +85,18 @@ export async function scanBrowserCores(): Promise<BrowserCore[]> {
 }
 
 export async function importLocalBrowserCore(): Promise<BrowserCore | null> {
-  const bindings: any = await getBindings()
+  const bindings = await getBindings()
   if (bindings?.BrowserCoreImportLocal) {
     return (await bindings.BrowserCoreImportLocal()) || null
+  }
+  ensureMockFallbackAllowed()
+  return null
+}
+
+export async function importLocalBrowserCoreDirectory(): Promise<BrowserCore | null> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserCoreImportLocalDirectory) {
+    return (await bindings.BrowserCoreImportLocalDirectory()) || null
   }
   ensureMockFallbackAllowed()
   return null

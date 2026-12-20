@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CheckCircle2, Database, Eye, EyeOff, Plug, Save, XCircle } from 'lucide-react'
+import { CheckCircle2, Database, Eye, EyeOff, Plug, Save, XCircle } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 
 import { Button, Card, FormItem, Input, PageHeader, Switch, toast } from '../../../../shared/components'
 import { NotificationMessage } from '../../../../shared/notifications/NotificationMessage'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
 import {
   defaultS3Settings,
   fetchS3Settings,
@@ -28,13 +29,6 @@ const emptyDraft: S3Draft = {
   accessKeyID: '',
   secretAccessKey: '',
   sessionToken: '',
-}
-
-function errorMessage(error: unknown, fallback: string) {
-  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
-    return error.message
-  }
-  return fallback
 }
 
 function validateDraft(draft: S3Draft, settings: S3Settings): S3FieldErrors {
@@ -121,7 +115,7 @@ export function S3ConfigPage() {
       })
       .catch(loadError => {
         if (!active) return
-        const message = errorMessage(loadError, '读取 S3 配置失败')
+        const message = extractErrorMessage(loadError, '读取 S3 配置失败')
         setError(message)
         toast.error(message)
       })
@@ -169,7 +163,7 @@ export function S3ConfigPage() {
       setDraft(previous => ({ ...previous, [field]: value }))
       setVisibleCredentials(previous => ({ ...previous, [field]: true }))
     } catch (revealError) {
-      const message = errorMessage(revealError, '显示 S3 凭据失败')
+      const message = extractErrorMessage(revealError, '显示 S3 凭据失败')
       setError(message)
       toast.error(message)
     } finally {
@@ -198,7 +192,7 @@ export function S3ConfigPage() {
       setTestResult({ status: 'success', message: 'S3 连接测试成功，Bucket 可访问' })
       toast.success('S3 连接测试成功')
     } catch (testError) {
-      const message = errorMessage(testError, 'S3 连接测试失败')
+      const message = extractErrorMessage(testError, 'S3 连接测试失败')
       setTestResult({ status: 'error', message })
       toast.error(message)
     } finally {
@@ -235,7 +229,7 @@ export function S3ConfigPage() {
         navigate('/system/backup')
       }
     } catch (saveError) {
-      const message = errorMessage(saveError, 'S3 配置保存失败')
+      const message = extractErrorMessage(saveError, 'S3 配置保存失败')
       setError(message)
       toast.error(message)
     } finally {
@@ -286,12 +280,9 @@ export function S3ConfigPage() {
             <span>S3 配置</span>
           </span>
         )}
-        actions={(
-          <Button variant="ghost" onClick={() => navigate('/system/backup')} disabled={submitting}>
-            <ArrowLeft className="h-4 w-4" />
-            返回备份
-          </Button>
-        )}
+        onBack={() => navigate('/system/backup')}
+        backLabel="返回备份"
+        backDisabled={submitting}
       />
 
       {loading ? (

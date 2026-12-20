@@ -77,10 +77,19 @@ export async function openBrowserUrl(profileId: string, targetUrl: string): Prom
 }
 
 export async function openUserDataDir(userDataDir: string): Promise<boolean> {
-  const bindings: any = await getBindings()
+  const bindings = await getBindings()
   if (bindings?.OpenUserDataDir) {
     await bindings.OpenUserDataDir(userDataDir)
     return true
   }
   return false
+}
+
+export async function bringProfileWindowToFront(profileId: string): Promise<boolean> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserInstanceBringToFront) {
+    return (await bindings.BrowserInstanceBringToFront(profileId)) === true
+  }
+  ensureMockFallbackAllowed()
+  return true
 }

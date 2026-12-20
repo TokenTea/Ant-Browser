@@ -37,6 +37,8 @@ export interface BackupActionResult {
   requiresProfileImportConfirmation?: boolean
   profileImportPreview?: BrowserProfilePackageImportPreview
   warnings?: string[]
+  skippedProfiles?: string[]
+  skippedProfileIds?: string[]
   packageType?: 'full' | 'profile' | string
   failedComponents?: Array<{
     componentId?: string
@@ -68,9 +70,14 @@ export interface BackupLocalHistoryItem extends BackupPackageInfo {
 
 export type BackupDestinationSelection = BackupChannelSelection
 
+export interface CreateBackupPackageOptions {
+  allowSkipRunning?: boolean
+}
+
 export async function createBackupPackage(
   destinations: BackupDestinationSelection,
   profileIds: string[] = [],
+  options: CreateBackupPackageOptions = {},
 ): Promise<BackupActionResult> {
   const bindings = await getWailsBindings()
   if (!bindings?.BackupCreatePackage) {
@@ -84,6 +91,9 @@ export async function createBackupPackage(
   }
   if (profileIds.length > 0) {
     payload.profileIds = JSON.stringify(profileIds)
+  }
+  if (options.allowSkipRunning === true) {
+    payload.allowSkipRunning = 'true'
   }
   return (await bindings.BackupCreatePackage(payload)) || {}
 }

@@ -1,5 +1,9 @@
-import { Button, Combobox, FormItem, Input, Modal, Select, Table, Textarea } from '../../../../shared/components'
+import { useEffect, useMemo, useState } from 'react'
+import { Check, ChevronRight, Copy } from 'lucide-react'
+import { Badge, Button, Combobox, FormItem, Input, Modal, OverlayScrollArea, Select, Table, Textarea, toast } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
+import { extractErrorMessage } from '../../../../shared/utils/errors'
+import { formatLocalDateTime } from '../../../../shared/utils/format'
 import type { ProxyIPHealthResult } from '../../types'
 
 import {
@@ -248,37 +252,229 @@ interface ProxyPoolIPHealthDetailModalProps {
   onClose: () => void
 }
 
+function getRiskMeta(score: number) {
+  if (score < 30) {
+    return {
+      label: '低风险',
+      textClass: 'text-[#059669]',
+      barClass: 'bg-[#059669]',
+      badgeVariant: 'success' as const,
+    }
+  }
+  if (score < 70) {
+    return {
+      label: '中风险',
+      textClass: 'text-[#D97706]',
+      barClass: 'bg-[#D97706]',
+      badgeVariant: 'warning' as const,
+    }
+  }
+  return {
+    label: '高风险',
+    textClass: 'text-[#DC2626]',
+    barClass: 'bg-[#DC2626]',
+    badgeVariant: 'error' as const,
+  }
+}
+
 export function ProxyPoolIPHealthDetailModal({
   open,
   detail,
   onClose,
 }: ProxyPoolIPHealthDetailModalProps) {
+  const [copiedIp, setCopiedIp] = useState(false)
+  const [copiedJson, setCopiedJson] = useState(false)
+  const [rawOpen, setRawOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open) return
+    setCopiedIp(false)
+    setCopiedJson(false)
+    setRawOpen(false)
+  }, [open, detail?.proxyId, detail?.updatedAt])
+
+  const formattedJson = useMemo(
+    () => JSON.stringify(detail?.rawData || {}, null, 2),
+    [detail?.rawData],
+  )
+
+  const copyText = async (text: string, kind: 'ip' | 'json') => {
+    try {
+      if (!navigator?.clipboard?.writeText) {
+        throw new Error('当前环境不支持剪贴板写入')
+      }
+      await navigator.clipboard.writeText(text)
+      if (kind === 'ip') {
+        setCopiedIp(true)
+        toast.success('出口 IP 已复制')
+        window.setTimeout(() => setCopiedIp(false), 1500)
+      } else {
+        setCopiedJson(true)
+        toast.success('原始 JSON 已复制')
+        window.setTimeout(() => setCopiedJson(false), 1500)
+      }
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '复制失败'))
+    }
+  }
+
+  const locationText = detail
+    ? [detail.country, detail.region, detail.city].filter(Boolean).join(' / ') || '-'
+    : '-'
+  const riskMeta = getRiskMeta(detail?.fraudScore ?? 0)
+  const clampedScore = Math.min(100, Math.max(0, detail?.fraudScore ?? 0))
+
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title="IP 健康原始返回"
+      title="出口 IP 健康详情"
       size="lg"
-      height="min(580px, 84vh)"
       footer={
         <Button variant="secondary" onClick={onClose}>
           关闭
         </Button>
       }
     >
-      <div className="space-y-3">
-        {detail && (
-          <>
-            <div className="text-xs text-[var(--color-text-muted)]">
-              代理 ID：{detail.proxyId} | 来源：{detail.source} | 时间：{detail.updatedAt}
+      {detail ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] px-4 py-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Badge variant={detail.ok ? 'success' : 'error'} dot>
+                {detail.ok ? '检测正常' : '检测失败'}
+              </Badge>
+              <span className="text-[12px] text-[#667085] truncate">
+                来源：<span className="font-mono-data text-[#101828]">{detail.source || '-'}</span>
+              </span>
+              <span className="text-[#D0D5DD]">·</span>
+              <span className="text-[12px] text-[#667085] truncate">
+                节点 ID：<span className="font-mono-data text-[#475467]">{detail.proxyId}</span>
+              </span>
             </div>
-            {!detail.ok && <div className="text-sm text-[var(--color-error)]">{detail.error || '检测失败'}</div>}
-            <pre className="overflow-x-auto font-mono-data text-xs leading-5 rounded-lg bg-[var(--color-bg-primary)] border border-[var(--color-border-muted)] p-3">
-              {JSON.stringify(detail.rawData || {}, null, 2)}
-            </pre>
-          </>
-        )}
-      </div>
+            <span className="font-mono-data text-[12px] text-[#667085] shrink-0">
+              {formatLocalDateTime(detail.updatedAt)}
+            </span>
+          </div>
+
+          {!detail.ok && (
+            <div className="rounded-[8px] border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#B91C1C]">
+              <div className="font-medium text-[#991B1B]">原始错误信息</div>
+              <div className="mt-1 font-mono-data text-[12px] leading-relaxed break-all select-text">
+                {detail.error || '检测失败'}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] p-4">
+            <div className="space-y-1 min-w-0">
+              <div className="text-[12px] font-medium text-[#667085]">出口 IP</div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-mono-data text-[14px] font-semibold text-[#101828] truncate">
+                  {detail.ip || '-'}
+                </span>
+                {detail.ip && (
+                  <button
+                    type="button"
+                    aria-label="复制出口 IP"
+                    onClick={() => void copyText(detail.ip, 'ip')}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-[#667085] hover:bg-[var(--color-bg-hover)] hover:text-[#101828] transition-colors"
+                  >
+                    {copiedIp ? <Check className="w-3.5 h-3.5 text-[#059669]" /> : <Copy className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <div className="text-[12px] font-medium text-[#667085]">国家 / 省 / 城市</div>
+              <div className="text-[14px] font-medium text-[#101828] truncate" title={locationText}>
+                {locationText}
+              </div>
+            </div>
+
+            <div className="space-y-1 min-w-0">
+              <div className="text-[12px] font-medium text-[#667085]">ASN 组织</div>
+              <div className="text-[14px] text-[#101828] truncate" title={detail.asOrganization || '-'}>
+                {detail.asOrganization || '-'}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 min-w-0">
+              <div className="text-[12px] font-medium text-[#667085]">属性判断</div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {detail.ok ? (
+                  <>
+                    <Badge variant={detail.isResidential ? 'success' : 'default'} size="sm">
+                      {detail.isResidential ? '住宅 IP' : '机房 / 非住宅'}
+                    </Badge>
+                    <Badge variant={detail.isBroadcast ? 'warning' : 'default'} size="sm">
+                      {detail.isBroadcast ? '广播 IP' : '原生 IP'}
+                    </Badge>
+                  </>
+                ) : (
+                  <span className="text-[13px] text-[#667085]">-</span>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[12px] font-medium text-[#667085]">欺诈风险分（Fraud Score）</span>
+                {detail.ok ? (
+                  <div className="flex items-center gap-2">
+                    <span className={`font-mono-data text-[14px] font-semibold ${riskMeta.textClass}`}>
+                      {detail.fraudScore} / 100
+                    </span>
+                    <Badge variant={riskMeta.badgeVariant} size="sm">{riskMeta.label}</Badge>
+                  </div>
+                ) : (
+                  <span className="font-mono-data text-[13px] text-[#667085]">-</span>
+                )}
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#E6E8EC] overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-150 ${detail.ok ? riskMeta.barClass : 'bg-[#D0D5DD]'}`}
+                  style={{ width: detail.ok ? `${clampedScore}%` : '0%' }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <details
+            open={rawOpen}
+            onToggle={(event) => setRawOpen((event.currentTarget as HTMLDetailsElement).open)}
+            className="rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-surface)] overflow-hidden"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-2.5 text-[13px] font-medium text-[#475467] hover:bg-[var(--color-bg-row-hover)] hover:text-[#101828] transition-colors">
+              <span className="inline-flex items-center gap-1.5">
+                <ChevronRight className={`w-4 h-4 transition-transform duration-150 ${rawOpen ? 'rotate-90' : ''}`} />
+                查看原始返回 JSON
+              </span>
+              <span className="font-mono-data text-[12px] text-[#667085]">
+                {Object.keys(detail.rawData || {}).length} 个字段
+              </span>
+            </summary>
+            <div className="border-t border-[var(--color-border-muted)]">
+              <div className="flex items-center justify-between bg-[#FAFAFB] px-4 py-2 border-b border-[var(--color-border-muted)]">
+                <span className="text-[12px] text-[#667085]">已格式化 Raw Response Payload</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void copyText(formattedJson, 'json')}
+                >
+                  {copiedJson ? <Check className="w-3.5 h-3.5 text-[#059669]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedJson ? '已复制' : '复制 JSON'}
+                </Button>
+              </div>
+              <OverlayScrollArea maxHeight="220px" className="bg-[var(--color-bg-primary)]">
+                <pre className="p-3.5 font-mono-data text-xs leading-5 text-[#344054] whitespace-pre-wrap break-all select-text">
+                  {formattedJson}
+                </pre>
+              </OverlayScrollArea>
+            </div>
+          </details>
+        </div>
+      ) : null}
     </Modal>
   )
 }

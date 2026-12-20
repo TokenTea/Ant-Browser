@@ -1,11 +1,14 @@
 package proxy
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"ant-chrome/backend/internal/config"
 )
 
 func TestDoSpeedTestRequestMeasuresSecondWarmRequest(t *testing.T) {
@@ -93,5 +96,27 @@ func TestDoSpeedTestRequestFallsBackToGETWhenHEADNotImplemented(t *testing.T) {
 	}
 	if headRequests.Load() != 1 || getRequests.Load() != 1 {
 		t.Fatalf("request counts = HEAD %d, GET %d; want HEAD 1, GET 1", headRequests.Load(), getRequests.Load())
+	}
+}
+
+func TestDirectProxySpeedTestDoesNotReturnZeroMsSuccess(t *testing.T) {
+	proxies := []config.BrowserProxy{
+		{ProxyId: "__direct__", ProxyName: "直连（不走代理）", ProxyConfig: "direct://"},
+	}
+
+	res := SpeedTest("__direct__", proxies, nil, nil)
+	if res.Ok {
+		t.Fatalf("SpeedTest(__direct__) Ok = true, want false: %+v", res)
+	}
+	if res.LatencyMs != -1 {
+		t.Fatalf("SpeedTest(__direct__) LatencyMs = %d, want -1: %+v", res.LatencyMs, res)
+	}
+	if res.Engine != "direct" || res.Error == "" {
+		t.Fatalf("SpeedTest(__direct__) = %+v, want Engine=direct and non-empty Error", res)
+	}
+
+	batch := BatchSpeedTest(context.Background(), []string{"__direct__"}, proxies, nil, nil, 1)
+	if item, ok := batch["__direct__"]; !ok || item.Ok || item.LatencyMs != -1 || item.Engine != "direct" {
+		t.Fatalf("BatchSpeedTest(__direct__) = %+v", item)
 	}
 }

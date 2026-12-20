@@ -1,6 +1,7 @@
 ﻿import { useState } from 'react'
 import { toast } from '../../../../shared/components'
 import { extractErrorMessage } from '../../../../shared/utils/errors'
+import { useLayoutStore } from '../../../../store/layoutStore'
 import type { BrowserCore, BrowserCoreInput, BrowserSettings } from '../../types'
 import {
   deleteBrowserCore,
@@ -24,7 +25,10 @@ const DEFAULT_BROWSER_SETTINGS: BrowserSettings = {
 }
 
 export function useBrowserListSettings() {
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
+  const activeGlobalModal = useLayoutStore((state) => state.activeGlobalModal)
+  const openGlobalModal = useLayoutStore((state) => state.openGlobalModal)
+  const closeGlobalModals = useLayoutStore((state) => state.closeGlobalModals)
+  const settingsModalOpen = activeGlobalModal === 'global_settings'
   const [settings, setSettings] = useState<BrowserSettings>(DEFAULT_BROWSER_SETTINGS)
   const [fingerprintText, setFingerprintText] = useState('')
   const [launchText, setLaunchText] = useState('')
@@ -50,8 +54,12 @@ export function useBrowserListSettings() {
   }
 
   const handleOpenSettings = async () => {
-    await Promise.all([loadSettings(), loadCores()])
-    setSettingsModalOpen(true)
+    try {
+      await Promise.all([loadSettings(), loadCores()])
+      openGlobalModal('global_settings')
+    } catch (error: unknown) {
+      toast.error(extractErrorMessage(error, '加载全局设置失败'))
+    }
   }
 
   const handleSaveSettings = async () => {
@@ -64,7 +72,7 @@ export function useBrowserListSettings() {
         defaultStartUrls: startUrlsText.split('\n').map(s => s.trim()).filter(Boolean),
       })
       toast.success('配置已保存')
-      setSettingsModalOpen(false)
+      closeGlobalModals()
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, '保存全局设置失败'), undefined, { title: '保存设置失败' })
     } finally {
@@ -140,7 +148,7 @@ export function useBrowserListSettings() {
 
   return {
     settingsModalOpen,
-    setSettingsModalOpen,
+    closeSettingsModal: closeGlobalModals,
     settings,
     setSettings,
     fingerprintText,
@@ -158,6 +166,7 @@ export function useBrowserListSettings() {
     coreValidation,
     setCoreValidation,
     savingCore,
+    loadSettings,
     loadCores,
     handleOpenSettings,
     handleSaveSettings,

@@ -1,5 +1,7 @@
 import {
+  ArrowDownToLine,
   ChevronDown,
+  HeartPulse,
   HelpCircle,
   Plus,
   Radar,
@@ -19,9 +21,12 @@ import {
 interface ProxyPoolHeaderProps {
   checkingAllIPHealth: boolean
   cleaningMissing: boolean
+  isChainsTab?: boolean
+  isSubscriptionsTab?: boolean
   missingCount: number
   onCheckAllIPHealth: () => void
   onCleanupMissing: () => void
+  onCreateChain?: () => void
   onOpenImport: () => void
   onOpenSettings: () => void
   onOpenUsageGuide: () => void
@@ -33,9 +38,12 @@ interface ProxyPoolHeaderProps {
 export function ProxyPoolHeader({
   checkingAllIPHealth,
   cleaningMissing,
+  isChainsTab = false,
+  isSubscriptionsTab = false,
   missingCount,
   onCheckAllIPHealth,
   onCleanupMissing,
+  onCreateChain,
   onOpenImport,
   onOpenSettings,
   onOpenUsageGuide,
@@ -48,14 +56,17 @@ export function ProxyPoolHeader({
       title="代理池"
       actions={
         <>
-          <Button
-            variant="secondary"
-            onClick={onTestAll}
-            loading={testingAll}
-            disabled={testableCount === 0}
-          >
-            全部测速
-          </Button>
+          {!isSubscriptionsTab && (
+            <Button
+              variant="secondary"
+              onClick={onTestAll}
+              loading={testingAll}
+              disabled={testableCount === 0}
+            >
+              {!testingAll && <HeartPulse className="h-4 w-4" />}
+              全部测速
+            </Button>
+          )}
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -65,13 +76,21 @@ export function ProxyPoolHeader({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem
-                disabled={testableCount === 0 || checkingAllIPHealth}
-                onSelect={onCheckAllIPHealth}
-              >
-                <Radar className="h-4 w-4 text-[#667085]" />
-                <span>{checkingAllIPHealth ? '检测 IP 健康中...' : '检测 IP 健康'}</span>
-              </DropdownMenuItem>
+              {isChainsTab && (
+                <DropdownMenuItem onSelect={onOpenImport}>
+                  <ArrowDownToLine className="h-4 w-4 text-[#667085]" />
+                  <span>导入代理</span>
+                </DropdownMenuItem>
+              )}
+              {!isSubscriptionsTab && (
+                <DropdownMenuItem
+                  disabled={testableCount === 0 || checkingAllIPHealth}
+                  onSelect={onCheckAllIPHealth}
+                >
+                  <Radar className="h-4 w-4 text-[#667085]" />
+                  <span>{checkingAllIPHealth ? '检测 IP 健康中...' : '检测 IP 健康'}</span>
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={onOpenSettings}>
                 <SlidersHorizontal className="h-4 w-4 text-[#667085]" />
                 <span>检测设置</span>
@@ -91,10 +110,17 @@ export function ProxyPoolHeader({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button onClick={onOpenImport}>
-            <Plus className="h-4 w-4" />
-            导入代理
-          </Button>
+          {isChainsTab ? (
+            <Button onClick={onCreateChain}>
+              <Plus className="h-4 w-4" />
+              新建代理链
+            </Button>
+          ) : (
+            <Button onClick={onOpenImport}>
+              <ArrowDownToLine className="h-4 w-4" />
+              导入代理
+            </Button>
+          )}
         </>
       }
     />

@@ -3,9 +3,10 @@ import { ConfirmModal, Tabs, TabsContent, TabsList, TabsTrigger, toast } from '.
 import { lazyNamed } from '../../../routes/lazyNamed'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { SortOrder } from '../../../shared/components/Table'
-import type { BrowserProxy, ProxyIPHealthResult, ProxyMissingCleanupResult } from '../types'
+import type { BrowserProfile, BrowserProxy, ProxyIPHealthResult, ProxyMissingCleanupResult } from '../types'
 import {
   cleanupMissingProxies,
+  fetchBrowserProfiles,
   fetchBrowserProxies,
   fetchBrowserProxyGroups,
   fetchBrowserSettings,
@@ -15,11 +16,14 @@ import {
   updateProxySourceConfig,
 } from '../api'
 import { selectUsableProxies, useProxySpeedStore } from '../proxySpeedStore'
+import { isChainProxyConfig, isDirectProxyConfig } from '../utils/proxyStatusDisplay'
 import {
   buildDirectImportCandidate,
+  buildProxyUsageData,
   ensureBuiltinProxies,
+  getProxyDeleteImpact,
   INITIAL_DIRECT_IMPORT_FORM,
-  isChainProxyConfig,
+  parseProxyIPHealthJson,
   toDirectImportForm,
   toDisplayList,
   type DirectImportForm,
@@ -61,6 +65,7 @@ interface ProxyPoolSavedViewState {
   filterKeyword: string
   filterGroup: string
   filterAvailableOnly: boolean
+  filterUnoccupiedOnly: boolean
   sortColumn: string
   sortOrder: SortOrder
 }
@@ -72,6 +77,7 @@ function loadProxyPoolSavedViewState(): ProxyPoolSavedViewState {
     filterKeyword: '',
     filterGroup: 'all',
     filterAvailableOnly: false,
+    filterUnoccupiedOnly: false,
     sortColumn: '',
     sortOrder: undefined,
   }
@@ -90,6 +96,7 @@ function loadProxyPoolSavedViewState(): ProxyPoolSavedViewState {
       filterKeyword: typeof parsed.filterKeyword === 'string' ? parsed.filterKeyword : '',
       filterGroup: typeof parsed.filterGroup === 'string' ? parsed.filterGroup : 'all',
       filterAvailableOnly: Boolean(parsed.filterAvailableOnly),
+      filterUnoccupiedOnly: Boolean(parsed.filterUnoccupiedOnly),
       sortColumn: typeof parsed.sortColumn === 'string' ? parsed.sortColumn : '',
       sortOrder,
     }
@@ -103,6 +110,7 @@ export function ProxyPoolPage() {
   const [savedViewState] = useState<ProxyPoolSavedViewState>(() => loadProxyPoolSavedViewState())
   const [activeTab, setActiveTab] = useState<ProxyPoolTab>(savedViewState.activeTab)
   const [proxies, setProxies] = useState<BrowserProxy[]>([])
+  const [profiles, setProfiles] = useState<BrowserProfile[]>([])
   const [displayList, setDisplayList] = useState<ProxyDisplayInfo[]>([])
   const [globalCustomDns, setGlobalCustomDns] = useState('')
   const [loading, setLoading] = useState(true)
@@ -111,9 +119,10 @@ export function ProxyPoolPage() {
   const [countryMatchMap, setCountryMatchMap] = useState<Record<string, boolean>>({})
 
   const [filterProtocol, setFilterProtocol] = useState<string>(savedViewState.filterProtocol)
-  const [filterKeyword, setFilterKeyword] = useState(savedViewState.filterKeyword)
+  const [filterKeyword, setFilterKeyword] = useState<string>(savedViewState.filterKeyword)
   const [filterGroup, setFilterGroup] = useState<string>(savedViewState.filterGroup)
   const [filterAvailableOnly, setFilterAvailableOnly] = useState(savedViewState.filterAvailableOnly)
+  const [filterUnoccupiedOnly, setFilterUnoccupiedOnly] = useState(savedViewState.filterUnoccupiedOnly)
   const [sortColumn, setSortColumn] = useState<string>(savedViewState.sortColumn)
   const [sortOrder, setSortOrder] = useState<SortOrder>(savedViewState.sortOrder)
 
@@ -125,6 +134,7 @@ export function ProxyPoolPage() {
         filterKeyword,
         filterGroup,
         filterAvailableOnly,
+        filterUnoccupiedOnly,
         sortColumn,
         sortOrder,
       }
@@ -132,7 +142,7 @@ export function ProxyPoolPage() {
     } catch (error) {
       console.warn('保存代理池视图状态失败:', error)
     }
-  }, [activeTab, filterProtocol, filterKeyword, filterGroup, filterAvailableOnly, sortColumn, sortOrder])
+  }, [activeTab, filterProtocol, filterKeyword, filterGroup, filterAvailableOnly, filterUnoccupiedOnly, sortColumn, sortOrder])
 
   const [chainModalOpen, setChainModalOpen] = useState(false)
   const [editingChain, setEditingChain] = useState<BrowserProxy | null>(null)
@@ -145,6 +155,9 @@ export function ProxyPoolPage() {
     setCheckSettings,
     checkTargetsText,
     setCheckTargetsText,
+    updateStructuredTargets,
+    rawJsonError,
+    targetsValidationError,
     savingCheckSettings,
     openCheckSettings,
     saveCheckSettings,
@@ -162,17 +175,28 @@ export function ProxyPoolPage() {
   })
   const [saving, setSaving] = useState(false)
 
+  const fetchProfilesSafely = useCallback(
+    () =>
+      fetchBrowserProfiles().catch((err: unknown) => {
+        console.warn('加载实例占用信息失败:', err)
+        return [] as BrowserProfile[]
+      }),
+    [],
+  )
+
   const saveProxies = useCallback(async (list: BrowserProxy[]) => {
     await saveBrowserProxies(list)
-    const [savedList, grps] = await Promise.all([
+    const [savedList, grps, profileList] = await Promise.all([
       fetchBrowserProxies(),
       fetchBrowserProxyGroups(),
+      fetchProfilesSafely(),
     ])
     const finalList = ensureBuiltinProxies(savedList)
     setProxies(finalList)
     setGroups(grps)
+    setProfiles(profileList)
     setDisplayList(toDisplayList(finalList))
-  }, [])
+  }, [fetchProfilesSafely])
 
   const {
     importModalOpen, setImportModalOpen, importMode, importUrl, importFetchProxyId, importAutoRefresh, setImportAutoRefresh, importRefreshIntervalM, setImportRefreshIntervalM, importResolvedUrl, importText,
@@ -190,17 +214,19 @@ export function ProxyPoolPage() {
   })
 
   const reloadPoolState = useCallback(async () => {
-    const [list, groupList, nextCountryMatchMap] = await Promise.all([
+    const [list, groupList, nextCountryMatchMap, profileList] = await Promise.all([
       fetchBrowserProxies(),
       fetchBrowserProxyGroups(),
       fetchSourceCountryMatchMap(),
+      fetchProfilesSafely(),
     ])
     const finalList = ensureBuiltinProxies(list)
     setProxies(finalList)
     setGroups(groupList)
     setCountryMatchMap(nextCountryMatchMap || {})
+    setProfiles(profileList)
     setDisplayList(toDisplayList(finalList))
-  }, [])
+  }, [fetchProfilesSafely])
 
   const {
     sourceMetas,
@@ -235,15 +261,17 @@ export function ProxyPoolPage() {
   const loadProxies = useCallback(async () => {
     setLoading(true)
     try {
-      const [list, groupList, nextCountryMatchMap] = await Promise.all([
+      const [list, groupList, nextCountryMatchMap, profileList] = await Promise.all([
         fetchBrowserProxies(),
         fetchBrowserProxyGroups(),
         fetchSourceCountryMatchMap(),
+        fetchProfilesSafely(),
       ])
       const finalList = ensureBuiltinProxies(list)
       setProxies(finalList)
       setGroups(groupList)
       setCountryMatchMap(nextCountryMatchMap || {})
+      setProfiles(profileList)
       setDisplayList(toDisplayList(finalList))
 
       setIPHealthMap(prev => {
@@ -252,6 +280,14 @@ export function ProxyPoolPage() {
         Object.entries(prev).forEach(([proxyId, health]) => {
           if (validIds.has(proxyId)) next[proxyId] = health
         })
+        finalList.forEach(proxy => {
+          if (!next[proxy.proxyId] && proxy.lastIPHealthJson) {
+            const parsed = parseProxyIPHealthJson(proxy.lastIPHealthJson)
+            if (parsed) {
+              next[proxy.proxyId] = { ...parsed, proxyId: parsed.proxyId || proxy.proxyId }
+            }
+          }
+        })
         return next
       })
     } catch (error: unknown) {
@@ -259,7 +295,7 @@ export function ProxyPoolPage() {
     } finally {
       setLoading(false)
     }
-  }, [setIPHealthMap])
+  }, [fetchProfilesSafely, setIPHealthMap])
 
   const handleSaveCheckSettings = async () => {
     const saved = await saveCheckSettings()
@@ -271,8 +307,16 @@ export function ProxyPoolPage() {
     void loadProxies()
     void fetchBrowserSettings()
       .then(settings => setGlobalCustomDns(settings.bridgeCustomDns || ''))
-      .catch(() => setGlobalCustomDns(''))
+      .catch((err: unknown) => {
+        console.warn('读取全局 DNS 配置失败:', err)
+        setGlobalCustomDns('')
+      })
   }, [loadProxies])
+
+  const { proxyUsageMap, proxyChainRefMap } = useMemo(
+    () => buildProxyUsageData(profiles, proxies),
+    [profiles, proxies],
+  )
 
   const singleNodeDisplayList = useMemo(
     () => displayList.filter(item => !item.isChain),
@@ -289,6 +333,8 @@ export function ProxyPoolPage() {
     filterKeyword,
     filterGroup,
     filterAvailableOnly,
+    filterUnoccupiedOnly,
+    proxyUsageMap,
     sortColumn,
     sortOrder,
     latencyMap,
@@ -306,6 +352,7 @@ export function ProxyPoolPage() {
 
   const {
     selectedIds,
+    visibleSelectedIds,
     selectedCount,
     allFilteredSelected,
     someFilteredSelected,
@@ -459,11 +506,29 @@ export function ProxyPoolPage() {
   }
 
   const {
+    deletingId,
     deleteConfirmOpen,
-    setDeleteConfirmOpen,
     handleDeleteClick,
+    handleCloseDeleteConfirm,
     handleDeleteConfirm,
   } = useProxyDeleteFlow({ proxies, saveProxies, removeSelectedId })
+
+  const deletingProxy = useMemo(
+    () => (deletingId ? proxies.find(p => p.proxyId === deletingId) : undefined),
+    [deletingId, proxies],
+  )
+
+  const singleDeleteImpact = useMemo(() => {
+    if (!deletingId) return { affectedProfiles: [], affectedChains: [] }
+    return getProxyDeleteImpact([deletingId], proxyUsageMap, proxyChainRefMap)
+  }, [deletingId, proxyUsageMap, proxyChainRefMap])
+
+  const batchDeleteImpact = useMemo(() => {
+    if (!batchDeleteConfirmOpen || visibleSelectedIds.length === 0) {
+      return { affectedProfiles: [], affectedChains: [] }
+    }
+    return getProxyDeleteImpact(visibleSelectedIds, proxyUsageMap, proxyChainRefMap)
+  }, [batchDeleteConfirmOpen, visibleSelectedIds, proxyUsageMap, proxyChainRefMap])
 
   const handleCheckOneIPHealthClick = useCallback((record: ProxyDisplayInfo) => {
     void handleCheckOneIPHealth(record)
@@ -482,11 +547,41 @@ export function ProxyPoolPage() {
     setFilterKeyword('')
     setFilterGroup('all')
     setFilterAvailableOnly(false)
+    setFilterUnoccupiedOnly(false)
   }, [])
 
   const handleOpenBatchDelete = useCallback(() => {
     setBatchDeleteConfirmOpen(true)
   }, [setBatchDeleteConfirmOpen])
+
+  const hasOpenModal =
+    importModalOpen
+    || previewModalOpen
+    || editModalOpen
+    || chainModalOpen
+    || checkSettingsOpen
+    || usageGuideOpen
+    || ipHealthDetailOpen
+    || deleteConfirmOpen
+    || batchDeleteConfirmOpen
+    || Boolean(cleanupPreview)
+
+  useEffect(() => {
+    const handleQuickCreate = (event: Event) => {
+      if (hasOpenModal) return
+      event.preventDefault()
+      if (activeTab === 'chains') {
+        setEditingChain(null)
+        setChainModalOpen(true)
+      } else {
+        setImportModalOpen(true)
+      }
+    }
+    window.addEventListener('app:quick-create', handleQuickCreate)
+    return () => {
+      window.removeEventListener('app:quick-create', handleQuickCreate)
+    }
+  }, [activeTab, hasOpenModal, setImportModalOpen])
 
   const handleTableSort = useCallback(({ column, order }: { column: string; order: SortOrder }) => {
     setSortColumn(column)
@@ -495,16 +590,21 @@ export function ProxyPoolPage() {
 
   const activeTestTargets = activeTab === 'chains'
     ? chainDisplayList.filter(record => !record.chainHasMissingHop)
-    : filteredList.filter(record => record.proxyConfig !== 'direct://')
+    : activeTab === 'nodes'
+      ? filteredList.filter(record => !isDirectProxyConfig(record.proxyId, record.proxyConfig))
+      : []
 
   return (
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <ProxyPoolHeader
         checkingAllIPHealth={checkingAllIPHealth}
         cleaningMissing={cleaningMissing}
+        isChainsTab={activeTab === 'chains'}
+        isSubscriptionsTab={activeTab === 'subscriptions'}
         missingCount={missingCount}
         onCheckAllIPHealth={() => void handleCheckAllIPHealth(activeTestTargets)}
         onCleanupMissing={() => void handleCleanupMissingClick()}
+        onCreateChain={() => { setEditingChain(null); setChainModalOpen(true) }}
         onOpenSettings={() => void openCheckSettings()}
         onOpenUsageGuide={() => setUsageGuideOpen(true)}
         onOpenImport={() => setImportModalOpen(true)}
@@ -529,6 +629,7 @@ export function ProxyPoolPage() {
             filterKeyword={filterKeyword}
             filterProtocol={filterProtocol}
             filterAvailableOnly={filterAvailableOnly}
+            filterUnoccupiedOnly={filterUnoccupiedOnly}
             globalCustomDns={globalCustomDns}
             groups={groups}
             ipHealthMap={ipHealthMap}
@@ -536,6 +637,8 @@ export function ProxyPoolPage() {
             latencyEngineMap={latencyEngineMap}
             latencyErrorMap={latencyErrorMap}
             loading={loading}
+            proxyUsageMap={proxyUsageMap}
+            proxyChainRefMap={proxyChainRefMap}
             onCheckOneIPHealth={handleCheckOneIPHealthClick}
             onClearFilters={handleClearFilters}
             onDelete={handleDeleteClick}
@@ -544,6 +647,7 @@ export function ProxyPoolPage() {
             onFilterKeywordChange={setFilterKeyword}
             onFilterProtocolChange={setFilterProtocol}
             onFilterAvailableOnlyChange={setFilterAvailableOnly}
+            onFilterUnoccupiedOnlyChange={setFilterUnoccupiedOnly}
             onOpenBatchDelete={handleOpenBatchDelete}
             onOpenIPHealthDetail={openIPHealthDetail}
             onRefreshSingleSource={handleRefreshSingleSourceClick}
@@ -713,22 +817,60 @@ export function ProxyPoolPage() {
           open={checkSettingsOpen}
           checkSettings={checkSettings}
           checkTargetsText={checkTargetsText}
+          rawJsonError={rawJsonError}
+          targetsValidationError={targetsValidationError}
           filterAvailableOnly={filterAvailableOnly}
           saving={savingCheckSettings}
           onClose={() => setCheckSettingsOpen(false)}
           onSave={handleSaveCheckSettings}
           onFilterAvailableOnlyChange={setFilterAvailableOnly}
           onCheckSettingsChange={setCheckSettings}
+          onTargetsChange={updateStructuredTargets}
           onCheckTargetsTextChange={setCheckTargetsText}
         />
       ) : null}
 
       <ConfirmModal
         open={deleteConfirmOpen}
-        onClose={() => setDeleteConfirmOpen(false)}
+        onClose={handleCloseDeleteConfirm}
         onConfirm={handleDeleteConfirm}
         title="确认删除"
-        content="确定要删除这个代理吗？若被代理链或实例引用，相关节点将受影响。"
+        content={
+          <div className="space-y-2 text-sm">
+            <p>
+              确定要删除{deletingProxy?.proxyName ? `「${deletingProxy.proxyName}」` : '这个代理'}吗？
+            </p>
+            {(singleDeleteImpact.affectedProfiles.length > 0 || singleDeleteImpact.affectedChains.length > 0) ? (
+              <div className="rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] space-y-1.5">
+                {singleDeleteImpact.affectedProfiles.length > 0 && (
+                  <div>
+                    <div className="font-medium">
+                      受影响实例（{singleDeleteImpact.affectedProfiles.length} 个）：
+                    </div>
+                    <div className="mt-0.5 text-[#B91C1C]">
+                      {singleDeleteImpact.affectedProfiles.slice(0, 8).map(p => p.profileName || p.profileId).join('、')}
+                      {singleDeleteImpact.affectedProfiles.length > 8 ? ` ...等 ${singleDeleteImpact.affectedProfiles.length} 个` : ''}
+                    </div>
+                  </div>
+                )}
+                {singleDeleteImpact.affectedChains.length > 0 && (
+                  <div>
+                    <div className="font-medium">
+                      受影响代理链（{singleDeleteImpact.affectedChains.length} 条）：
+                    </div>
+                    <div className="mt-0.5 text-[#B91C1C]">
+                      {singleDeleteImpact.affectedChains.slice(0, 8).map(c => c.proxyName || c.proxyId).join('、')}
+                      {singleDeleteImpact.affectedChains.length > 8 ? ` ...等 ${singleDeleteImpact.affectedChains.length} 条` : ''}
+                    </div>
+                  </div>
+                )}
+                <p className="text-[#991B1B]">删除后这些实例将失去代理绑定需重选。</p>
+              </div>
+            ) : (
+              <p className="text-xs text-[#667085]">当前无实例或代理链引用此节点，删除后不可恢复。</p>
+            )}
+          </div>
+        }
         confirmText="删除"
         danger
       />
@@ -738,7 +880,38 @@ export function ProxyPoolPage() {
         onClose={() => setBatchDeleteConfirmOpen(false)}
         onConfirm={handleBatchDeleteConfirm}
         title="批量删除"
-        content={`确定要删除选中的 ${selectedCount} 个代理吗？此操作不可恢复。`}
+        content={
+          <div className="space-y-2 text-sm">
+            <p>确定要删除选中的 {selectedCount} 个代理吗？此操作不可恢复。</p>
+            {(batchDeleteImpact.affectedProfiles.length > 0 || batchDeleteImpact.affectedChains.length > 0) && (
+              <div className="rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] space-y-1.5">
+                {batchDeleteImpact.affectedProfiles.length > 0 && (
+                  <div>
+                    <div className="font-medium">
+                      受影响实例（{batchDeleteImpact.affectedProfiles.length} 个）：
+                    </div>
+                    <div className="mt-0.5 text-[#B91C1C]">
+                      {batchDeleteImpact.affectedProfiles.slice(0, 8).map(p => p.profileName || p.profileId).join('、')}
+                      {batchDeleteImpact.affectedProfiles.length > 8 ? ` ...等 ${batchDeleteImpact.affectedProfiles.length} 个` : ''}
+                    </div>
+                  </div>
+                )}
+                {batchDeleteImpact.affectedChains.length > 0 && (
+                  <div>
+                    <div className="font-medium">
+                      受影响代理链（{batchDeleteImpact.affectedChains.length} 条）：
+                    </div>
+                    <div className="mt-0.5 text-[#B91C1C]">
+                      {batchDeleteImpact.affectedChains.slice(0, 8).map(c => c.proxyName || c.proxyId).join('、')}
+                      {batchDeleteImpact.affectedChains.length > 8 ? ` ...等 ${batchDeleteImpact.affectedChains.length} 条` : ''}
+                    </div>
+                  </div>
+                )}
+                <p className="text-[#991B1B]">删除后这些实例将失去代理绑定需重选。</p>
+              </div>
+            )}
+          </div>
+        }
         confirmText="删除"
         danger
       />

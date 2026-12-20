@@ -4,10 +4,44 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
-// GetChromeVersion 从 manifest.json 读取 Chrome 版本号
+func parseFourPartVersion(name string) ([4]int, bool) {
+	var parsed [4]int
+	parts := strings.Split(name, ".")
+	if len(parts) != 4 {
+		return parsed, false
+	}
+	for i, part := range parts {
+		if part == "" {
+			return parsed, false
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return parsed, false
+			}
+		}
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return parsed, false
+		}
+		parsed[i] = n
+	}
+	return parsed, true
+}
+
+func isVersionNewer(candidate, current [4]int) bool {
+	for i := 0; i < 4; i++ {
+		if candidate[i] != current[i] {
+			return candidate[i] > current[i]
+		}
+	}
+	return false
+}
+
+// GetChromeVersion 从 manifest.json、顶层 *.manifest 或 Windows 版本子目录读取 Chrome/Edge 版本号
 func (m *Manager) GetChromeVersion(corePath string) string {
 	corePath = strings.TrimSpace(corePath)
 	if corePath == "" {
@@ -15,33 +49,67 @@ func (m *Manager) GetChromeVersion(corePath string) string {
 	}
 
 	baseDir := m.ResolveRelativePath(corePath)
+	if info, err := os.Stat(baseDir); err == nil && !info.IsDir() {
+		baseDir = filepath.Dir(baseDir)
+	}
 
-	// 尝试读取 manifest.json 或 *.manifest 文件
+	// 尝试读取 manifest.json
 	manifestPath := filepath.Join(baseDir, "manifest.json")
-	data, err := os.ReadFile(manifestPath)
-	if err != nil {
-		// 尝试查找 *.manifest 文件
-		matches, _ := filepath.Glob(filepath.Join(baseDir, "*.manifest"))
-		if len(matches) > 0 {
-			// 从文件名提取版本号，如 "142.0.7444.175.manifest"
-			baseName := filepath.Base(matches[0])
-			version := strings.TrimSuffix(baseName, ".manifest")
-			if version != "" {
-				return version
-			}
+	if data, err := os.ReadFile(manifestPath); err == nil {
+		var manifest struct {
+			Version string `json:"version"`
+		}
+		if err := json.Unmarshal(data, &manifest); err == nil {
+			return manifest.Version
 		}
 		return ""
 	}
 
-	// 解析 JSON
-	var manifest struct {
-		Version string `json:"version"`
+	// 尝试查找顶层 *.manifest 文件
+	matches, _ := filepath.Glob(filepath.Join(baseDir, "*.manifest"))
+	if len(matches) > 0 {
+		// 从文件名提取版本号，如 "142.0.7444.175.manifest"
+		baseName := filepath.Base(matches[0])
+		version := strings.TrimSuffix(baseName, ".manifest")
+		if version != "" {
+			return version
+		}
 	}
-	if err := json.Unmarshal(data, &manifest); err != nil {
+
+	// Windows Chrome/Edge 会将版本文件放在 <Application>/<version>/ 子目录内
+	entries, err := os.ReadDir(baseDir)
+	if err != nil {
 		return ""
 	}
 
-	return manifest.Version
+	var bestVersion string
+	var bestParts [4]int
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		parts, ok := parseFourPartVersion(name)
+		if !ok {
+			continue
+		}
+		candidate := name
+		nestedManifests, _ := filepath.Glob(filepath.Join(baseDir, name, "*.manifest"))
+		for _, mPath := range nestedManifests {
+			mVer := strings.TrimSuffix(filepath.Base(mPath), ".manifest")
+			if mParts, mOk := parseFourPartVersion(mVer); mOk {
+				candidate = mVer
+				parts = mParts
+				break
+			}
+		}
+		if bestVersion == "" || isVersionNewer(parts, bestParts) {
+			bestVersion = candidate
+			bestParts = parts
+		}
+	}
+
+	return bestVersion
 }
 
 func (m *Manager) snapshotProfileCoreIDs() []string {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { MoreHorizontal, Pencil, Wifi } from 'lucide-react'
+import { HeartPulse, MoreHorizontal, Pencil, Radar } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -17,8 +17,15 @@ import {
   Tooltip,
 } from '../../../../shared/components'
 import type { SortOrder, TableColumn } from '../../../../shared/components/Table'
-import type { ProxyIPHealthResult } from '../../types'
-import { BUILTIN_PROXY_IDS, isSelectableProxyDisplay, sourceHostLabel, type ProxyDisplayInfo } from './helpers'
+import type { BrowserProfile, BrowserProxy, ProxyIPHealthResult } from '../../types'
+import { formatLatencyLabel, getLatencyToneClass, isDirectProxyConfig } from '../../utils/proxyStatusDisplay'
+import {
+  BUILTIN_PROXY_IDS,
+  formatOccupancyTooltip,
+  isSelectableProxyDisplay,
+  sourceHostLabel,
+  type ProxyDisplayInfo,
+} from './helpers'
 
 interface ProxyPoolTableCardProps {
   allFilteredSelected: boolean
@@ -28,10 +35,13 @@ interface ProxyPoolTableCardProps {
   filterKeyword: string
   filterProtocol: string
   filterAvailableOnly: boolean
+  filterUnoccupiedOnly: boolean
   globalCustomDns: string
   groups: string[]
   ipHealthMap: Record<string, ProxyIPHealthResult>
   loading: boolean
+  proxyUsageMap: Map<string, BrowserProfile[]>
+  proxyChainRefMap: Map<string, BrowserProxy[]>
   onCheckOneIPHealth: (record: ProxyDisplayInfo) => void
   onClearFilters: () => void
   onDelete: (proxyId: string) => void
@@ -40,6 +50,7 @@ interface ProxyPoolTableCardProps {
   onFilterKeywordChange: (nextValue: string) => void
   onFilterProtocolChange: (nextValue: string) => void
   onFilterAvailableOnlyChange: (checked: boolean) => void
+  onFilterUnoccupiedOnlyChange: (checked: boolean) => void
   onOpenBatchDelete: () => void
   onOpenIPHealthDetail: (proxyId: string) => void
   onRefreshSingleSource: (sourceId: string) => void
@@ -67,10 +78,13 @@ export function ProxyPoolTableCard({
   filterKeyword,
   filterProtocol,
   filterAvailableOnly,
+  filterUnoccupiedOnly,
   globalCustomDns,
   groups,
   ipHealthMap,
   loading,
+  proxyUsageMap,
+  proxyChainRefMap,
   onCheckOneIPHealth,
   onClearFilters,
   onDelete,
@@ -79,6 +93,7 @@ export function ProxyPoolTableCard({
   onFilterKeywordChange,
   onFilterProtocolChange,
   onFilterAvailableOnlyChange,
+  onFilterUnoccupiedOnlyChange,
   onOpenBatchDelete,
   onOpenIPHealthDetail,
   onRefreshSingleSource,
@@ -102,7 +117,7 @@ export function ProxyPoolTableCard({
 
   useEffect(() => {
     setPage(1)
-  }, [filterKeyword, filterProtocol, filterGroup, filterAvailableOnly, sortColumn, sortOrder])
+  }, [filterKeyword, filterProtocol, filterGroup, filterAvailableOnly, filterUnoccupiedOnly, sortColumn, sortOrder])
 
   const totalPages = Math.max(1, Math.ceil(data.length / pageSize))
   const safePage = Math.min(Math.max(1, page), totalPages)
@@ -112,34 +127,59 @@ export function ProxyPoolTableCard({
   )
 
   const hasActiveFilters =
-    filterProtocol !== 'all' || !!filterKeyword.trim() || filterGroup !== 'all' || filterAvailableOnly
+    filterProtocol !== 'all'
+    || !!filterKeyword.trim()
+    || filterGroup !== 'all'
+    || filterAvailableOnly
+    || filterUnoccupiedOnly
 
   const renderLatency = (record: ProxyDisplayInfo) => {
-    const engine = latencyEngineMap[record.proxyId]
-    const engineSuffix = engine ? `（${engine}）` : ''
-    if (record.proxyConfig === 'direct://') {
+    const isDirect = isDirectProxyConfig(record.proxyId, record.proxyConfig)
+    if (isDirect) {
       return <span className="text-[#667085] text-[13px]">不适用</span>
     }
+    const engine = latencyEngineMap[record.proxyId]
+    const engineSuffix = engine ? `（${engine}）` : ''
     const value = latencyMap[record.proxyId]
     if (value === undefined) return <span className="text-[#667085] text-[13px]">未测速</span>
     if (value === -1) return <span className="text-[#667085] text-[13px] animate-pulse">测试中...</span>
     const error = latencyErrorMap[record.proxyId] || ''
-    if (value === -2) return <span className="text-[#DC2626] text-[13px]" title={(error || '测速超时') + engineSuffix}>超时</span>
-    if (value === -3) return <span className="text-[#667085] text-[13px]" title={(error || '协议不支持') + engineSuffix}>不支持</span>
-    if (value === -4) return <span className="text-[#DC2626] text-[13px]" title={(error || '测速失败') + engineSuffix}>失败</span>
-    const color = value < 200 ? 'text-[#059669]' : value < 500 ? 'text-[#D97706]' : 'text-[#DC2626]'
-    return (
-      <span
-        className={`font-mono-data text-[13px] font-medium ${color}`}
-        title={engine ? `测速方式：${engine}` : undefined}
-      >
-        {value} ms
+    if (value === -2) {
+      return (
+        <Tooltip content={(error || '测速超时') + engineSuffix} side="top" className="max-w-[360px] break-words">
+          <span className="text-[#DC2626] text-[13px]">超时</span>
+        </Tooltip>
+      )
+    }
+    if (value === -3) {
+      return (
+        <Tooltip content={(error || '协议不支持') + engineSuffix} side="top" className="max-w-[360px] break-words">
+          <span className="text-[#667085] text-[13px]">不支持</span>
+        </Tooltip>
+      )
+    }
+    if (value === -4) {
+      return (
+        <Tooltip content={(error || '测速失败') + engineSuffix} side="top" className="max-w-[360px] break-words">
+          <span className="text-[#DC2626] text-[13px]">不可用</span>
+        </Tooltip>
+      )
+    }
+    const color = getLatencyToneClass(value, true, false)
+    const latencyNode = (
+      <span className={`font-mono-data text-[13px] font-medium ${color}`}>
+        {formatLatencyLabel(value, true, false)}
       </span>
     )
+    return engine ? (
+      <Tooltip content={`测速方式：${engine}`} side="top">
+        {latencyNode}
+      </Tooltip>
+    ) : latencyNode
   }
 
   const renderIPHealth = (record: ProxyDisplayInfo) => {
-    if (record.proxyConfig === 'direct://') {
+    if (isDirectProxyConfig(record.proxyId, record.proxyConfig)) {
       return <span className="text-[#667085] text-[13px]">不适用</span>
     }
     if (checkingIPHealthIds.has(record.proxyId)) {
@@ -151,11 +191,13 @@ export function ProxyPoolTableCard({
     if (!result.ok) {
       return (
         <div className="flex items-center gap-2 w-full min-w-0">
-          <span className="flex-1 min-w-0 text-[13px] text-[#DC2626] truncate" title={result.error || '检测失败'}>失败</span>
+          <Tooltip content={result.error || '检测失败'} side="top" className="max-w-[360px] break-words">
+            <span className="flex-1 min-w-0 text-[13px] text-[#DC2626] truncate">失败</span>
+          </Tooltip>
           <Button
             size="sm"
             variant="ghost"
-            className="shrink-0"
+            className="h-5 px-1.5 text-xs shrink-0"
             onClick={(event) => { event.stopPropagation(); onOpenIPHealthDetail(record.proxyId) }}
           >
             详情
@@ -164,22 +206,35 @@ export function ProxyPoolTableCard({
       )
     }
 
-    const location = [result.country, result.region, result.city].filter(Boolean).join(' / ')
-    const summaryText = `风险分 ${result.fraudScore} | ${result.isResidential ? '住宅' : '机房'}${location ? ` | ${location}` : ''}`
+    const fullLocation = [result.country, result.region, result.city].filter(Boolean).join(' / ')
+    const shortLocation = result.country && result.city
+      ? `${result.country} · ${result.city}`
+      : result.country && result.region
+        ? `${result.country} · ${result.region}`
+        : fullLocation
+    const typeLabel = result.isResidential ? '住宅' : result.isBroadcast ? '广播' : '机房'
+    const summaryText = `${shortLocation ? `${shortLocation} · ` : ''}${typeLabel} · 风险 ${result.fraudScore}`
+    const fullSummaryText = `${fullLocation ? `${fullLocation} · ` : ''}${typeLabel} · 风险分 ${result.fraudScore}`
     return (
-      <div className="flex items-center gap-2 w-full min-w-0">
-        <div className="flex-1 min-w-0">
-          <div className="font-mono-data text-[13px] text-[#101828] truncate" title={result.ip || '-'}>{result.ip || '-'}</div>
-          <div className="font-mono-data text-[12px] text-[#667085] truncate" title={summaryText}>{summaryText}</div>
+      <div className="w-full min-w-0">
+        <div className="flex items-center gap-1.5 w-full min-w-0">
+          <Tooltip content={result.ip || '-'} side="top">
+            <span className="flex-1 min-w-0 font-mono-data text-[13px] text-[var(--color-text-primary)] truncate">
+              {result.ip || '-'}
+            </span>
+          </Tooltip>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-5 px-1.5 text-xs shrink-0"
+            onClick={(event) => { event.stopPropagation(); onOpenIPHealthDetail(record.proxyId) }}
+          >
+            详情
+          </Button>
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="shrink-0"
-          onClick={(event) => { event.stopPropagation(); onOpenIPHealthDetail(record.proxyId) }}
-        >
-          详情
-        </Button>
+        <Tooltip content={fullSummaryText} side="top" className="max-w-[380px] break-words">
+          <div className="font-mono-data text-[12px] text-[var(--color-text-muted)] truncate">{summaryText}</div>
+        </Tooltip>
       </div>
     )
   }
@@ -197,7 +252,7 @@ export function ProxyPoolTableCard({
           onChange={() => onToggleAll()}
         />
       ),
-      width: '52px',
+      width: '42px',
       render: (_, record) => (
         <Checkbox
           aria-label={`选择节点 ${record.proxyName || record.proxyId}`}
@@ -212,40 +267,42 @@ export function ProxyPoolTableCard({
       key: 'proxyName',
       title: '节点名称',
       sortable: true,
-      render: (value, record) => (
-        <div className="flex items-center gap-1.5 w-full min-w-0">
-          <span className="font-medium text-[#101828] truncate min-w-0" title={String(value || '')}>{value}</span>
-          {record.type && record.type !== '-' && (
-            <Badge variant="default" size="sm" className="shrink-0">{record.type.toUpperCase()}</Badge>
-          )}
-          {record.sourceMissing && (
-            <Badge variant="error" size="sm" className="shrink-0">异常</Badge>
-          )}
-          {globalCustomDns.trim() ? (
-            <Badge variant="info" size="sm" className="shrink-0">自定义 DNS</Badge>
-          ) : record.dnsServers?.trim() ? (
-            <Badge variant="default" size="sm" className="shrink-0">节点 DNS</Badge>
-          ) : null}
-        </div>
-      ),
-    },
-    {
-      key: 'server',
-      title: '服务器地址',
-      width: '190px',
-      sortable: true,
-      render: (_, record) => {
-        if (!record.server) return <span className="text-[#667085]">-</span>
-        const address = record.port > 0 ? `${record.server}:${record.port}` : record.server
+      render: (value, record) => {
+        const server = record.server?.trim() || ''
+        const address = server && server !== '-'
+          ? (record.port > 0 ? `${server}:${record.port}` : server)
+          : ''
         return (
-          <span className="block w-full font-mono-data text-[13px] text-[#475467] truncate" title={address}>{address}</span>
+          <div className="w-full min-w-0">
+            <div className="flex items-center gap-1.5 w-full min-w-0">
+              <Tooltip content={String(value || '')} side="top" className="max-w-[360px] break-all">
+                <span className="font-medium text-[#101828] truncate min-w-0">{value}</span>
+              </Tooltip>
+              {record.type && record.type !== '-' && (
+                <Badge variant="default" size="sm" className="shrink-0">{record.type.toUpperCase()}</Badge>
+              )}
+              {record.sourceMissing && (
+                <Badge variant="error" size="sm" className="shrink-0">异常</Badge>
+              )}
+              {!globalCustomDns.trim() && record.dnsServers?.trim() ? (
+                <Badge variant="default" size="sm" className="shrink-0">节点 DNS</Badge>
+              ) : null}
+            </div>
+            {address && (
+              <Tooltip content={address} side="top" className="max-w-[360px] break-all">
+                <span className="mt-0.5 block w-full font-mono-data text-[12px] text-[var(--color-text-muted)] truncate">
+                  {address}
+                </span>
+              </Tooltip>
+            )}
+          </div>
         )
       },
     },
     {
       key: 'groupName',
       title: '分组 / 来源',
-      width: '148px',
+      width: '96px',
       sortable: true,
       render: (value, record) => {
         const hasGroup = Boolean(value)
@@ -257,61 +314,90 @@ export function ProxyPoolTableCard({
         return (
           <div className="flex flex-col gap-1 w-full min-w-0">
             {hasGroup && (
-              <span className="inline-flex max-w-full self-start" title={String(value)}>
-                <Badge variant="info" size="sm" className="max-w-full">
-                  <span className="truncate">{value}</span>
-                </Badge>
-              </span>
+              <Tooltip content={String(value)} side="top">
+                <span className="inline-flex max-w-full self-start">
+                  <Badge variant="info" size="sm" className="max-w-full">
+                    <span className="truncate">{value}</span>
+                  </Badge>
+                </span>
+              </Tooltip>
             )}
             {hasSource && (
-              <span className="block w-full text-[12px] text-[#667085] truncate" title={sourceTip}>{host}</span>
+              <Tooltip content={sourceTip} side="top" className="max-w-[380px] break-all">
+                <span className="block w-full text-[12px] text-[#667085] truncate">{host}</span>
+              </Tooltip>
             )}
           </div>
         )
       },
     },
     {
+      key: 'occupancy',
+      title: '占用情况',
+      width: '88px',
+      render: (_, record) => {
+        if (isDirectProxyConfig(record.proxyId, record.proxyConfig)) {
+          return <span className="text-[#667085] text-[13px]">不适用</span>
+        }
+        const boundProfiles = proxyUsageMap.get(record.proxyId) || []
+        const chainRefs = proxyChainRefMap.get(record.proxyId) || []
+        const count = boundProfiles.length
+        const tooltipText = formatOccupancyTooltip(boundProfiles, chainRefs)
+        return (
+          <Tooltip content={<span className="whitespace-pre-line">{tooltipText}</span>} side="top">
+            <span className="inline-flex">
+              <Badge variant={count > 0 ? 'info' : 'default'} size="sm">
+                {count > 0 ? `已绑 ${count}` : '空闲'}
+              </Badge>
+            </span>
+          </Tooltip>
+        )
+      },
+    },
+    {
       key: 'latency',
       title: '连接延迟',
-      width: '104px',
+      width: '80px',
       sortable: true,
       render: (_, record) => renderLatency(record),
     },
     {
       key: 'ipHealth',
       title: '出口 IP 健康',
-      width: '240px',
       render: (_, record) => renderIPHealth(record),
     },
     {
       key: 'actions',
       title: '操作',
-      width: '140px',
+      width: '116px',
       align: 'right',
       render: (_, record) => {
         const isBuiltin = BUILTIN_PROXY_IDS.has(record.proxyId)
+        const isDirect = isDirectProxyConfig(record.proxyId, record.proxyConfig)
         const sourceId = record.sourceId || ''
         const hasSource = !!sourceId && !!record.sourceUrl
         return (
-          <div className="inline-flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-            <Tooltip content={record.proxyConfig === 'direct://' ? '直连模式无需测速' : '测速'} side="top">
+          <div className="inline-flex items-center justify-end gap-0.5" onClick={(event) => event.stopPropagation()}>
+            <Tooltip content={isDirect ? '直连模式无需测速' : '测速'} side="top">
               <Button
                 size="icon-sm"
                 variant="ghost"
-                aria-label="测速"
+                className="h-7 w-7"
+                aria-label={isDirect ? '直连模式无需测速' : '测速'}
                 onClick={() => onTestOne(record)}
                 loading={latencyMap[record.proxyId] === -1}
-                disabled={record.proxyConfig === 'direct://'}
+                disabled={isDirect}
               >
-                {latencyMap[record.proxyId] !== -1 && <Wifi className="w-4 h-4" />}
+                {latencyMap[record.proxyId] !== -1 && <HeartPulse className="w-4 h-4" />}
               </Button>
             </Tooltip>
             <Tooltip content={isBuiltin ? '内置代理不可编辑' : '编辑代理'} side="top">
               <Button
                 size="icon-sm"
                 variant="ghost"
+                className="h-7 w-7"
                 disabled={isBuiltin}
-                aria-label="编辑代理"
+                aria-label={isBuiltin ? '内置代理不可编辑' : '编辑代理'}
                 onClick={() => { if (!isBuiltin) onEdit(record) }}
               >
                 <Pencil className="w-4 h-4" />
@@ -320,12 +406,12 @@ export function ProxyPoolTableCard({
             <DropdownMenu>
               <Tooltip content="更多操作" side="top">
                 <DropdownMenuTrigger asChild>
-                  <Button size="icon-sm" variant="ghost" aria-label="更多操作">
+                  <Button size="icon-sm" variant="ghost" className="h-7 w-7" aria-label="更多操作">
                     <MoreHorizontal className="w-4 h-4" />
                   </Button>
                 </DropdownMenuTrigger>
               </Tooltip>
-              <DropdownMenuContent align="end" className="w-36">
+              <DropdownMenuContent align="end" className="min-w-[144px]">
                 {hasSource && (
                   <DropdownMenuItem
                     disabled={refreshingSourceIds.has(sourceId)}
@@ -335,10 +421,11 @@ export function ProxyPoolTableCard({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
-                  disabled={record.proxyConfig === 'direct://' || checkingIPHealthIds.has(record.proxyId)}
+                  disabled={isDirect || checkingIPHealthIds.has(record.proxyId)}
                   onSelect={() => onCheckOneIPHealth(record)}
                 >
-                  IP 健康
+                  <Radar className="w-4 h-4 text-[#667085]" />
+                  <span>{isDirect ? '直连无需检测' : 'IP 健康'}</span>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -371,6 +458,8 @@ export function ProxyPoolTableCard({
     onTestOne,
     onToggleAll,
     onToggleOne,
+    proxyUsageMap,
+    proxyChainRefMap,
     refreshingSourceIds,
     selectedIds,
     someFilteredSelected,
@@ -384,13 +473,13 @@ export function ProxyPoolTableCard({
           onChange={event => onFilterKeywordChange(event.target.value)}
           onClear={() => onFilterKeywordChange('')}
           placeholder="搜索名称或服务器..."
-          className="w-[220px]"
+          className="w-[200px]"
         />
         <Select
           aria-label="代理协议筛选"
           value={filterProtocol}
           onValueChange={onFilterProtocolChange}
-          className="w-[136px]"
+          className="w-[128px]"
           options={protocolOptions.map(protocol => ({
             value: protocol,
             label: protocol === 'all' ? '全部协议' : protocol.toUpperCase(),
@@ -400,7 +489,7 @@ export function ProxyPoolTableCard({
           aria-label="代理分组筛选"
           value={filterGroup}
           onValueChange={onFilterGroupChange}
-          className="w-[148px]"
+          className="w-[140px]"
           options={[
             { value: 'all', label: '全部分组' },
             ...groups.map(group => ({ value: group, label: group })),
@@ -411,10 +500,25 @@ export function ProxyPoolTableCard({
           onChange={onFilterAvailableOnlyChange}
           label="仅显示可用"
         />
+        <Checkbox
+          checked={filterUnoccupiedOnly}
+          onChange={onFilterUnoccupiedOnlyChange}
+          label="仅看未占用节点"
+        />
         {hasActiveFilters && (
           <Button size="md" variant="ghost" onClick={onClearFilters}>重置筛选</Button>
         )}
         <div className="ml-auto flex items-center gap-3 shrink-0">
+          {globalCustomDns.trim() && (
+            <Tooltip
+              content={<span className="whitespace-pre-line font-mono-data">{globalCustomDns.trim()}</span>}
+              side="top"
+            >
+              <span className="inline-flex">
+                <Badge variant="info" size="sm">已启用全局自定义 DNS</Badge>
+              </span>
+            </Tooltip>
+          )}
           {selectedCount > 0 && (
             <Button size="md" variant="danger" onClick={onOpenBatchDelete}>
               删除所选 ({selectedCount})
@@ -427,8 +531,9 @@ export function ProxyPoolTableCard({
         data={pagedData}
         rowKey="proxyId"
         loading={loading}
+        compact
         tableLayout="fixed"
-        tableMinWidth={1060}
+        tableMinWidth={860}
         maxHeight="none"
         emptyText="暂无节点配置，点击上方「导入代理」添加"
         sortColumn={sortColumn}

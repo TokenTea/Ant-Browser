@@ -3,9 +3,7 @@ package backend
 import (
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
-	"errors"
 	"fmt"
-	"time"
 )
 
 func (a *App) ResetManagedSettings() error {
@@ -19,14 +17,6 @@ func (a *App) ResetManagedSettings() error {
 }
 
 func (a *App) resetManagedSettings() error {
-	scheduler := a.backupScheduler
-	if scheduler != nil {
-		if err := scheduler.beginReset(); err != nil {
-			return err
-		}
-		defer scheduler.endReset()
-	}
-
 	a.maintenanceMu.Lock()
 	defer a.maintenanceMu.Unlock()
 
@@ -34,63 +24,34 @@ func (a *App) resetManagedSettings() error {
 	previous := *a.config
 
 	next := previous
-	next.Backup = defaults.Backup
+	// 仅重置应用通用设置、窗口配置、浏览器全局默认参数与书签；严禁清空或覆盖 a.config.Backup 与 backup.local.yaml。
 	next.Logging.Level = defaults.Logging.Level
+	next.App.Window = defaults.App.Window
+	next.Browser.DefaultFingerprintArgs = append([]string{}, defaults.Browser.DefaultFingerprintArgs...)
+	next.Browser.DefaultLaunchArgs = append([]string{}, defaults.Browser.DefaultLaunchArgs...)
+	next.Browser.DefaultStartURLs = append([]string{}, defaults.Browser.DefaultStartURLs...)
+	next.Browser.RestoreLastSession = defaults.Browser.RestoreLastSession
+	if defaults.Browser.AutoSyncDisplayScale != nil {
+		v := *defaults.Browser.AutoSyncDisplayScale
+		next.Browser.AutoSyncDisplayScale = &v
+	} else {
+		next.Browser.AutoSyncDisplayScale = nil
+	}
+	next.Browser.MaxConcurrentInstances = defaults.Browser.MaxConcurrentInstances
+	next.Browser.BridgeCustomDNS = defaults.Browser.BridgeCustomDNS
+	next.Browser.ProxyWorkdirRetentionDays = defaults.Browser.ProxyWorkdirRetentionDays
+	next.Browser.DefaultBookmarks = append([]config.BrowserBookmark{}, defaults.Browser.DefaultBookmarks...)
+	next.Browser.DeletedBookmarkURLs = append([]string{}, defaults.Browser.DeletedBookmarkURLs...)
+
 	*a.config = next
 	logger.SetGlobalLevelString(defaults.Logging.Level)
 
 	configPath := a.resolveAppPath("config.yaml")
 	if err := a.config.Save(configPath); err != nil {
 		*a.config = previous
+		logger.SetGlobalLevelString(previous.Logging.Level)
 		return fmt.Errorf("保存重置后的配置失败：%w", err)
 	}
 
-	if err := a.removeBackupLocalConfigs(); err != nil {
-		rollbackErr := a.rollbackManagedSettings(previous)
-		if rollbackErr != nil {
-			return fmt.Errorf("删除本地备份凭据失败：%w；恢复设置失败：%v", err, rollbackErr)
-		}
-		return fmt.Errorf("删除本地备份凭据失败：%w", err)
-	}
-
-	if scheduler != nil {
-		scheduler.applyResetSettings(defaults.Backup)
-	}
 	return nil
-}
-
-func (s *backupScheduler) beginReset() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.running {
-		return fmt.Errorf("定时备份正在执行，请稍后再试")
-	}
-	s.resetting = true
-	return nil
-}
-
-func (s *backupScheduler) endReset() {
-	s.mu.Lock()
-	s.resetting = false
-	s.mu.Unlock()
-}
-
-func (s *backupScheduler) applyResetSettings(settings config.BackupConfig) {
-	s.mu.Lock()
-	s.settings = normalizeBackupSettings(settings)
-	s.configurationError = ""
-	s.state = backupScheduleState{Status: backupScheduleStatusNever}
-	s.lastDate = ""
-	s.nextAttemptAt = time.Time{}
-	s.mu.Unlock()
-}
-
-func (a *App) rollbackManagedSettings(previous config.Config) error {
-	*a.config = previous
-	rollbackErrors := make([]error, 0, 1)
-
-	if err := a.config.Save(a.resolveAppPath("config.yaml")); err != nil {
-		rollbackErrors = append(rollbackErrors, fmt.Errorf("恢复配置文件失败：%w", err))
-	}
-	return errors.Join(rollbackErrors...)
 }

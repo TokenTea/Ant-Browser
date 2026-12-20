@@ -24,8 +24,8 @@ func TestTestProxyConnectivityRoutesThroughBatchSpeedTest(t *testing.T) {
 	app.config = config.DefaultConfig()
 
 	direct := app.TestProxyConnectivity("profile-1", "direct://")
-	if !direct.Ok || direct.Engine != "direct" || direct.TestedAt == "" {
-		t.Fatalf("direct connectivity = %+v, want ok direct result with TestedAt", direct)
+	if direct.Ok || direct.LatencyMs != -1 || direct.Engine != "direct" || direct.TestedAt == "" || direct.Error == "" {
+		t.Fatalf("direct connectivity = %+v, want non-ok direct result with LatencyMs=-1, TestedAt, and Error", direct)
 	}
 
 	socks := app.TestProxyConnectivity("profile-2", "socks5://127.0.0.1:10808")

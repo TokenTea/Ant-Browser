@@ -1,14 +1,19 @@
 package backend
 
 import (
+	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
 	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 )
+
+type ExternalURLRule = config.ExternalURLRule
 
 const maxPendingExternalURLs = 20
 
@@ -299,4 +304,114 @@ func (a *App) OpenExternalURLInSystemBrowser(browserId string, rawURL string) er
 		}
 	}
 	return fmt.Errorf("未找到指定的系统浏览器（%s）", targetID)
+}
+
+// ExternalURLRuleList 返回按域名记忆的外部 URL 打开规则列表。
+func (a *App) ExternalURLRuleList() ([]ExternalURLRule, error) {
+	if a == nil || a.config == nil {
+		return nil, fmt.Errorf("应用配置未初始化")
+	}
+	unlock := config.LockConfigWrite()
+	defer unlock()
+	rules := append([]ExternalURLRule{}, a.config.Browser.ExternalURLRules...)
+	sortExternalURLRules(rules)
+	return rules, nil
+}
+
+// ExternalURLRuleSave 新增或更新按域名记忆的外部 URL 打开规则。
+func (a *App) ExternalURLRuleSave(rule ExternalURLRule) ([]ExternalURLRule, error) {
+	if a == nil || a.config == nil {
+		return nil, fmt.Errorf("应用配置未初始化")
+	}
+	domain := config.NormalizeExternalURLDomain(rule.Domain)
+	if domain == "" {
+		return nil, fmt.Errorf("域名不能为空")
+	}
+	targetType := strings.ToLower(strings.TrimSpace(rule.TargetType))
+	if targetType != "profile" && targetType != "system" {
+		return nil, fmt.Errorf("打开方式类型无效：%s", rule.TargetType)
+	}
+	targetID := strings.TrimSpace(rule.TargetID)
+	if targetID == "" {
+		return nil, fmt.Errorf("目标实例或浏览器 ID 不能为空")
+	}
+
+	nextRule := ExternalURLRule{
+		Domain:     domain,
+		TargetType: targetType,
+		TargetID:   targetID,
+		UpdatedAt:  time.Now().UTC().Format(time.RFC3339),
+	}
+
+	unlock := config.LockConfigWrite()
+	defer unlock()
+
+	prev := append([]ExternalURLRule{}, a.config.Browser.ExternalURLRules...)
+	updated := make([]ExternalURLRule, 0, len(prev)+1)
+	replaced := false
+	for _, item := range prev {
+		itemDomain := config.NormalizeExternalURLDomain(item.Domain)
+		if itemDomain == "" {
+			continue
+		}
+		if itemDomain == domain {
+			if !replaced {
+				updated = append(updated, nextRule)
+				replaced = true
+			}
+			continue
+		}
+		item.Domain = itemDomain
+		updated = append(updated, item)
+	}
+	if !replaced {
+		updated = append(updated, nextRule)
+	}
+	sortExternalURLRules(updated)
+
+	a.config.Browser.ExternalURLRules = updated
+	if err := a.config.SaveLocked(a.resolveAppPath("config.yaml")); err != nil {
+		a.config.Browser.ExternalURLRules = prev
+		return nil, err
+	}
+	return append([]ExternalURLRule{}, updated...), nil
+}
+
+// ExternalURLRuleDelete 删除指定域名的外部 URL 记忆规则。
+func (a *App) ExternalURLRuleDelete(domain string) ([]ExternalURLRule, error) {
+	if a == nil || a.config == nil {
+		return nil, fmt.Errorf("应用配置未初始化")
+	}
+	normalizedDomain := config.NormalizeExternalURLDomain(domain)
+	if normalizedDomain == "" {
+		return nil, fmt.Errorf("域名不能为空")
+	}
+
+	unlock := config.LockConfigWrite()
+	defer unlock()
+
+	prev := append([]ExternalURLRule{}, a.config.Browser.ExternalURLRules...)
+	updated := make([]ExternalURLRule, 0, len(prev))
+	for _, item := range prev {
+		itemDomain := config.NormalizeExternalURLDomain(item.Domain)
+		if itemDomain == "" || itemDomain == normalizedDomain {
+			continue
+		}
+		item.Domain = itemDomain
+		updated = append(updated, item)
+	}
+	sortExternalURLRules(updated)
+
+	a.config.Browser.ExternalURLRules = updated
+	if err := a.config.SaveLocked(a.resolveAppPath("config.yaml")); err != nil {
+		a.config.Browser.ExternalURLRules = prev
+		return nil, err
+	}
+	return append([]ExternalURLRule{}, updated...), nil
+}
+
+func sortExternalURLRules(rules []ExternalURLRule) {
+	sort.Slice(rules, func(i, j int) bool {
+		return rules[i].Domain < rules[j].Domain
+	})
 }

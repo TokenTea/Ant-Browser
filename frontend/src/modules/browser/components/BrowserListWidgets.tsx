@@ -1,7 +1,14 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Download, Play, Square, Trash2 } from 'lucide-react'
+import { ArrowUpFromLine, ChevronDown, ChevronUp, Cpu, FolderInput, Globe, Play, Square, Tag, Trash2, X } from 'lucide-react'
 
-import { Button, toast } from '../../../shared/components'
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  toast,
+} from '../../../shared/components'
 
 interface BatchToolbarProps {
   selectedCount: number
@@ -9,10 +16,17 @@ interface BatchToolbarProps {
   onSelectAll: () => void
   onDeselectAll: () => void
   onBatchStart: () => void
+  onCancelBatchStart?: () => void
   onBatchStop: () => void
   onBatchExport: () => void
   onBatchDelete: () => void
-  batchLoading: boolean
+  onOpenBatchSwitchCore: () => void
+  onOpenBatchMoveGroup: () => void
+  onOpenBatchEditTags: () => void
+  onOpenBatchAssignProxy: () => void
+  batchStarting: boolean
+  batchStopping: boolean
+  batchOperating: boolean
   exporting?: boolean
 }
 
@@ -22,33 +36,75 @@ export function BatchToolbar({
   onSelectAll,
   onDeselectAll,
   onBatchStart,
+  onCancelBatchStart,
   onBatchStop,
   onBatchExport,
   onBatchDelete,
-  batchLoading,
+  onOpenBatchSwitchCore,
+  onOpenBatchMoveGroup,
+  onOpenBatchEditTags,
+  onOpenBatchAssignProxy,
+  batchStarting,
+  batchStopping,
+  batchOperating,
   exporting = false,
 }: BatchToolbarProps) {
   if (selectedCount === 0) return null
 
   return (
-    <div className="flex shrink-0 items-center gap-3 px-4 py-2 bg-[#F8F9FB] border border-[var(--color-border-default)] rounded-lg">
-      <span className="font-mono-data text-[12px] font-medium text-[var(--color-text-primary)]">已选 {selectedCount} / {totalCount}</span>
-      <div className="flex gap-1.5 ml-auto">
+    <div className="flex shrink-0 items-center gap-2.5 px-4 py-2 bg-[#F8F9FB] border border-[var(--color-border-default)] rounded-lg overflow-x-auto">
+      <span className="font-mono-data shrink-0 whitespace-nowrap text-[12px] font-medium text-[var(--color-text-primary)]">
+        已选 {selectedCount} / {totalCount}
+      </span>
+      <div className="flex items-center gap-1.5 ml-auto shrink-0">
         <Button size="sm" variant="ghost" onClick={onSelectAll}>全选</Button>
         <Button size="sm" variant="ghost" onClick={onDeselectAll}>取消</Button>
-        <Button size="sm" onClick={onBatchStart} loading={batchLoading} title="批量启动">
-          <Play className="w-3.5 h-3.5" />启动
-        </Button>
-        <Button size="sm" variant="secondary" onClick={onBatchStop} loading={batchLoading} title="批量停止">
+        {batchStarting && onCancelBatchStart ? (
+          <Button size="sm" variant="secondary" onClick={onCancelBatchStart} title="中止后续排队启动">
+            <X className="w-3.5 h-3.5" />中止启动
+          </Button>
+        ) : (
+          <Button size="sm" onClick={onBatchStart} loading={batchStarting} disabled={batchOperating} title="批量启动">
+            <Play className="w-3.5 h-3.5" />启动
+          </Button>
+        )}
+        <Button size="sm" variant="secondary" onClick={onBatchStop} loading={batchStopping} title="批量停止">
           <Square className="w-3.5 h-3.5" />停止
         </Button>
-        <Button size="sm" variant="secondary" onClick={onBatchExport} loading={exporting} title="导出实例">
-          <Download className="w-3.5 h-3.5" />导出
+        <Button size="sm" variant="secondary" onClick={onBatchExport} loading={exporting} disabled={batchOperating} title="导出实例">
+          <ArrowUpFromLine className="w-3.5 h-3.5" />导出
         </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="sm" variant="secondary" disabled={batchOperating}>
+              <span>更多批量</span>
+              <ChevronDown className="w-3.5 h-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem onSelect={onOpenBatchAssignProxy}>
+              <Globe className="w-4 h-4 text-[var(--color-text-muted)]" />
+              <span>1:1 分配空闲代理</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenBatchSwitchCore}>
+              <Cpu className="w-4 h-4 text-[var(--color-text-muted)]" />
+              <span>批量切换内核</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenBatchMoveGroup}>
+              <FolderInput className="w-4 h-4 text-[var(--color-text-muted)]" />
+              <span>批量移动分组</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onOpenBatchEditTags}>
+              <Tag className="w-4 h-4 text-[var(--color-text-muted)]" />
+              <span>批量编辑标签</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button
           size="sm"
           variant="ghost"
           onClick={onBatchDelete}
+          disabled={batchOperating || batchStarting || batchStopping}
           title="批量删除"
           className="text-[#DC2626] hover:text-[#B91C1C]"
         >

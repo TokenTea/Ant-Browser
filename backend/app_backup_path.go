@@ -5,23 +5,44 @@ import (
 	"ant-chrome/backend/internal/fsutil"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
 
-// OpenBackupPath 在系统文件管理器中打开本地备份文件并选中该文件。
+// OpenBackupPath 在系统文件管理器中打开本地备份目录，或打开并选中本地备份 ZIP 文件。
 func (a *App) OpenBackupPath(backupPath string) error {
-	resolvedPath, _, err := a.resolveBackupFile(backupPath)
+	absPath, err := a.resolveOpenableBackupPath(backupPath)
 	if err != nil {
 		return err
 	}
-
-	absPath, err := filepath.Abs(resolvedPath)
-	if err != nil {
-		return fmt.Errorf("获取备份文件绝对路径失败: %w", err)
-	}
 	return openPathInFileManager(absPath)
+}
+
+func (a *App) resolveOpenableBackupPath(backupPath string) (string, error) {
+	resolvedPath, err := fsutil.ResolveExistingPath(a.resolveAppPath, backupPath, "备份路径不能为空")
+	if err != nil {
+		return "", err
+	}
+	if info, statErr := os.Stat(resolvedPath); statErr == nil && info.IsDir() {
+		absPath, absErr := filepath.Abs(resolvedPath)
+		if absErr != nil {
+			return "", fmt.Errorf("获取备份目录绝对路径失败: %w", absErr)
+		}
+		return absPath, nil
+	}
+
+	resolvedFile, _, err := a.resolveBackupFile(backupPath)
+	if err != nil {
+		return "", err
+	}
+	absPath, err := filepath.Abs(resolvedFile)
+	if err != nil {
+		return "", fmt.Errorf("获取备份文件绝对路径失败: %w", err)
+	}
+	return absPath, nil
 }
 
 func (a *App) GetBackupFileInfo(backupPath string) (map[string]interface{}, error) {
@@ -125,6 +146,7 @@ func (a *App) backupExportPackageToPathWithOptions(savePath string, opts backupE
 	runningNames, runningDirs := a.backupRunningProfiles()
 	var skipAbsDirs []string
 	var skippedProfiles []string
+	var skippedProfileIDs []string
 	if len(runningNames) > 0 {
 		if !opts.allowSkipRunning {
 			message := fmt.Sprintf(`stop running profiles before export: %s`, strings.Join(runningNames, `, `))
@@ -132,6 +154,7 @@ func (a *App) backupExportPackageToPathWithOptions(savePath string, opts backupE
 			return nil, fmt.Errorf(`%s`, message)
 		}
 		skippedProfiles = runningNames
+		skippedProfileIDs = a.backupRunningProfileIDs()
 		skipAbsDirs = append(skipAbsDirs, runningDirs...)
 	}
 	a.backupEmitExportProgress(`preparing`, 8, `collecting backup scope`)
@@ -173,9 +196,48 @@ func (a *App) backupExportPackageToPathWithOptions(savePath string, opts backupE
 		`message`:         `backup export complete`,
 	}
 	if len(skippedProfiles) > 0 {
+		skipWarning := fmt.Sprintf(`已跳过运行中实例：%s`, strings.Join(skippedProfiles, `、`))
 		result[`skippedProfiles`] = skippedProfiles
+		if len(skippedProfileIDs) > 0 {
+			result[`skippedProfileIds`] = skippedProfileIDs
+		}
+		result[`warnings`] = []string{skipWarning}
+		result[`message`] = fmt.Sprintf(`backup export complete (%s)`, skipWarning)
 	}
 	return result, nil
+}
+
+func (a *App) backupRunningProfileIDs() []string {
+	if a == nil || a.browserMgr == nil {
+		return nil
+	}
+	a.browserMgr.InitData()
+	profiles := a.browserMgr.List()
+	a.browserMgr.Mutex.Lock()
+	trackedProcesses := make(map[string]*exec.Cmd, len(a.browserMgr.BrowserProcesses))
+	for profileID, command := range a.browserMgr.BrowserProcesses {
+		trackedProcesses[profileID] = command
+	}
+	a.browserMgr.Mutex.Unlock()
+
+	ids := make([]string, 0)
+	seen := make(map[string]struct{})
+	for _, profile := range profiles {
+		if !browserProfileHasRuntime(a, &profile, trackedProcesses[profile.ProfileId]) {
+			continue
+		}
+		id := strings.TrimSpace(profile.ProfileId)
+		if id == `` {
+			continue
+		}
+		if _, exists := seen[id]; exists {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 func (a *App) backupExportProfilePackageToPath(savePath string, profileIDs []string) (map[string]interface{}, error) {

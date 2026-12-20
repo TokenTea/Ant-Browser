@@ -1,4 +1,4 @@
-import { Button, Combobox, FormItem, Input, Modal, Select, Switch, Tabs, TabsList, TabsTrigger, Textarea } from '../../../../shared/components'
+import { Button, Combobox, FormItem, Input, Modal, OverlayScrollArea, Select, Switch, Tabs, TabsContent, TabsList, TabsTrigger, Textarea } from '../../../../shared/components'
 import type { BrowserProxy } from '../../types'
 import {
   DIRECT_QUICK_IMPORT_TEMPLATE,
@@ -94,8 +94,25 @@ export function ProxyPoolImportModal({
       title="导入代理配置"
       size="lg"
       height="min(680px, 86vh)"
-      subheader={(
-        <Tabs value={importMode} onValueChange={(value) => onImportModeChange(value as ProxyImportMode)}>
+      noPadding
+      bodyClassName="overflow-hidden flex flex-col"
+      footer={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={fetchingImportUrl}>
+            取消
+          </Button>
+          <Button type="button" onClick={onParse} disabled={fetchingImportUrl || !canParseImport}>
+            解析
+          </Button>
+        </>
+      }
+    >
+      <Tabs
+        value={importMode}
+        onValueChange={(value) => onImportModeChange(value as ProxyImportMode)}
+        className="flex flex-col flex-1 min-h-0"
+      >
+        <div className="flex-shrink-0 border-b border-[#E4E7EC] bg-[#FFFFFF] px-5 py-3">
           <TabsList className="grid h-auto w-full grid-cols-2 gap-1.5 p-1">
             {importModeTabs.map(tab => (
               <TabsTrigger
@@ -108,22 +125,10 @@ export function ProxyPoolImportModal({
               </TabsTrigger>
             ))}
           </TabsList>
-        </Tabs>
-      )}
-      footer={
-        <>
-          <Button type="button" variant="secondary" onClick={onClose} disabled={fetchingImportUrl}>
-            取消
-          </Button>
-          <Button type="button" onClick={onParse} disabled={fetchingImportUrl || !canParseImport}>
-            解析
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        {importMode === 'clash' && (
-          <>
+        </div>
+
+        <OverlayScrollArea className="flex-1 min-h-0" viewportClassName="px-5 py-4 space-y-4">
+          <TabsContent value="clash" className="mt-0 space-y-4">
             <FormItem label="订阅 URL（可选）">
               <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_150px_auto] items-center gap-2">
                 <Input
@@ -164,6 +169,7 @@ export function ProxyPoolImportModal({
                 </p>
               )}
             </FormItem>
+
             <FormItem label="Clash YAML 内容">
               <Textarea
                 value={importText}
@@ -172,10 +178,9 @@ export function ProxyPoolImportModal({
                 placeholder={`proxies:\n  - name: vless-v6\n    type: vless\n    server: example.com\n    port: 443\n    uuid: your-uuid\n    ...`}
               />
             </FormItem>
-          </>
-        )}
-        {importMode === 'direct' && (
-          <div className="space-y-4">
+          </TabsContent>
+
+          <TabsContent value="direct" className="mt-0 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <FormItem label="代理协议" required>
                 <Select
@@ -248,73 +253,77 @@ export function ProxyPoolImportModal({
                 留空则按上方表单导入；有内容则点击“解析”按文本直接导入，可批量。
               </p>
             </FormItem>
-          </div>
-        )}
-        <FormItem label="分组名称（可选）">
-          <Combobox
-            value={importGroupName}
-            onChange={onImportGroupNameChange}
-            options={groups}
-            placeholder="输入或选择分组名称"
-          />
-          <p className="text-xs text-[var(--color-text-muted)] mt-1">
-            填写后本次导入的代理将归入该分组，可按分组筛选
-          </p>
-        </FormItem>
-        {importMode === 'clash' && (
-          <FormItem label="名称前缀（可选）">
-            <Input
-              value={importNamePrefix}
-              onChange={(event) => onImportNamePrefixChange(event.target.value)}
-              placeholder="例如：HK、US、机场A"
+          </TabsContent>
+
+          <FormItem label="分组名称（可选）">
+            <Combobox
+              value={importGroupName}
+              onChange={onImportGroupNameChange}
+              options={groups}
+              placeholder="输入或选择分组名称"
             />
             <p className="text-xs text-[var(--color-text-muted)] mt-1">
-              填写后代理名称将变为 <code className="px-1.5 py-0.5 bg-[var(--color-bg-primary)] border border-[var(--color-border-muted)] rounded-[4px] font-mono-data text-[#101828]">前缀-原名称</code>，留空则保持原名
+              填写后本次导入的代理将归入该分组，可按分组筛选
             </p>
           </FormItem>
-        )}
-        {importMode === 'clash' && showAutoRefresh && (
-          <FormItem label="定时刷新">
-            <div className="flex items-center gap-3">
-              <Switch
-                checked={importAutoRefresh}
-                onChange={(next) => onImportAutoRefreshChange?.(next)}
+
+          {importMode === 'clash' && (
+            <FormItem label="名称前缀（可选）">
+              <Input
+                value={importNamePrefix}
+                onChange={(event) => onImportNamePrefixChange(event.target.value)}
+                placeholder="例如：HK、US、机场A"
               />
-              <Select
-                aria-label="定时刷新间隔"
-                value={String(importRefreshIntervalM)}
-                disabled={!importAutoRefresh}
-                onChange={(event) => onImportRefreshIntervalMChange?.(Number(event.target.value) || 1440)}
-                className="w-40"
-                options={[
-                  { value: '60', label: '每 1 小时' },
-                  { value: '360', label: '每 6 小时' },
-                  { value: '720', label: '每 12 小时' },
-                  { value: '1440', label: '每 24 小时' },
-                ]}
+              <p className="text-xs text-[var(--color-text-muted)] mt-1">
+                填写后代理名称将变为 <code className="px-1.5 py-0.5 bg-[var(--color-bg-primary)] border border-[var(--color-border-muted)] rounded-[4px] font-mono-data text-[#101828]">前缀-原名称</code>，留空则保持原名
+              </p>
+            </FormItem>
+          )}
+
+          {importMode === 'clash' && showAutoRefresh && (
+            <FormItem label="定时刷新">
+              <div className="flex items-center gap-3">
+                <Switch
+                  checked={importAutoRefresh}
+                  onChange={(next) => onImportAutoRefreshChange?.(next)}
+                />
+                <Select
+                  aria-label="定时刷新间隔"
+                  value={String(importRefreshIntervalM)}
+                  disabled={!importAutoRefresh}
+                  onChange={(event) => onImportRefreshIntervalMChange?.(Number(event.target.value) || 1440)}
+                  className="w-40"
+                  options={[
+                    { value: '60', label: '每 1 小时' },
+                    { value: '360', label: '每 6 小时' },
+                    { value: '720', label: '每 12 小时' },
+                    { value: '1440', label: '每 24 小时' },
+                  ]}
+                />
+              </div>
+              <p className="text-xs text-[var(--color-text-muted)] mt-1">
+                {importAutoRefresh
+                  ? '开启后按所选间隔在后台拉取同步；应用没开也不会错过，下次启动时自动补拉。节点按名称/国家自动匹配更新'
+                  : '关闭：仅手动点“刷新订阅”时拉取'}
+              </p>
+            </FormItem>
+          )}
+
+          {importMode === 'clash' && (
+            <FormItem label="批量 DNS 配置（可选）">
+              <Textarea
+                value={importDnsServers}
+                onChange={(event) => onImportDnsServersChange(event.target.value)}
+                rows={5}
+                placeholder={`dns:\n  enable: true\n  nameserver:\n    - 119.29.29.29\n    - 223.5.5.5`}
               />
-            </div>
-            <p className="text-xs text-[var(--color-text-muted)] mt-1">
-              {importAutoRefresh
-                ? '开启后按所选间隔在后台拉取同步；应用没开也不会错过，下次启动时自动补拉。节点按名称/国家自动匹配更新'
-                : '关闭：仅手动点“刷新订阅”时拉取'}
-            </p>
-          </FormItem>
-        )}
-        {importMode === 'clash' && (
-          <FormItem label="批量 DNS 配置（可选）">
-            <Textarea
-              value={importDnsServers}
-              onChange={(event) => onImportDnsServersChange(event.target.value)}
-              rows={5}
-              placeholder={`dns:\n  enable: true\n  nameserver:\n    - 119.29.29.29\n    - 223.5.5.5`}
-            />
-            <p className="text-xs text-[var(--color-text-muted)] mt-1">
-              留空则不配置 DNS，填写后将应用到本次导入的所有代理；订阅刷新会同步该源 DNS，想固定请用全局「自定义桥接 DNS」
-            </p>
-          </FormItem>
-        )}
-      </div>
+              <p className="text-xs text-[var(--color-text-muted)] mt-1">
+                留空则不配置 DNS，填写后将应用到本次导入的所有代理；订阅刷新会同步该源 DNS，想固定请用全局「自定义桥接 DNS」
+              </p>
+            </FormItem>
+          )}
+        </OverlayScrollArea>
+      </Tabs>
     </Modal>
   )
 }

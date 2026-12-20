@@ -6,9 +6,11 @@
   ReactElement,
   ReactNode,
   TextareaHTMLAttributes,
+  cloneElement,
   forwardRef,
   isValidElement,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -44,31 +46,60 @@ interface FormItemProps {
   hint?: string
   required?: boolean
   error?: string
+  htmlFor?: string
   children: ReactNode
   className?: string
 }
 
-export function FormItem({ label, hint, required, error, children, className }: FormItemProps) {
+function isDirectFormControl(element: ReactElement): boolean {
+  return (
+    element.type === Input
+    || element.type === Select
+    || element.type === Combobox
+    || element.type === Textarea
+    || element.type === Switch
+    || element.type === 'input'
+    || element.type === 'select'
+    || element.type === 'textarea'
+  )
+}
+
+export function FormItem({ label, hint, required, error, htmlFor, children, className }: FormItemProps) {
+  const generatedId = useId()
+  const directControl = isValidElement<{ id?: string }>(children) && isDirectFormControl(children)
+    ? children
+    : null
+  const childExplicitId = directControl?.props?.id
+  const effectiveId = htmlFor || childExplicitId || (directControl ? generatedId : undefined)
+  const renderedChildren = directControl && !childExplicitId && effectiveId
+    ? cloneElement(directControl, { id: effectiveId })
+    : children
+
   return (
     <div className={cn('space-y-2', className)}>
       {label && (
-        <label className="flex items-center gap-1.5 text-[14px] font-medium text-[#101828]">
-          <span className={typeof label === 'string' ? 'min-w-0' : 'flex-1 min-w-0'}>{label}</span>
-          {required && <span className="text-[#DC2626]">*</span>}
+        <div className="flex items-center gap-1 text-[14px] font-medium text-[#101828]">
+          <label
+            htmlFor={effectiveId}
+            className="inline-flex min-w-0 items-center gap-1.5"
+          >
+            <span className={typeof label === 'string' ? 'min-w-0' : 'flex-1 min-w-0'}>{label}</span>
+            {required && <span className="text-[#DC2626]">*</span>}
+          </label>
           {hint && (
             <Tooltip content={hint} side="top">
               <button
                 type="button"
-                className="inline-flex items-center text-[#667085] hover:text-[#101828] focus:outline-none"
+                className="inline-flex shrink-0 items-center rounded-[4px] text-[#667085] hover:text-[#101828] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
                 aria-label={hint}
               >
                 <HelpCircle className="w-4 h-4" />
               </button>
             </Tooltip>
           )}
-        </label>
+        </div>
       )}
-      {children}
+      {renderedChildren}
       {error && <p className="text-[12px] text-[#DC2626]">{error}</p>}
     </div>
   )
@@ -626,6 +657,7 @@ export function Checkbox({
 
 // Radix UI 开关
 interface SwitchProps {
+  id?: string
   checked: boolean
   onChange: (checked: boolean) => void
   disabled?: boolean
@@ -635,6 +667,7 @@ interface SwitchProps {
 }
 
 export function Switch({
+  id,
   checked,
   onChange,
   disabled,
@@ -645,6 +678,7 @@ export function Switch({
   return (
     <div className={cn('inline-flex items-center gap-2', className)}>
       <SwitchPrimitive.Root
+        id={id}
         checked={checked}
         onCheckedChange={onChange}
         disabled={disabled}

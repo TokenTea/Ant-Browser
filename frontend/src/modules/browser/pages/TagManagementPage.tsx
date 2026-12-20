@@ -239,7 +239,7 @@ export function TagManagementPage() {
       data.forEach(p => p.tags?.forEach(t => usedTags.add(t)))
       setPendingTags(prev => prev.filter(t => !usedTags.has(t)))
     } catch (error: unknown) {
-      toast.error(error instanceof Error ? error.message : '加载标签与实例列表失败')
+      toast.error(extractErrorMessage(error, '加载标签与实例列表失败'))
     } finally { setLoading(false) }
   }
 
@@ -398,7 +398,7 @@ export function TagManagementPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3.5">
-                      <Badge variant={p.running ? 'success' : 'warning'} dot>{p.running ? '运行中' : '已停止'}</Badge>
+                      <Badge variant={p.running ? 'success' : 'stopped'} dot>{p.running ? '运行中' : '已停止'}</Badge>
                     </td>
                   </tr>
                 ))}

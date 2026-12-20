@@ -279,3 +279,60 @@ func containsArg(args []string, want string) bool {
 	}
 	return false
 }
+
+func TestExternalURLRuleCRUDAndNormalization(t *testing.T) {
+	root := t.TempDir()
+	app := NewApp(root)
+	app.config = config.DefaultConfig()
+
+	rules, err := app.ExternalURLRuleList()
+	if err != nil {
+		t.Fatalf("ExternalURLRuleList failed: %v", err)
+	}
+	if len(rules) != 0 {
+		t.Fatalf("initial rules = %+v, want empty", rules)
+	}
+
+	rules, err = app.ExternalURLRuleSave(ExternalURLRule{
+		Domain:     "HTTPS://GitHub.COM:8443/login",
+		TargetType: "PROFILE",
+		TargetID:   "profile-1",
+	})
+	if err != nil {
+		t.Fatalf("ExternalURLRuleSave failed: %v", err)
+	}
+	if len(rules) != 1 || rules[0].Domain != "github.com" || rules[0].TargetType != "profile" || rules[0].TargetID != "profile-1" {
+		t.Fatalf("saved rules = %+v", rules)
+	}
+
+	// 更新同一域名
+	rules, err = app.ExternalURLRuleSave(ExternalURLRule{
+		Domain:     "github.com",
+		TargetType: "system",
+		TargetID:   "edge",
+	})
+	if err != nil {
+		t.Fatalf("ExternalURLRuleSave update failed: %v", err)
+	}
+	if len(rules) != 1 || rules[0].TargetType != "system" || rules[0].TargetID != "edge" {
+		t.Fatalf("updated rules = %+v", rules)
+	}
+
+	// 持久化验证
+	reloaded, err := config.Load(app.resolveAppPath("config.yaml"))
+	if err != nil {
+		t.Fatalf("config.Load failed: %v", err)
+	}
+	if len(reloaded.Browser.ExternalURLRules) != 1 || reloaded.Browser.ExternalURLRules[0].Domain != "github.com" {
+		t.Fatalf("persisted ExternalURLRules = %+v", reloaded.Browser.ExternalURLRules)
+	}
+
+	// 删除规则
+	rules, err = app.ExternalURLRuleDelete("GitHub.com")
+	if err != nil {
+		t.Fatalf("ExternalURLRuleDelete failed: %v", err)
+	}
+	if len(rules) != 0 {
+		t.Fatalf("after delete rules = %+v, want empty", rules)
+	}
+}

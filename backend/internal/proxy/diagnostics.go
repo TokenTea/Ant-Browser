@@ -255,59 +255,67 @@ func redactEmbeddedProxyURLCreds(raw string) string {
 	return reEmbeddedURLCreds.ReplaceAllString(raw, `${1}${2}:***@`)
 }
 
-// FormatProxyError normalizes internal Go/Mihomo network errors into concise,
-// user-facing Chinese messages without leaking credentials or internal probe tokens.
+// FormatProxyError normalizes internal Go/Mihomo network errors by adding concise
+// Chinese troubleshooting hints while ALWAYS preserving the raw masked error message.
 func FormatProxyError(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
 	}
 	cleaned := redactEmbeddedProxyURLCreds(MaskProxyConfig(trimmed))
-	cleaned = strings.TrimSpace(reHTTPGetPrefix.ReplaceAllString(cleaned, ""))
-	lower := strings.ToLower(cleaned)
-
-	switch {
-	case strings.Contains(lower, "an error occurred in the delay test"):
-		return "测速连接失败（节点不可达、握手失败或认证异常）"
-	case strings.Contains(lower, "proxy not found"):
-		return "代理节点未加载到测速内核"
-	case strings.Contains(lower, "context canceled"):
-		return "测速已取消"
-	case strings.Contains(lower, "context deadline exceeded") ||
-		strings.Contains(lower, "i/o timeout") ||
-		strings.Contains(lower, "client.timeout") ||
-		strings.Contains(lower, "timeout"):
-		return "连接超时（请检查节点可用性或代理链路）"
-	case strings.Contains(lower, "connection refused"):
-		return "连接被目标拒绝（请检查代理地址与端口是否已启动）"
-	case strings.Contains(lower, "no such host") || strings.Contains(lower, "lookup "):
-		return "域名解析失败（请检查服务器地址或 DNS）"
-	case strings.Contains(lower, "connection reset") ||
-		strings.Contains(lower, "broken pipe") ||
-		strings.Contains(lower, "unexpected eof") ||
-		lower == "eof" ||
-		strings.HasSuffix(lower, ": eof"):
-		return "连接被远程重置或意外中断（请检查协议与认证配置）"
-	case strings.Contains(lower, "tls:") || strings.Contains(lower, "x509:"):
-		return "TLS 握手失败（请检查证书、SNI 或伪装配置）"
-	case strings.Contains(lower, "proxyconnect") ||
-		strings.Contains(lower, "authentication") ||
-		strings.Contains(lower, "407 proxy") ||
-		strings.Contains(lower, "invalid user"):
-		return "代理连接或认证失败（请检查账号密码与协议配置）"
-	case strings.Contains(lower, "unsupported") || strings.Contains(lower, "不支持"):
-		return "当前代理协议不支持"
-	}
-
 	cleaned = reParserMetaTail.ReplaceAllString(cleaned, "")
 	cleaned = reProbeToken.ReplaceAllString(cleaned, "节点")
 	cleaned = strings.TrimSpace(cleaned)
 	if cleaned == "" {
 		return "代理连接异常"
 	}
-	if utf8.RuneCountInString(cleaned) > 220 {
+
+	rawBody := strings.TrimSpace(reHTTPGetPrefix.ReplaceAllString(cleaned, ""))
+	if rawBody == "" {
+		rawBody = cleaned
+	}
+	lower := strings.ToLower(rawBody)
+
+	hint := ""
+	switch {
+	case strings.Contains(lower, "an error occurred in the delay test"):
+		hint = "测速连接失败（节点不可达、握手失败或认证异常）"
+	case strings.Contains(lower, "proxy not found"):
+		hint = "代理节点未加载到测速内核"
+	case strings.Contains(lower, "context canceled"):
+		hint = "测速已取消"
+	case strings.Contains(lower, "context deadline exceeded") ||
+		strings.Contains(lower, "i/o timeout") ||
+		strings.Contains(lower, "client.timeout") ||
+		strings.Contains(lower, "timeout"):
+		hint = "连接超时（请检查节点可用性或代理链路）"
+	case strings.Contains(lower, "connection refused"):
+		hint = "连接被目标拒绝（请检查代理地址与端口是否已启动）"
+	case strings.Contains(lower, "no such host") || strings.Contains(lower, "lookup "):
+		hint = "域名解析失败（请检查服务器地址或 DNS）"
+	case strings.Contains(lower, "connection reset") ||
+		strings.Contains(lower, "broken pipe") ||
+		strings.Contains(lower, "unexpected eof") ||
+		lower == "eof" ||
+		strings.HasSuffix(lower, ": eof"):
+		hint = "连接被远程重置或意外中断（请检查协议与认证配置）"
+	case strings.Contains(lower, "tls:") || strings.Contains(lower, "x509:"):
+		hint = "TLS 握手失败（请检查证书、SNI 或伪装配置）"
+	case strings.Contains(lower, "proxyconnect") ||
+		strings.Contains(lower, "authentication") ||
+		strings.Contains(lower, "407 proxy") ||
+		strings.Contains(lower, "invalid user"):
+		hint = "代理连接或认证失败（请检查账号密码与协议配置）"
+	case strings.Contains(lower, "unsupported") || strings.Contains(lower, "不支持"):
+		hint = "当前代理协议不支持"
+	}
+
+	if hint != "" {
+		return hint + ": " + cleaned
+	}
+	if utf8.RuneCountInString(cleaned) > 1024 {
 		runes := []rune(cleaned)
-		return string(runes[:217]) + "..."
+		return string(runes[:1021]) + "..."
 	}
 	return cleaned
 }

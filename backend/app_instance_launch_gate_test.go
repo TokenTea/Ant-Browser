@@ -372,3 +372,175 @@ func TestInstanceLaunchGateConcurrentDuplicateStartSlotIntegrity(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestInstanceLaunchGateAdmittedEventOnlyEmittedWhenQueued(t *testing.T) {
+	var mu sync.Mutex
+	var events []instanceLaunchGateEvent
+	prevEmitter := launchGateEmitEvent
+	launchGateEmitEvent = func(a *App, eventName string, payload map[string]interface{}) {
+		mu.Lock()
+		events = append(events, instanceLaunchGateEvent{Name: eventName, Data: payload})
+		mu.Unlock()
+	}
+	t.Cleanup(func() {
+		launchGateEmitEvent = prevEmitter
+	})
+
+	app := &App{config: &config.Config{}}
+	app.config.Browser.MaxConcurrentInstances = 1
+
+	// 直接启动（不排队）不应触发 instance:launch:admitted
+	rel1, q1 := app.acquireInstanceLaunchSlot("p1")
+	if q1 {
+		t.Fatal("p1 should not queue")
+	}
+
+	mu.Lock()
+	for _, ev := range events {
+		if ev.Name == "instance:launch:admitted" {
+			mu.Unlock()
+			t.Fatalf("unexpected instance:launch:admitted on direct non-queued launch: %+v", ev)
+		}
+	}
+	mu.Unlock()
+
+	done := make(chan bool, 1)
+	go func() {
+		rel2, q2 := app.acquireInstanceLaunchSlot("p2")
+		rel2()
+		done <- q2
+	}()
+
+	// 等待 p2 进入队列并触发 queued 事件
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		queuedSeen := false
+		for _, ev := range events {
+			if ev.Name == "instance:launch:queued" && ev.Data["profileId"] == "p2" {
+				queuedSeen = true
+				break
+			}
+		}
+		mu.Unlock()
+		if queuedSeen {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("p2 did not emit instance:launch:queued")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	rel1()
+	select {
+	case q2 := <-done:
+		if !q2 {
+			t.Fatal("p2 should report queued=true")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("p2 was not admitted after p1 released")
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	admittedCount := 0
+	for _, ev := range events {
+		if ev.Name == "instance:launch:admitted" {
+			admittedCount++
+			if ev.Data["profileId"] != "p2" || ev.Data["queued"] != true {
+				t.Fatalf("unexpected admitted payload: %+v", ev.Data)
+			}
+		}
+	}
+	if admittedCount != 1 {
+		t.Fatalf("instance:launch:admitted count = %d, want 1", admittedCount)
+	}
+}
+
+func TestInstanceLaunchGateConcurrentEventsAndLimitEnforcement(t *testing.T) {
+	var mu sync.Mutex
+	var events []instanceLaunchGateEvent
+	prevEmitter := launchGateEmitEvent
+	launchGateEmitEvent = func(a *App, eventName string, payload map[string]interface{}) {
+		mu.Lock()
+		events = append(events, instanceLaunchGateEvent{Name: eventName, Data: payload})
+		mu.Unlock()
+	}
+	t.Cleanup(func() {
+		launchGateEmitEvent = prevEmitter
+	})
+
+	app := &App{config: &config.Config{}}
+	app.config.Browser.MaxConcurrentInstances = 2
+	gate := app.launchGate()
+
+	const total = 10
+	var activeMu sync.Mutex
+	active := 0
+	maxActive := 0
+	var wg sync.WaitGroup
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			id := fmt.Sprintf("conc-p%d", idx)
+			rel, com, _ := app.acquireInstanceLaunchSlotWithCommit(id)
+			activeMu.Lock()
+			active++
+			if active > maxActive {
+				maxActive = active
+			}
+			activeMu.Unlock()
+
+			com()
+			time.Sleep(25 * time.Millisecond)
+
+			activeMu.Lock()
+			active--
+			activeMu.Unlock()
+			rel()
+			app.releaseInstanceLaunchSlot(id)
+		}(i)
+	}
+	wg.Wait()
+
+	if maxActive > 2 {
+		t.Fatalf("max concurrent admitted = %d, want <= 2", maxActive)
+	}
+	gate.mu.Lock()
+	occupied := gate.occupied()
+	waiting := gate.waiting
+	gate.mu.Unlock()
+	if occupied != 0 || waiting != 0 {
+		t.Fatalf("gate leaked state after all releases: occupied=%d waiting=%d", occupied, waiting)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	queuedIDs := make(map[string]int)
+	admittedIDs := make(map[string]int)
+	for _, ev := range events {
+		pid, _ := ev.Data["profileId"].(string)
+		switch ev.Name {
+		case "instance:launch:queued":
+			queuedIDs[pid]++
+		case "instance:launch:admitted":
+			admittedIDs[pid]++
+			if ev.Data["queued"] != true {
+				t.Fatalf("admitted event missing queued=true: %+v", ev.Data)
+			}
+		}
+	}
+	if len(admittedIDs) != len(queuedIDs) {
+		t.Fatalf("admitted event count (%d) != queued event count (%d): admitted=%v queued=%v", len(admittedIDs), len(queuedIDs), admittedIDs, queuedIDs)
+	}
+	for pid := range admittedIDs {
+		if queuedIDs[pid] != 1 || admittedIDs[pid] != 1 {
+			t.Fatalf("profile %s event counts: queued=%d admitted=%d, want 1/1", pid, queuedIDs[pid], admittedIDs[pid])
+		}
+	}
+	if len(queuedIDs) != total-2 {
+		t.Fatalf("expected %d queued profiles, got %d (queued=%v)", total-2, len(queuedIDs), queuedIDs)
+	}
+}

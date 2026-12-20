@@ -258,6 +258,10 @@ export function BrowserGetAllTags() {
   return window['go']['main']['App']['BrowserGetAllTags']();
 }
 
+export function BrowserInstanceBringToFront(arg1) {
+  return window['go']['main']['App']['BrowserInstanceBringToFront'](arg1);
+}
+
 export function BrowserInstanceOpenFingerprintCheck(arg1) {
   return window['go']['main']['App']['BrowserInstanceOpenFingerprintCheck'](arg1);
 }
@@ -290,12 +294,36 @@ export function BrowserInstanceStop(arg1) {
   return window['go']['main']['App']['BrowserInstanceStop'](arg1);
 }
 
+export function BrowserProfileBatchAssignIdleProxies(arg1, arg2, arg3) {
+  return window['go']['main']['App']['BrowserProfileBatchAssignIdleProxies'](arg1, arg2, arg3);
+}
+
+export function BrowserProfileBatchCheckConsistency(arg1) {
+  return window['go']['main']['App']['BrowserProfileBatchCheckConsistency'](arg1);
+}
+
+export function BrowserProfileBatchCreate(arg1) {
+  return window['go']['main']['App']['BrowserProfileBatchCreate'](arg1);
+}
+
+export function BrowserProfileBatchPermanentlyDelete(arg1) {
+  return window['go']['main']['App']['BrowserProfileBatchPermanentlyDelete'](arg1);
+}
+
 export function BrowserProfileBatchRemoveTags(arg1, arg2) {
   return window['go']['main']['App']['BrowserProfileBatchRemoveTags'](arg1, arg2);
 }
 
+export function BrowserProfileBatchRestore(arg1) {
+  return window['go']['main']['App']['BrowserProfileBatchRestore'](arg1);
+}
+
 export function BrowserProfileBatchSetTags(arg1, arg2, arg3) {
   return window['go']['main']['App']['BrowserProfileBatchSetTags'](arg1, arg2, arg3);
+}
+
+export function BrowserProfileBatchUpdateCore(arg1, arg2) {
+  return window['go']['main']['App']['BrowserProfileBatchUpdateCore'](arg1, arg2);
 }
 
 export function BrowserProfileCopy(arg1, arg2) {
@@ -384,6 +412,10 @@ export function BrowserProfileTrashCleanup() {
 
 export function BrowserProfileTrashList() {
   return window['go']['main']['App']['BrowserProfileTrashList']();
+}
+
+export function BrowserProfileTrashListWithSize() {
+  return window['go']['main']['App']['BrowserProfileTrashListWithSize']();
 }
 
 export function BrowserProfileUpdate(arg1, arg2) {
@@ -564,6 +596,18 @@ export function EnableDefaultBrowser() {
 
 export function EnqueueExternalURL(arg1) {
   return window['go']['main']['App']['EnqueueExternalURL'](arg1);
+}
+
+export function ExternalURLRuleDelete(arg1) {
+  return window['go']['main']['App']['ExternalURLRuleDelete'](arg1);
+}
+
+export function ExternalURLRuleList() {
+  return window['go']['main']['App']['ExternalURLRuleList']();
+}
+
+export function ExternalURLRuleSave(arg1) {
+  return window['go']['main']['App']['ExternalURLRuleSave'](arg1);
 }
 
 export function FetchRemoteAuthorProfile(arg1, arg2) {

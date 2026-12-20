@@ -1,4 +1,4 @@
-import { AlertCircle, CheckCircle2, ChevronDown, Download, ExternalLink, FolderOpen, History, MonitorSmartphone, MoreHorizontal, Power, Puzzle, RefreshCw, RotateCw, Search, Settings, Trash2, Users } from 'lucide-react'
+import { AlertCircle, ArrowDownToLine, CheckCircle2, ChevronDown, Download, ExternalLink, FolderOpen, History, MonitorSmartphone, MoreHorizontal, Power, Puzzle, RefreshCw, RotateCw, Search, Settings, Trash2, Users } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -31,9 +31,10 @@ export function ProxyStatePill({ useProxy, proxy }: { useProxy: boolean; proxy?:
   }
   const result = speedResults[proxy.proxyId]
   const fresh = result && isProxySpeedResultFresh(result.testedAt, now, speedResultMaxAgeMs)
+  const variant = !fresh ? 'default' : result.ok ? 'success' : 'error'
   const status = fresh ? (result.ok ? `${result.latencyMs}ms` : '不可用') : '未测试'
   return (
-    <Badge variant="success" size="sm">
+    <Badge variant={variant} size="sm">
       使用代理：{proxy.proxyName || proxy.proxyId} · {status}
     </Badge>
   )
@@ -97,14 +98,14 @@ export function ExtensionManagementHeader({
                 disabled={importing === 'file'}
                 onSelect={onImportFile}
               >
-                <Download className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <ArrowDownToLine className="h-4 w-4 text-[var(--color-text-muted)]" />
                 <span>导入包</span>
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={importing === 'directory'}
                 onSelect={onImportDirectory}
               >
-                <Download className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <ArrowDownToLine className="h-4 w-4 text-[var(--color-text-muted)]" />
                 <span>导入目录</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -341,7 +342,7 @@ export function InstalledExtensionCard({ item, busy, busyAction, updating, onRes
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="text-[14px] font-semibold text-[var(--color-text-primary)]">{item.name || item.extensionId}</span>
-              <Badge variant={item.enabled ? 'success' : 'error'} size="sm" dot>
+              <Badge variant={item.enabled ? 'success' : 'stopped'} size="sm" dot>
                 {item.enabled ? '已启用' : '已停用'}
               </Badge>
               {item.version ? <span className="font-mono-data text-[12px] text-[var(--color-text-muted)]">v{item.version}</span> : null}

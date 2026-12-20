@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Select, type SelectOption } from '../../shared/components'
+import { formatLatencyLabel, getLatencyToneClass } from '../browser/utils/proxyStatusDisplay'
 
 export interface ProxyNodeOption {
   value: string
@@ -17,15 +18,7 @@ interface ProxyNodeSelectProps {
   placeholder?: string
 }
 
-// 延迟按区间着色：<100ms 绿、<200ms 黄、其余红；未知延迟用弱化色。
-function latencyTone(latencyMs?: number): string {
-  if (!latencyMs || latencyMs <= 0) return 'text-[#667085]'
-  if (latencyMs < 100) return 'text-[#027A48]'
-  if (latencyMs < 200) return 'text-[#B54708]'
-  return 'text-[#B42318]'
-}
-
-// 节点下拉：统一复用 Radix Portal Select，支持右对齐延迟标记，避免容器 overflow 裁切。
+// 节点下拉：统一复用 Radix Portal Select，支持右对齐延迟标记与全站统一 200/500ms 延迟阈值。
 export function ProxyNodeSelect({
   value,
   options,
@@ -37,12 +30,17 @@ export function ProxyNodeSelect({
 }: ProxyNodeSelectProps) {
   const selectOptions = useMemo<SelectOption[]>(
     () =>
-      options.map((opt) => ({
-        value: opt.value,
-        label: opt.label,
-        rightText: opt.latencyMs ? `${opt.latencyMs}ms` : '—',
-        rightClassName: latencyTone(opt.latencyMs),
-      })),
+      options.map((opt) => {
+        const hasMeasuredLatency = typeof opt.latencyMs === 'number' && Number.isFinite(opt.latencyMs) && opt.latencyMs > 0
+        const latencyArg = hasMeasuredLatency ? opt.latencyMs : undefined
+        const okArg = hasMeasuredLatency ? true : undefined
+        return {
+          value: opt.value,
+          label: opt.label,
+          rightText: formatLatencyLabel(latencyArg, okArg, false, undefined, true),
+          rightClassName: getLatencyToneClass(latencyArg, okArg, false),
+        }
+      }),
     [options],
   )
 

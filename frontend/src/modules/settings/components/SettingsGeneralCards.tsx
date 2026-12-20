@@ -32,7 +32,7 @@ export function SettingsRuntimeCard({ settings, onChange }: SettingsCardsProps) 
           <div className="min-w-0">
             <p className="text-[14px] font-medium text-[#101828]">日志级别</p>
             <p className="text-[13px] text-[#667085] mt-1">
-              控制应用运行日志的记录详细程度（将自动保存）
+              控制应用运行日志的记录详细程度（修改后需点击「保存」按钮生效）
             </p>
           </div>
           <Select

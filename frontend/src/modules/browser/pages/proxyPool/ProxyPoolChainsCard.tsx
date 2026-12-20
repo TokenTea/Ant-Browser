@@ -1,7 +1,8 @@
-import { AlertTriangle, ArrowRight, HeartPulse, Link2, Pencil, Plus, Radar, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowRight, HeartPulse, Link2, Pencil, Radar, Trash2 } from 'lucide-react'
 import { Badge, Button, Card, Table, Tooltip } from '../../../../shared/components'
 import type { TableColumn } from '../../../../shared/components/Table'
 import type { ProxyIPHealthResult } from '../../types'
+import { formatLatencyLabel, getLatencyToneClass } from '../../utils/proxyStatusDisplay'
 import type { ProxyDisplayInfo } from './helpers'
 
 interface ProxyPoolChainsCardProps {
@@ -11,7 +12,7 @@ interface ProxyPoolChainsCardProps {
   latencyErrorMap: Record<string, string>
   ipHealthMap: Record<string, ProxyIPHealthResult>
   checkingIPHealthIds: Set<string>
-  onCreateChain: () => void
+  onCreateChain?: () => void
   onEditChain: (record: ProxyDisplayInfo) => void
   onDeleteChain: (proxyId: string) => void
   onTestOne: (record: ProxyDisplayInfo) => void
@@ -26,7 +27,6 @@ export function ProxyPoolChainsCard({
   latencyErrorMap,
   ipHealthMap,
   checkingIPHealthIds,
-  onCreateChain,
   onEditChain,
   onDeleteChain,
   onTestOne,
@@ -38,11 +38,29 @@ export function ProxyPoolChainsCard({
     if (value === undefined) return <span className="text-[12px] text-[#667085]">未测速</span>
     if (value === -1) return <span className="text-[12px] text-[#667085] animate-pulse">测试中...</span>
     const error = latencyErrorMap[record.proxyId] || ''
-    if (value === -2) return <span className="text-[12px] text-[#DC2626]" title={error || '测速超时'}>超时</span>
-    if (value === -3) return <span className="text-[12px] text-[#667085]" title={error || '不可用'}>不可用</span>
-    if (value === -4) return <span className="text-[12px] text-[#DC2626]" title={error || '测速失败'}>失败</span>
-    const color = value < 250 ? 'text-[#059669]' : value < 600 ? 'text-[#D97706]' : 'text-[#DC2626]'
-    return <span className={`font-mono-data text-[12px] font-medium ${color}`}>{value} ms</span>
+    if (value === -2) {
+      return (
+        <Tooltip content={error || '测速超时'} side="top" className="max-w-[360px] break-words">
+          <span className="text-[12px] text-[#DC2626]">超时</span>
+        </Tooltip>
+      )
+    }
+    if (value === -3) {
+      return (
+        <Tooltip content={error || '协议不支持'} side="top" className="max-w-[360px] break-words">
+          <span className="text-[12px] text-[#667085]">不支持</span>
+        </Tooltip>
+      )
+    }
+    if (value === -4) {
+      return (
+        <Tooltip content={error || '测速失败'} side="top" className="max-w-[360px] break-words">
+          <span className="text-[12px] text-[#DC2626]">不可用</span>
+        </Tooltip>
+      )
+    }
+    const color = getLatencyToneClass(value, true, false)
+    return <span className={`font-mono-data text-[12px] font-medium ${color}`}>{formatLatencyLabel(value, true, false)}</span>
   }
 
   const renderIPHealth = (record: ProxyDisplayInfo) => {
@@ -54,20 +72,49 @@ export function ProxyPoolChainsCard({
     if (!result.ok) {
       return (
         <div className="flex items-center gap-2 w-full min-w-0">
-          <span className="flex-1 min-w-0 text-[12px] text-[#DC2626] truncate" title={result.error || '检测失败'}>失败</span>
-          <Button size="sm" variant="ghost" className="shrink-0" onClick={() => onOpenIPHealthDetail(record.proxyId)}>详情</Button>
+          <Tooltip content={result.error || '检测失败'} side="top" className="max-w-[360px] break-words">
+            <span className="flex-1 min-w-0 text-[12px] text-[#DC2626] truncate">失败</span>
+          </Tooltip>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-5 px-1.5 text-xs shrink-0"
+            onClick={() => onOpenIPHealthDetail(record.proxyId)}
+          >
+            详情
+          </Button>
         </div>
       )
     }
-    const location = [result.country, result.region, result.city].filter(Boolean).join(' / ')
-    const summaryText = `风险分 ${result.fraudScore} | ${result.isResidential ? '住宅' : '机房'}${location ? ` | ${location}` : ''}`
+    const fullLocation = [result.country, result.region, result.city].filter(Boolean).join(' / ')
+    const shortLocation = result.country && result.city
+      ? `${result.country} · ${result.city}`
+      : result.country && result.region
+        ? `${result.country} · ${result.region}`
+        : fullLocation
+    const typeLabel = result.isResidential ? '住宅' : result.isBroadcast ? '广播' : '机房'
+    const summaryText = `${shortLocation ? `${shortLocation} · ` : ''}${typeLabel} · 风险 ${result.fraudScore}`
+    const fullSummaryText = `${fullLocation ? `${fullLocation} · ` : ''}${typeLabel} · 风险分 ${result.fraudScore}`
     return (
-      <div className="flex items-center gap-2 w-full min-w-0">
-        <div className="flex-1 min-w-0">
-          <div className="font-mono-data text-[12px] text-[#101828] truncate" title={result.ip || '-'}>{result.ip || '-'}</div>
-          <div className="font-mono-data text-[12px] text-[#667085] truncate" title={summaryText}>{summaryText}</div>
+      <div className="w-full min-w-0">
+        <div className="flex items-center gap-1.5 w-full min-w-0">
+          <Tooltip content={result.ip || '-'} side="top">
+            <span className="flex-1 min-w-0 font-mono-data text-[13px] text-[var(--color-text-primary)] truncate">
+              {result.ip || '-'}
+            </span>
+          </Tooltip>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-5 px-1.5 text-xs shrink-0"
+            onClick={() => onOpenIPHealthDetail(record.proxyId)}
+          >
+            详情
+          </Button>
         </div>
-        <Button size="sm" variant="ghost" className="shrink-0" onClick={() => onOpenIPHealthDetail(record.proxyId)}>详情</Button>
+        <Tooltip content={fullSummaryText} side="top" className="max-w-[380px] break-words">
+          <div className="font-mono-data text-[12px] text-[var(--color-text-muted)] truncate">{summaryText}</div>
+        </Tooltip>
       </div>
     )
   }
@@ -76,11 +123,13 @@ export function ProxyPoolChainsCard({
     {
       key: 'proxyName',
       title: '代理链名称',
-      width: '176px',
+      width: '156px',
       render: (value, record) => (
         <div className="flex items-center gap-1.5 w-full min-w-0">
           <Link2 className="w-4 h-4 text-[#2563EB] shrink-0" />
-          <span className="font-medium text-[#101828] truncate flex-1 min-w-0" title={String(value || '')}>{value}</span>
+          <Tooltip content={String(value || '')} side="top" className="max-w-[360px] break-all">
+            <span className="font-medium text-[#101828] truncate flex-1 min-w-0">{value}</span>
+          </Tooltip>
           {record.chainHasMissingHop && (
             <Badge variant="error" size="sm" className="shrink-0">
               <AlertTriangle className="w-3 h-3" />
@@ -93,13 +142,15 @@ export function ProxyPoolChainsCard({
     {
       key: 'groupName',
       title: '分组',
-      width: '96px',
+      width: '88px',
       render: (value) => value ? (
-        <span className="inline-flex max-w-full" title={String(value)}>
-          <Badge variant="info" size="sm" className="max-w-full">
-            <span className="truncate">{value}</span>
-          </Badge>
-        </span>
+        <Tooltip content={String(value)} side="top">
+          <span className="inline-flex max-w-full">
+            <Badge variant="info" size="sm" className="max-w-full">
+              <span className="truncate">{value}</span>
+            </Badge>
+          </span>
+        </Tooltip>
       ) : (
         <span className="text-[#667085]">-</span>
       ),
@@ -117,15 +168,17 @@ export function ProxyPoolChainsCard({
             {hops.map((hop, idx) => (
               <span key={`${hop.proxyId}-${idx}`} className="inline-flex items-center gap-1 max-w-full min-w-0">
                 {idx > 0 && <ArrowRight className="w-3.5 h-3.5 text-[#98A2B3] shrink-0" />}
-                <span className="inline-flex max-w-[160px] min-w-0" title={hop.proxyName}>
-                  <Badge
-                    variant={hop.missing ? 'error' : idx === hops.length - 1 ? 'info' : 'default'}
-                    size="sm"
-                    className="max-w-full"
-                  >
-                    <span className="truncate">{hop.proxyName}</span>
-                  </Badge>
-                </span>
+                <Tooltip content={hop.proxyName} side="top" className="max-w-[360px] break-all">
+                  <span className="inline-flex max-w-[160px] min-w-0">
+                    <Badge
+                      variant={hop.missing ? 'error' : idx === hops.length - 1 ? 'info' : 'default'}
+                      size="sm"
+                      className="max-w-full"
+                    >
+                      <span className="truncate">{hop.proxyName}</span>
+                    </Badge>
+                  </span>
+                </Tooltip>
               </span>
             ))}
           </div>
@@ -135,19 +188,18 @@ export function ProxyPoolChainsCard({
     {
       key: 'latency',
       title: '链路延迟',
-      width: '92px',
+      width: '84px',
       render: (_, record) => renderLatency(record),
     },
     {
       key: 'ipHealth',
       title: '出口 IP 健康',
-      width: '240px',
       render: (_, record) => renderIPHealth(record),
     },
     {
       key: 'actions',
       title: '操作',
-      width: '176px',
+      width: '172px',
       align: 'right',
       render: (_, record) => (
         <div className="inline-flex items-center justify-end gap-1">
@@ -205,22 +257,17 @@ export function ProxyPoolChainsCard({
     <Card
       padding="none"
       title={`多跳代理链（${data.length}）`}
-      actions={
-        <Button onClick={onCreateChain}>
-          <Plus className="w-4 h-4" />
-          新建代理链
-        </Button>
-      }
     >
       <Table
         columns={columns}
         data={data}
         rowKey="proxyId"
         loading={loading}
+        compact
         tableLayout="fixed"
-        tableMinWidth={980}
+        tableMinWidth={900}
         maxHeight="none"
-        emptyText="暂无代理链，点击「新建代理链」组合多个单跳节点"
+        emptyText="暂无代理链，点击右上角「新建代理链」组合多个单跳节点"
       />
     </Card>
   )

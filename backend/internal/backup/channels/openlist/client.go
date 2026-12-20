@@ -426,6 +426,38 @@ func (c *Client) DownloadMetadata(ctx context.Context, fileName, localPath strin
 	return nil
 }
 
+func (c *Client) Delete(ctx context.Context, fileName string) error {
+	cleanName, err := cleanFileName(fileName)
+	if err != nil {
+		return err
+	}
+	controlCtx, cancel := c.controlContext(ctx)
+	defer cancel()
+
+	if err := c.delete(controlCtx, cleanName); err != nil {
+		return err
+	}
+	for _, metadataName := range backupMetadataCandidateNames(cleanName) {
+		if err := c.delete(controlCtx, metadataName); err != nil && !isRemoteHTTPStatus(err, http.StatusNotFound) {
+			return fmt.Errorf(`delete remote backup metadata %q failed: %w`, metadataName, err)
+		}
+	}
+	return nil
+}
+
+func backupMetadataCandidateNames(cleanZipName string) []string {
+	ext := pathpkg.Ext(cleanZipName)
+	stem := strings.TrimSuffix(cleanZipName, ext)
+	if stem == `` {
+		return nil
+	}
+	return []string{
+		stem + `.json`,
+		stem + `.meta.json`,
+		cleanZipName + `.meta.json`,
+	}
+}
+
 func (c *Client) validateRemoteDirectory(ctx context.Context) error {
 	segments, err := cleanPathSegments(c.config.RemotePath, true)
 	if err != nil {
