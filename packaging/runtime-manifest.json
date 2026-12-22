@@ -12,8 +12,8 @@
         "repo": "MetaCubeX/mihomo",
         "release": "latest",
         "asset_patterns": [
-          "mihomo-windows-amd64-v1-{tag}.zip",
-          "mihomo-windows-amd64-{tag}.zip"
+          "mihomo-windows-amd64-compatible-{tag}.zip",
+          "mihomo-windows-amd64-v1-{tag}.zip"
         ],
         "archive_exe_glob": "mihomo*.exe",
         "verify_github_digest": true

@@ -154,6 +154,9 @@ func parseClashYAMLToMapping(src string) (map[string]any, error) {
 		return nil, fmt.Errorf("无法提取 Clash 节点")
 	}
 	nodeType := strings.ToLower(strings.TrimSpace(getMapString(node, "type")))
+	if nodeType == "socks5h" {
+		nodeType = "socks5"
+	}
 	if nodeType == "" {
 		return nil, fmt.Errorf("Clash 节点缺少 type")
 	}
@@ -164,6 +167,9 @@ func parseClashYAMLToMapping(src string) (map[string]any, error) {
 		return nil, fmt.Errorf("%s 节点缺少 port", nodeType)
 	}
 	cloned := cloneStringAnyMap(node)
+	if nodeType == "socks5" && strings.EqualFold(getMapString(cloned, "type"), "socks5h") {
+		cloned["type"] = "socks5"
+	}
 	if _, ok := cloned["name"]; !ok || getMapString(cloned, "name") == "" {
 		cloned["name"] = "mihomo-node"
 	}

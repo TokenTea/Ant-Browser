@@ -59,7 +59,16 @@ def check_mihomo_version(exe_path: Path) -> tuple[bool, str]:
     return True, first_line
 
 
-def is_existing_valid(exe_path: Path, meta_path: Path) -> bool:
+def asset_matches_patterns(asset_name: str, tag: str, patterns: list[str]) -> bool:
+    if not patterns:
+        return True
+    if not asset_name or not tag:
+        return False
+    expected_names = {p.format(tag=tag) for p in patterns}
+    return asset_name in expected_names
+
+
+def is_existing_valid(exe_path: Path, meta_path: Path, asset_patterns: list[str] | None = None) -> bool:
     if not is_valid_pe(exe_path):
         return False
     if meta_path.is_file():
@@ -69,6 +78,12 @@ def is_existing_valid(exe_path: Path, meta_path: Path) -> bool:
             return False
         expected_sha = str(meta.get("exe_sha256", "")).strip().lower()
         if not expected_sha or sha256_file(exe_path) != expected_sha:
+            return False
+        if asset_patterns and not asset_matches_patterns(
+            str(meta.get("asset", "")).strip(),
+            str(meta.get("tag", "")).strip(),
+            asset_patterns,
+        ):
             return False
     if sys.platform.startswith("win"):
         ok, _ = check_mihomo_version(exe_path)
@@ -132,12 +147,14 @@ def fetch_entry(root_dir: Path, entry: dict, version_override: str, if_missing: 
     meta_rel = str(entry.get("metadata_path", "bin/.mihomo-release.json")).strip()
     meta_path = (root_dir / meta_rel.replace("/", os.sep)).resolve()
 
-    if if_missing and not force and is_existing_valid(exe_path, meta_path):
+    source = entry.get("source") or {}
+    patterns = [str(p) for p in (source.get("asset_patterns") or []) if str(p).strip()]
+
+    if if_missing and not force and is_existing_valid(exe_path, meta_path, patterns):
         sha = sha256_file(exe_path)
         print(f"[OK] existing runtime valid, skipping download -> {rel_path} (sha256={sha})")
         return
 
-    source = entry.get("source") or {}
     if source.get("type") != "github-release":
         raise ValueError(f"unsupported source type: {source.get('type')}")
 
@@ -156,7 +173,6 @@ def fetch_entry(root_dir: Path, entry: dict, version_override: str, if_missing: 
     if not tag:
         raise RuntimeError(f"release metadata missing tag_name from {api_url}")
 
-    patterns = [str(p) for p in (source.get("asset_patterns") or []) if str(p).strip()]
     if not patterns:
         raise ValueError("manifest source.asset_patterns is empty")
 

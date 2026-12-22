@@ -254,11 +254,28 @@ func proxyURIToClashNode(raw string, index int) (map[string]interface{}, bool) {
 			port = parsedPort
 		}
 	}
-	if port == 0 {
+	if port <= 0 || port > 65535 {
 		return nil, false
 	}
 	name := proxyURIName(u, index)
 	switch scheme {
+	case "socks5", "socks5h", "socks":
+		node := map[string]interface{}{
+			"name":   name,
+			"type":   "socks5",
+			"server": u.Hostname(),
+			"port":   port,
+			"udp":    true,
+		}
+		if u.User != nil {
+			if username := u.User.Username(); username != "" {
+				node["username"] = username
+				if password, ok := u.User.Password(); ok {
+					node["password"] = password
+				}
+			}
+		}
+		return node, true
 	case "anytls":
 		password := u.User.Username()
 		if password == "" {

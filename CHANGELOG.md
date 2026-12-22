@@ -5,6 +5,43 @@
 
 > 新版本更新日志请新增到 `docs/changelogs/<版本号>.md`（文件名即版本号，如 `2.0.1.md`），发布工作流会直接读取该文件；本文件由脚本聚合生成。
 
+## 2.2.0 - 2026-12-22
+<!-- release-title: v2.2.0 — Mihomo 兼容版与端口稳健性、socks5h 代理兼容、地区快捷填充与编辑离开跳转修复 -->
+
+`Ant Browser v2.2.0` 聚焦代理引擎兼容与端口稳定性、`socks5h` 全链路导入兼容、非破坏性地区快捷填充收敛以及编辑页脏状态离开跳转修复，提升老旧 x86_64 CPU 兼容度与日常实例配置可靠性。
+
+### ✨ 核心更新
+
+#### 代理引擎兼容与稳定性
+
+- **内置 Mihomo 切换兼容版**：Windows 端内置代理内核优先拉取 `mihomo-windows-amd64-compatible`（`GOAMD64=v1`），回退 `mihomo-windows-amd64-v1`，移除仅支持 AVX2 的 `v3` 构建；同步更新 `packaging/runtime-manifest.json`、拉取 / 校验 / 构建与发布脚本及单测。
+- **Mihomo 本地混合监听端口 TCP+UDP 双协议探测**：修复 `nextAvailablePort` 仅探测 TCP 可用性的问题，改为同步校验 `127.0.0.1` 的 TCP 与 UDP 端口可用性，避免 UDP 端口冲突触发上游 `mixed` 监听器泄漏孤儿 TCP 端口或导致 SOCKS5 UDP 转发失效。
+- **`socks5h` 代理导入全链路兼容**：直连 URL / JSON / 批量文本导入、Clash YAML 解析与展示、代理编辑器、后端 URI 订阅转换与订阅刷新以及 Mihomo 节点映射均支持 `socks5h` 协议输入并统一规范化为 `socks5`（保留远程 DNS 解析语义）。
+
+#### 指纹地区快捷填充与批量创建治理
+
+- **收敛非破坏性 15 国「地区快捷填充」**：移除冗余旧内置「快速预设 / 高级画像」体系与废弃 `fingerprintCapabilities.ts`，在「身份与定位」下提供与后端默认地区列表对齐的 15 国「地区快捷填充」，仅填充语言、`Accept-Language` 与时区，不覆盖指纹种子、窗口大小及 GPU / WebRTC 参数。
+- **批量创建弹窗能力感知与种子修复**：接入内核扩展能力识别，Vanilla 原生内核自动隐藏地区模板与指纹随机化选项；新增按屏幕自适应默认 `--window-size`；修复关闭「随机指纹」时批量创建实例共享同一种子的冲突问题。
+
+#### 编辑实例导航守卫与开发态修复
+
+- **编辑实例离开确认跳转修复**：修复编辑实例存在未保存修改时，经由侧栏、左上角返回按钮、`Ctrl+K` 快速启动或右下角 Toast 确认「放弃并离开」后未实际跳转的问题（`ConfirmModal` 启用 `preventAutoClose`，统一经 `useLayoutStore.requestNavigation` 原子守卫）。
+- **Vite 独立开发态 Mock 兜底修复**：修复 `frontend/src/modules/browser/api/runtime.ts` 对 `import.meta.env.DEV` 的读取方式，避免独立前端开发模式无法启用 Mock 数据。
+
+> **提示**：如在使用中遇到问题或有功能建议，欢迎前往 [Issues](https://github.com/TokenTea/Ant-Browser/issues) 反馈。
+
+### ✅ 兼容性与验证
+
+- **运行环境**：Windows 10 / 11（64 位）；建议内存 8 GB 及以上、可用磁盘空间 2 GB 及以上。
+- **验证覆盖**：基于本提交树隔离导出目录通过 TypeScript 类型检查、前端单测与契约测试、Vite 生产构建、Go `vet`、代理模块 `-race` 测试（含 `nextAvailablePort` TCP+UDP 绑定与最终槽位回收测试）、后端批量创建/代理导入测试、Mihomo 兼容版拉取脚本单测与 `verify-runtime.sh windows-amd64` 校验、文档治理检查（`BLOCK 0 / WARN 0`），并在浏览器实测验证编辑页脏状态离开跳转（侧栏、返回按钮、`Ctrl+K`）、地区快捷填充非破坏性行为、批量创建弹窗与 `socks5h` 解析预览。
+- **验证边界**：本次为本地版本提交（未推送远程 / 未打 tag），正式安装包与便携包构建需后续推送 tag 触发 CI 或在安装 NSIS 与 Go 1.22 的环境打包；发行包默认不内置 Chromium 浏览器内核。
+
+### 🚀 下载与安装
+
+- **标准安装版（推荐）**：`AntBrowser-Setup-2.2.0.exe`（默认安装至当前用户目录，免管理员权限）。
+- **便携免安装版**：`AntBrowser-2.2.0-windows-amd64-portable.zip`（解压后直接运行 `ant-chrome.exe`）。
+- **校验清单**：同页附带 `update-manifest.json`，包含发行包 SHA-256 摘要用于完整性核验。
+
 ## 2.1.0 - 2026-12-20
 <!-- release-title: v2.1.0 — 批量实例运维、多渠道定时备份与原生桌面体验全面升级 -->
 

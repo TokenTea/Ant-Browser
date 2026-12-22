@@ -3,6 +3,9 @@ import type { DirectImportForm, ImportCandidate } from './helpers.types'
 function normalizeDirectProxyConfig(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) return ''
+  if (/^socks5h:\/\//i.test(trimmed)) {
+    return trimmed.replace(/^socks5h:\/\//i, 'socks5://')
+  }
   if (/^socket:\/\//i.test(trimmed)) {
     return trimmed.replace(/^socket:\/\//i, 'socks5://')
   }
@@ -42,10 +45,10 @@ function normalizeDirectProtocol(raw: unknown): DirectImportForm['protocol'] {
   if (protocol === 'http' || protocol === 'https' || protocol === 'socks5') {
     return protocol
   }
-  if (protocol === 'socks' || protocol === 'socket') {
+  if (protocol === 'socks5h' || protocol === 'socks' || protocol === 'socket') {
     return 'socks5'
   }
-  throw new Error('protocol 仅支持 http / https / socks5')
+  throw new Error('protocol 仅支持 http / https / socks5 / socks5h')
 }
 
 export function parseDirectProxyURL(raw: string): DirectImportForm {
@@ -75,8 +78,18 @@ export function parseDirectProxyURL(raw: string): DirectImportForm {
     throw new Error('代理地址缺少有效端口')
   }
 
+  let proxyName = ''
+  if (parsedURL.hash.length > 1) {
+    const rawHash = parsedURL.hash.slice(1)
+    try {
+      proxyName = decodeURIComponent(rawHash).trim()
+    } catch {
+      proxyName = rawHash.trim()
+    }
+  }
+
   return {
-    proxyName: '',
+    proxyName,
     protocol,
     server,
     port: String(port),

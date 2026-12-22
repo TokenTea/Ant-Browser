@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { create } from 'zustand'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useLayoutStore } from '../../store/layoutStore'
 import { useNotificationStore } from '../../store/notificationStore'
 import {
   createNotificationPayload,
@@ -88,7 +89,7 @@ function getToastDuration(toast: Pick<Toast, 'type' | 'duration'>) {
   return Math.round(toast.duration * 0.8)
 }
 
-function ToastItem({ toast: t }: { toast: Toast }) {
+function ToastItem({ toast: t, onNavigate }: { toast: Toast; onNavigate: (path: string) => void }) {
   const removeToast = useToastStore((state) => state.removeToast)
   const visual = notificationVisuals[t.type]
   const Icon = visual.icon
@@ -162,6 +163,7 @@ function ToastItem({ toast: t }: { toast: Toast }) {
 
   const isCritical = t.type === 'error' || t.type === 'warning'
   const toneClass = `toast-${t.type}`
+  const navAction = t.action?.type === 'navigate' ? t.action : null
 
   return (
     <div
@@ -182,13 +184,22 @@ function ToastItem({ toast: t }: { toast: Toast }) {
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-semibold leading-5 text-[var(--color-text-primary)]">{t.title}</p>
         <NotificationMessage message={t.message} className="mt-0.5 text-[12.5px] leading-[18px] text-[var(--color-text-secondary)]" compact />
-        {t.action?.type === 'navigate' && (
+        {navAction && (
           <Link
-            to={t.action.path}
-            onClick={() => startExit()}
+            to={navAction.path}
+            onClick={(event) => {
+              startExit()
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                return
+              }
+              const layout = useLayoutStore.getState()
+              if (!layout.dirtyNavigationActive) return
+              event.preventDefault()
+              layout.requestNavigation(() => onNavigate(navAction.path))
+            }}
             className="mt-2 inline-flex cursor-pointer items-center rounded-[5px] border border-[var(--color-border-default)] bg-[var(--color-bg-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--color-text-primary)] transition-colors hover:bg-[var(--color-bg-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-info)] focus-visible:ring-offset-1"
           >
-            {t.action.label}
+            {navAction.label}
           </Link>
         )}
       </div>
@@ -205,12 +216,13 @@ function ToastItem({ toast: t }: { toast: Toast }) {
 }
 
 export function ToastContainer() {
+  const navigate = useNavigate()
   const toasts = useToastStore((state) => state.toasts)
 
   return (
     <div className="pointer-events-none fixed bottom-3 right-3 z-[10000] flex max-h-[calc(100vh-1.5rem)] w-[min(372px,calc(100vw-1.5rem))] flex-col gap-2 overflow-y-auto overscroll-contain sm:bottom-4 sm:right-4 sm:w-[min(372px,calc(100vw-2rem))]">
       {toasts.map((t) => (
-        <ToastItem key={t.id} toast={t} />
+        <ToastItem key={t.id} toast={t} onNavigate={(path) => navigate(path)} />
       ))}
     </div>
   )

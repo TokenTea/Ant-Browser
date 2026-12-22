@@ -16,7 +16,7 @@ interface LayoutState {
   closeGlobalModals: () => void
   setDirtyNavigationActive: (active: boolean) => void
   requestNavigation: (action: () => void) => void
-  confirmPendingNavigation: () => void
+  confirmPendingNavigation: () => boolean
   cancelPendingNavigation: () => void
 }
 
@@ -46,10 +46,12 @@ export const useLayoutStore = create<LayoutState>((set, get) => ({
   },
   confirmPendingNavigation: () => {
     const action = get().pendingNavigationAction
-    set({ dirtyNavigationActive: false, pendingNavigationAction: null })
-    if (action) {
-      action()
+    if (!action) {
+      return false
     }
+    set({ dirtyNavigationActive: false, pendingNavigationAction: null })
+    action()
+    return true
   },
   cancelPendingNavigation: () => set({ pendingNavigationAction: null }),
 }))

@@ -353,3 +353,58 @@ func TestBrowserProfileBatchUpdateCoreEdgeRejections(t *testing.T) {
 		t.Fatalf("BrowserProfileBatchUpdateCore(dedupe) = (%d, %v), want (1, nil)", updated, err)
 	}
 }
+
+func TestBrowserProfileBatchCreateRegionalLocaleUniqueSeedsWhenRandomizeOff(t *testing.T) {
+	app := setupProfileBatchTestApp(t)
+	created, err := app.BrowserProfileBatchCreate(BrowserProfileBatchCreateInput{
+		NamePrefix:           "JP-",
+		StartIndex:           1,
+		Count:                3,
+		CoreId:               "core-a",
+		ProxyStrategy:        "direct",
+		RandomizeFingerprint: false,
+		BaseFingerprintArgs: []string{
+			"--disable-non-proxied-udp",
+			"--window-size=1306,735",
+			"--lang=ja-JP",
+			"--accept-lang=ja-JP,ja",
+			"--timezone=Asia/Tokyo",
+		},
+	})
+	if err != nil {
+		t.Fatalf("BrowserProfileBatchCreate failed: %v", err)
+	}
+	if len(created) != 3 {
+		t.Fatalf("len(created) = %d, want 3", len(created))
+	}
+
+	seenSeeds := make(map[string]struct{}, len(created))
+	for _, profile := range created {
+		seed := ""
+		hasLang := false
+		hasTimezone := false
+		hasWindowSize := false
+		for _, arg := range profile.FingerprintArgs {
+			switch {
+			case strings.HasPrefix(arg, "--fingerprint="):
+				seed = strings.TrimPrefix(arg, "--fingerprint=")
+			case arg == "--lang=ja-JP":
+				hasLang = true
+			case arg == "--timezone=Asia/Tokyo":
+				hasTimezone = true
+			case arg == "--window-size=1306,735":
+				hasWindowSize = true
+			}
+		}
+		if !hasLang || !hasTimezone || !hasWindowSize {
+			t.Fatalf("profile %s missing expected regional/window args: %v", profile.ProfileName, profile.FingerprintArgs)
+		}
+		if seed == "" {
+			t.Fatalf("profile %s missing explicit --fingerprint seed: %v", profile.ProfileName, profile.FingerprintArgs)
+		}
+		if _, dup := seenSeeds[seed]; dup {
+			t.Fatalf("duplicate --fingerprint seed %q across batch created profiles", seed)
+		}
+		seenSeeds[seed] = struct{}{}
+	}
+}

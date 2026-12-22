@@ -1,8 +1,14 @@
 import yaml from 'js-yaml'
 import type { BrowserProxy } from '../../types'
 import type { ChainResolvedHop, ClashProxy, ImportCandidate, ProxyDisplayInfo } from './helpers.types'
-import { BUILTIN_PROXIES } from './helpers.types'
-import { isChainProxyConfig, parseChainHopIds, parseChainSocks5Config } from './helpers.chain'
+import { BUILTIN_PROXIES } from './helpers.types.ts'
+import { isChainProxyConfig, parseChainHopIds, parseChainSocks5Config } from './helpers.chain.ts'
+
+function normalizeProxyType(rawType: unknown): string {
+  const value = typeof rawType === 'string' ? rawType.trim() : ''
+  if (value.toLowerCase() === 'socks5h') return 'socks5'
+  return value
+}
 
 export function ensureBuiltinProxies(proxies: BrowserProxy[]): BrowserProxy[] {
   const result = [...proxies]
@@ -51,7 +57,7 @@ export function parseProxyInfo(proxyConfig: string): ParsedProxyInfo {
 
   const urlMatch = cfg.match(/^([a-zA-Z0-9+\-]+):\/\//)
   if (urlMatch) {
-    const scheme = urlMatch[1].toLowerCase()
+    const scheme = normalizeProxyType(urlMatch[1].toLowerCase())
     try {
       const parsed = new URL(cfg)
       return cacheProxyInfo(cfg, { type: scheme, server: parsed.hostname, port: parseInt(parsed.port, 10) || 0 })
@@ -63,7 +69,7 @@ export function parseProxyInfo(proxyConfig: string): ParsedProxyInfo {
   try {
     const parsed = yaml.load(cfg) as ClashProxy[] | ClashProxy
     const proxy = Array.isArray(parsed) ? parsed[0] : parsed
-    return cacheProxyInfo(cfg, { type: proxy?.type || '-', server: proxy?.server || '-', port: proxy?.port || 0 })
+    return cacheProxyInfo(cfg, { type: normalizeProxyType(proxy?.type) || '-', server: proxy?.server || '-', port: proxy?.port || 0 })
   } catch {
     // 历史数据存在缩进损坏导致 YAML 解析失败（后端测速链路会自动修复），
     // 展示层用正则兜底提取关键字段，保证类型/服务器/端口可见。
@@ -72,7 +78,7 @@ export function parseProxyInfo(proxyConfig: string): ParsedProxyInfo {
     const portMatch = cfg.match(/\bport:\s*(\d+)/)
     if (typeMatch || serverMatch) {
       return cacheProxyInfo(cfg, {
-        type: typeMatch?.[1] || '-',
+        type: normalizeProxyType(typeMatch?.[1]) || '-',
         server: serverMatch?.[1] || '-',
         port: portMatch ? parseInt(portMatch[1], 10) : 0,
       })
@@ -164,7 +170,14 @@ function quoteYamlScalar(value: string): string {
 function normalizeImportedProxyArray(payload: unknown): ClashProxy[] | null {
   const asArray = (input: unknown): ClashProxy[] => {
     if (!Array.isArray(input)) return []
-    return input.filter((item): item is ClashProxy => !!item && typeof item === 'object')
+    return input
+      .filter((item): item is ClashProxy => !!item && typeof item === 'object')
+      .map((item) => {
+        if (typeof item.type === 'string' && item.type.trim().toLowerCase() === 'socks5h') {
+          return { ...item, type: 'socks5' }
+        }
+        return item
+      })
   }
 
   if (Array.isArray(payload)) {

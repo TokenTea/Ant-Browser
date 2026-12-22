@@ -140,16 +140,15 @@ try {
     Write-Host "[7/7] Copying runtime dependencies..."
     $binDir = Join-Path $repoRoot "bin"
     $mihomoPath = Join-Path $binDir "mihomo.exe"
-    if (-not (Test-Path -LiteralPath $mihomoPath -PathType Leaf)) {
-        $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
-        if ($null -eq $pythonCmd) {
-            $pythonCmd = Get-Command py -ErrorAction SilentlyContinue
-        }
-        if ($null -eq $pythonCmd) {
-            throw "bin\mihomo.exe not found and python/py is unavailable to run scripts\runtime\fetch-mihomo.py"
-        }
-        Write-Host "Fetching latest Mihomo runtime via scripts\runtime\fetch-mihomo.py..."
+    $pythonCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -eq $pythonCmd) {
+        $pythonCmd = Get-Command py -ErrorAction SilentlyContinue
+    }
+    if ($null -ne $pythonCmd) {
+        Write-Host "Ensuring compatible Mihomo runtime via scripts\runtime\fetch-mihomo.py..."
         Invoke-NativeCommand -FilePath $pythonCmd.Source -Arguments @("scripts/runtime/fetch-mihomo.py", "--target", "windows-amd64", "--if-missing")
+    } elseif (-not (Test-Path -LiteralPath $mihomoPath -PathType Leaf)) {
+        throw "bin\mihomo.exe not found and python/py is unavailable to run scripts\runtime\fetch-mihomo.py"
     }
     $targetDir = Join-Path $repoRoot "build/bin/bin"
     if (Test-Path -LiteralPath $mihomoPath -PathType Leaf) {

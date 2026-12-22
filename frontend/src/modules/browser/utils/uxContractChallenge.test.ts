@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { extractErrorMessage } from '../../../shared/utils/errors.ts'
 import { getNotificationMessageView } from '../../../shared/notifications/message.ts'
+import { useLayoutStore } from '../../../store/layoutStore.ts'
 import {
   formatLatencyLabel,
   formatProfileProxySummary,
@@ -203,4 +204,125 @@ test('Polish: ProxyPoolTableCard, BackupHistoryTable, and CoreManagementPage enf
       assert.ok(value > 0 && value <= 920, `${file} tableMinWidth (${value}) must be <= 920`)
     }
   }
+})
+
+test('BrowserEditPage dirty-navigation discard confirm executes pending navigation without premature onClose cancellation', () => {
+  const store = useLayoutStore
+  store.setState({ dirtyNavigationActive: false, pendingNavigationAction: null })
+
+  const visited: string[] = []
+
+  // Clean state: navigation executes immediately
+  store.getState().requestNavigation(() => visited.push('/browser/proxy-pool'))
+  assert.deepEqual(visited, ['/browser/proxy-pool'])
+  assert.equal(store.getState().pendingNavigationAction, null)
+
+  // Dirty state: navigation is queued rather than executed immediately
+  store.getState().setDirtyNavigationActive(true)
+  store.getState().requestNavigation(() => visited.push('/browser/cores'))
+  assert.deepEqual(visited, ['/browser/proxy-pool'])
+  assert.notEqual(store.getState().pendingNavigationAction, null)
+
+  // Cancel preserves dirty guard and drops pending action
+  store.getState().cancelPendingNavigation()
+  assert.equal(store.getState().pendingNavigationAction, null)
+  assert.equal(store.getState().dirtyNavigationActive, true)
+
+  // Confirming when nothing is pending must return false and must NOT disarm dirtyNavigationActive
+  assert.equal(store.getState().confirmPendingNavigation(), false)
+  assert.equal(store.getState().dirtyNavigationActive, true)
+
+  // Re-requesting a different route (or overwriting queued route) and confirming executes the latest route exactly once and clears guard
+  store.getState().requestNavigation(() => visited.push('/browser/logs'))
+  store.getState().requestNavigation(() => visited.push('/settings'))
+  assert.equal(store.getState().confirmPendingNavigation(), true)
+  assert.deepEqual(visited, ['/browser/proxy-pool', '/settings'])
+  assert.equal(store.getState().dirtyNavigationActive, false)
+  assert.equal(store.getState().pendingNavigationAction, null)
+
+  // Idempotent second confirm (e.g. rapid double-click) does not replay navigation
+  assert.equal(store.getState().confirmPendingNavigation(), false)
+  assert.deepEqual(visited, ['/browser/proxy-pool', '/settings'])
+
+  // Clearing dirtyNavigationActive drops any stale pendingNavigationAction
+  store.getState().setDirtyNavigationActive(true)
+  store.getState().requestNavigation(() => visited.push('/profile'))
+  store.getState().setDirtyNavigationActive(false)
+  assert.equal(store.getState().pendingNavigationAction, null)
+  assert.equal(store.getState().confirmPendingNavigation(), false)
+  assert.deepEqual(visited, ['/browser/proxy-pool', '/settings'])
+
+  // AST contract: BrowserEditPage leave-confirm ConfirmModal must set preventAutoClose so onClose
+  // cannot clear layoutStore.pendingNavigationAction before onConfirm runs confirmPendingNavigation()
+  const editSrc = readSrc('modules/browser/pages/BrowserEditPage.tsx')
+  const editSf = ts.createSourceFile('BrowserEditPage.tsx', editSrc, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  let foundLeaveConfirmModal = false
+  let hasPreventAutoClose = false
+  let onCloseCancelsPending = false
+  let onConfirmRunsPending = false
+  let openUsesPendingAction = false
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+      if (node.tagName.getText(editSf) === 'ConfirmModal') {
+        const attrs = new Map<string, ts.JsxAttribute>()
+        for (const prop of node.attributes.properties) {
+          if (ts.isJsxAttribute(prop)) {
+            attrs.set(prop.name.getText(editSf), prop)
+          }
+        }
+        const titleAttr = attrs.get('title')
+        const titleText = titleAttr?.initializer?.getText(editSf) ?? ''
+        if (titleText.includes('放弃未保存的更改')) {
+          foundLeaveConfirmModal = true
+          const preventAttr = attrs.get('preventAutoClose')
+          if (preventAttr) {
+            const initText = preventAttr.initializer?.getText(editSf) ?? ''
+            hasPreventAutoClose = !preventAttr.initializer || initText === '{true}'
+          }
+          openUsesPendingAction = (attrs.get('open')?.getText(editSf) ?? '').includes('pendingNavigationAction !== null')
+          onCloseCancelsPending = (attrs.get('onClose')?.getText(editSf) ?? '').includes('cancelPendingNavigation')
+          onConfirmRunsPending = (attrs.get('onConfirm')?.getText(editSf) ?? '').includes('confirmPendingNavigation')
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(editSf)
+
+  assert.equal(foundLeaveConfirmModal, true, 'BrowserEditPage must render leave-confirm ConfirmModal')
+  assert.equal(hasPreventAutoClose, true, 'Leave-confirm ConfirmModal must set preventAutoClose to avoid clearing pendingNavigationAction before onConfirm')
+  assert.equal(openUsesPendingAction, true, 'Leave-confirm ConfirmModal must be driven by single atomic pendingNavigationAction slot')
+  assert.equal(onCloseCancelsPending, true, 'Leave-confirm ConfirmModal onClose must call cancelPendingNavigation')
+  assert.equal(onConfirmRunsPending, true, 'Leave-confirm ConfirmModal onConfirm must call confirmPendingNavigation')
+
+  // handleBack routes dirty back-navigation through requestNavigation (immune to double-click double-navigation)
+  const handleBackIdx = editSrc.indexOf('const handleBack =')
+  const handleBackSnippet = editSrc.slice(handleBackIdx, handleBackIdx + 260)
+  assert.ok(handleBackIdx >= 0 && handleBackSnippet.includes('requestNavigation(() => navigate(returnPath))'), 'handleBack must route dirty back-navigation through requestNavigation')
+
+  // saveProfileCore (when present) must sync savedInitialState alongside initialSnapshot so discard after save-and-check stays clean
+  const saveCoreIdx = editSrc.indexOf('const saveProfileCore =')
+  if (saveCoreIdx >= 0) {
+    const saveCoreEndIdx = editSrc.indexOf('const handleSave =', saveCoreIdx)
+    const saveCoreBody = editSrc.slice(saveCoreIdx, saveCoreEndIdx)
+    assert.ok(saveCoreBody.includes('setSavedInitialState('), 'saveProfileCore must update savedInitialState after saving')
+  }
+
+  // All global navigation entry points must guard dirty edits via requestNavigation
+  for (const navFile of [
+    'shared/layout/Sidebar.tsx',
+    'modules/browser/components/QuickLaunchModal.tsx',
+    'shared/components/Toast.tsx',
+  ]) {
+    const src = readSrc(navFile)
+    assert.ok(src.includes('requestNavigation('), `${navFile} must route navigation through useLayoutStore.requestNavigation`)
+  }
+
+  // Verify ConfirmModal honors preventAutoClose before calling onClose()
+  const modalSrc = readSrc('shared/components/Modal.tsx')
+  const handleConfirmIdx = modalSrc.indexOf('const handleConfirm =')
+  const preventIdx = modalSrc.indexOf('if (preventAutoClose)', handleConfirmIdx)
+  const autoCloseIdx = modalSrc.indexOf('onClose()', handleConfirmIdx)
+  assert.ok(handleConfirmIdx >= 0 && preventIdx > handleConfirmIdx && autoCloseIdx > preventIdx, 'ConfirmModal must short-circuit on preventAutoClose before calling onClose()')
 })

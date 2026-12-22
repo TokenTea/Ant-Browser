@@ -1,7 +1,5 @@
 // 指纹参数序列化/反序列化工具
 
-import type { FingerprintPersona } from './fingerprintCapabilities'
-
 /**
  * 获取系统当前时区
  * @returns IANA 时区标识符，如 "Asia/Shanghai"
@@ -473,334 +471,40 @@ export function randomFingerprintSeed(): string {
   return String(Math.floor(Math.random() * 2147483647) + 1)
 }
 
-export function buildFingerprintConfigFromPersona(persona: FingerprintPersona): FingerprintConfig {
-  return {
-    seed: randomFingerprintSeed(),
-    brand: persona.brand,
-    brandVersion: persona.brandVersion,
-    platform: persona.platform,
-    platformVersion: persona.platformVersion,
-    lang: persona.lang,
-    acceptLang: buildAcceptLanguage(persona.lang),
-    timezone: persona.timezone,
-    resolution: persona.resolution,
-    hardwareConcurrency: persona.hardwareConcurrency,
-    webrtcPolicy: 'disable_non_proxied_udp',
-  }
-}
+// ─── 地区语言 / 时区快捷模板 ──────────────────────────────────────────────────
 
-// ─── 预设指纹配置 ────────────────────────────────────────────────────────────
-
-export interface FingerprintPreset {
+export interface RegionalLocalePreset {
   id: string
+  countryCode: string
   name: string
-  description: string
-  config: Partial<FingerprintConfig>
-  variants?: {
-    resolution?: string[]
-    hardwareConcurrency?: string[]
-    platformVersion?: string[]
-  }
-}
-
-function selectPresetVariant(values: string[] | undefined, seed: string, salt = 0): string | undefined {
-  if (!values?.length) return undefined
-  const numericSeed = Number(seed)
-  if (!Number.isSafeInteger(numericSeed) || numericSeed < 1) return values[0]
-  return values[(numericSeed + salt) % values.length]
-}
-
-function filterWindowVariants(values: string[] | undefined): string[] | undefined {
-  if (!values?.length || typeof window === 'undefined') return values
-  const availableWidth = positiveNumber(window.screen?.availWidth) || positiveNumber(window.screen?.width)
-  const availableHeight = positiveNumber(window.screen?.availHeight) || positiveNumber(window.screen?.height)
-  if (!availableWidth || !availableHeight) return values
-  const fitting = values.filter(value => {
-    const match = value.match(/^(\d+),(\d+)$/)
-    if (!match) return false
-    return Number(match[1]) <= availableWidth && Number(match[2]) <= availableHeight
-  })
-  return fitting.length ? fitting : values
-}
-
-export function buildFingerprintConfigFromPreset(preset: FingerprintPreset, seed = randomFingerprintSeed()): FingerprintConfig {
-  const config: FingerprintConfig = {
-    ...preset.config,
-    seed,
-  }
-  const resolution = selectPresetVariant(filterWindowVariants(preset.variants?.resolution), seed)
-  const hardwareConcurrency = selectPresetVariant(preset.variants?.hardwareConcurrency, seed)
-  const platformVersion = selectPresetVariant(preset.variants?.platformVersion, seed, 1)
-  if (resolution) config.resolution = resolution
-  if (hardwareConcurrency) config.hardwareConcurrency = hardwareConcurrency
-  if (platformVersion) config.platformVersion = platformVersion
-  return config
-}
-
-interface RegionalPresetDefinition {
-  id: string
-  name: string
-  description: string
   lang: string
   timezone: string
-  resolutions: string[]
-  hardwareConcurrency: string[]
 }
 
-const WINDOWS_PLATFORM_VERSION_VARIANTS = ['10.0.0', '13.0.0']
-
-const REGIONAL_PRESET_DEFINITIONS: RegionalPresetDefinition[] = [
-  {
-    id: 'win-chrome-de',
-    name: 'Windows / Chrome / 德国用户',
-    description: '模拟德国 Windows 用户，德语环境，欧洲中部时区',
-    lang: 'de-DE',
-    timezone: 'Europe/Berlin',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16', '24'],
-  },
-  {
-    id: 'win-chrome-kr',
-    name: 'Windows / Chrome / 韩国用户',
-    description: '模拟韩国 Windows 用户，韩语环境，首尔时区',
-    lang: 'ko-KR',
-    timezone: 'Asia/Seoul',
-    resolutions: ['1920,1080', '1600,900', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
-  {
-    id: 'win-chrome-sg',
-    name: 'Windows / Chrome / 新加坡用户',
-    description: '模拟新加坡 Windows 用户，英语环境，新加坡时区',
-    lang: 'en-SG',
-    timezone: 'Asia/Singapore',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
-  {
-    id: 'win-chrome-hk',
-    name: 'Windows / Chrome / 香港用户',
-    description: '模拟香港 Windows 用户，繁体中文环境，香港时区',
-    lang: 'zh-HK',
-    timezone: 'Asia/Hong_Kong',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
-  {
-    id: 'win-chrome-tw',
-    name: 'Windows / Chrome / 台湾用户',
-    description: '模拟台湾 Windows 用户，繁体中文环境，台北时区',
-    lang: 'zh-TW',
-    timezone: 'Asia/Taipei',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
-  {
-    id: 'win-chrome-in',
-    name: 'Windows / Chrome / 印度用户',
-    description: '模拟印度 Windows 用户，英语环境，印度标准时间',
-    lang: 'en-IN',
-    timezone: 'Asia/Kolkata',
-    resolutions: ['1366,768', '1920,1080', '1920,1200'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
-  {
-    id: 'win-chrome-ca',
-    name: 'Windows / Chrome / 加拿大用户',
-    description: '模拟加拿大 Windows 用户，英语环境，多伦多时区',
-    lang: 'en-CA',
-    timezone: 'America/Toronto',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16', '24'],
-  },
-  {
-    id: 'win-chrome-ru',
-    name: 'Windows / Chrome / 俄罗斯用户',
-    description: '模拟俄罗斯 Windows 用户，俄语环境，莫斯科时区',
-    lang: 'ru-RU',
-    timezone: 'Europe/Moscow',
-    resolutions: ['1920,1080', '1920,1200', '2560,1440'],
-    hardwareConcurrency: ['8', '12', '16'],
-  },
+// 与后端 backend/app_proxy_location.go defaultProxyLocationOptions() 15 国默认地区对齐
+export const REGIONAL_LOCALE_PRESETS: RegionalLocalePreset[] = [
+  { id: 'us', countryCode: 'US', name: '美国（en-US · America/New_York）', lang: 'en-US', timezone: 'America/New_York' },
+  { id: 'gb', countryCode: 'GB', name: '英国（en-GB · Europe/London）', lang: 'en-GB', timezone: 'Europe/London' },
+  { id: 'de', countryCode: 'DE', name: '德国（de-DE · Europe/Berlin）', lang: 'de-DE', timezone: 'Europe/Berlin' },
+  { id: 'jp', countryCode: 'JP', name: '日本（ja-JP · Asia/Tokyo）', lang: 'ja-JP', timezone: 'Asia/Tokyo' },
+  { id: 'kr', countryCode: 'KR', name: '韩国（ko-KR · Asia/Seoul）', lang: 'ko-KR', timezone: 'Asia/Seoul' },
+  { id: 'sg', countryCode: 'SG', name: '新加坡（en-SG · Asia/Singapore）', lang: 'en-SG', timezone: 'Asia/Singapore' },
+  { id: 'hk', countryCode: 'HK', name: '中国香港（zh-HK · Asia/Hong_Kong）', lang: 'zh-HK', timezone: 'Asia/Hong_Kong' },
+  { id: 'tw', countryCode: 'TW', name: '中国台湾（zh-TW · Asia/Taipei）', lang: 'zh-TW', timezone: 'Asia/Taipei' },
+  { id: 'in', countryCode: 'IN', name: '印度（en-IN · Asia/Kolkata）', lang: 'en-IN', timezone: 'Asia/Kolkata' },
+  { id: 'ca', countryCode: 'CA', name: '加拿大（en-CA · America/Toronto）', lang: 'en-CA', timezone: 'America/Toronto' },
+  { id: 'au', countryCode: 'AU', name: '澳大利亚（en-AU · Australia/Sydney）', lang: 'en-AU', timezone: 'Australia/Sydney' },
+  { id: 'nl', countryCode: 'NL', name: '荷兰（nl-NL · Europe/Amsterdam）', lang: 'nl-NL', timezone: 'Europe/Amsterdam' },
+  { id: 'fr', countryCode: 'FR', name: '法国（fr-FR · Europe/Paris）', lang: 'fr-FR', timezone: 'Europe/Paris' },
+  { id: 'ru', countryCode: 'RU', name: '俄罗斯（ru-RU · Europe/Moscow）', lang: 'ru-RU', timezone: 'Europe/Moscow' },
+  { id: 'cn', countryCode: 'CN', name: '中国（zh-CN · Asia/Shanghai）', lang: 'zh-CN', timezone: 'Asia/Shanghai' },
 ]
 
-function buildRegionalPreset(definition: RegionalPresetDefinition): FingerprintPreset {
-  return {
-    id: definition.id,
-    name: definition.name,
-    description: definition.description,
-    config: {
-      brand: 'Chrome',
-      platform: 'windows',
-      lang: definition.lang,
-      timezone: definition.timezone,
-      resolution: definition.resolutions[0],
-      hardwareConcurrency: definition.hardwareConcurrency[0],
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: definition.resolutions,
-      hardwareConcurrency: definition.hardwareConcurrency,
-      platformVersion: WINDOWS_PLATFORM_VERSION_VARIANTS,
-    },
-  }
+export function applyRegionalLocalePreset(args: string[], presetId: string): string[] {
+  const preset = REGIONAL_LOCALE_PRESETS.find(item => item.id === presetId)
+  if (!preset) return [...(args || [])]
+  return applyLocaleToFingerprintArgs(args, preset.lang, preset.timezone)
 }
-
-export const FINGERPRINT_PRESETS: FingerprintPreset[] = [
-  {
-    id: 'win-chrome-office',
-    name: 'Windows / Chrome / 办公',
-    description: '模拟国内办公室 Windows 用户，中文环境，常见办公窗口尺寸',
-    config: {
-      brand: 'Chrome',
-      platform: 'windows',
-      lang: 'zh-CN',
-      timezone: 'Asia/Shanghai',
-      resolution: '1920,1080',
-      hardwareConcurrency: '8',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1920,1080', '1920,1200', '1600,900'],
-      hardwareConcurrency: ['8', '12', '16'],
-      platformVersion: ['10.0.0', '13.0.0'],
-    },
-  },
-  {
-    id: 'win-chrome-gaming',
-    name: 'Windows / Chrome / 游戏主机',
-    description: '模拟高配 Windows 用户，英文环境，高分辨率窗口尺寸',
-    config: {
-      brand: 'Chrome',
-      platform: 'windows',
-      lang: 'en-US',
-      timezone: 'America/New_York',
-      resolution: '2560,1440',
-      hardwareConcurrency: '16',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1920,1080', '2560,1440', '3440,1440'],
-      hardwareConcurrency: ['16', '24', '32'],
-      platformVersion: ['10.0.0', '13.0.0'],
-    },
-  },
-  {
-    id: 'mac-chrome-designer',
-    name: 'macOS / Chrome / 设计师',
-    description: '模拟 Mac 设计师用户，中文环境，Retina 常见窗口尺寸',
-    config: {
-      brand: 'Chrome',
-      platform: 'macos',
-      lang: 'zh-CN',
-      timezone: 'Asia/Shanghai',
-      resolution: '2560,1440',
-      hardwareConcurrency: '10',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1440,900', '2560,1440', '2560,1600'],
-      hardwareConcurrency: ['8', '12', '16', '24'],
-      platformVersion: ['14.0.0', '15.2.0', '15.6.0'],
-    },
-  },
-  {
-    id: 'win-edge-enterprise',
-    name: 'Windows / Edge / 企业',
-    description: '模拟企业 Windows 用户，Edge 浏览器，标准配置',
-    config: {
-      brand: 'Edge',
-      platform: 'windows',
-      lang: 'zh-CN',
-      timezone: 'Asia/Shanghai',
-      resolution: '1366,768',
-      hardwareConcurrency: '4',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1366,768', '1536,864', '1600,900', '1920,1080'],
-      hardwareConcurrency: ['8', '12', '16'],
-      platformVersion: ['10.0.0', '13.0.0'],
-    },
-  },
-  {
-    id: 'win-chrome-us-user',
-    name: 'Windows / Chrome / 美国用户',
-    description: '模拟美国普通用户，英文环境，常见桌面窗口尺寸',
-    config: {
-      brand: 'Chrome',
-      platform: 'windows',
-      lang: 'en-US',
-      timezone: 'America/Los_Angeles',
-      resolution: '1920,1080',
-      hardwareConcurrency: '8',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1920,1080', '1920,1200', '2560,1440'],
-      hardwareConcurrency: ['8', '12', '16', '24'],
-      platformVersion: ['10.0.0', '13.0.0'],
-    },
-  },
-  {
-    id: 'mac-chrome-jp',
-    name: 'macOS / Chrome / 日本用户',
-    description: '模拟日本 Mac 用户，Chrome 浏览器，日语环境',
-    config: {
-      brand: 'Chrome',
-      platform: 'macos',
-      lang: 'ja-JP',
-      timezone: 'Asia/Tokyo',
-      resolution: '1440,900',
-      hardwareConcurrency: '8',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1440,900', '2560,1440', '2560,1600'],
-      hardwareConcurrency: ['8', '12', '16', '24'],
-      platformVersion: ['14.0.0', '15.2.0', '15.6.0'],
-    },
-  },
-  {
-    id: 'win-chrome-uk-office',
-    name: 'Windows / Chrome / 英国-办公',
-    description: '模拟英国办公室 Windows 用户，英文环境 (en-GB)',
-    config: {
-      brand: 'Chrome',
-      platform: 'windows',
-      lang: 'en-GB',
-      timezone: 'Europe/London',
-      resolution: '1920,1080',
-      hardwareConcurrency: '8',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1920,1080', '1920,1200', '2560,1440'],
-      hardwareConcurrency: ['8', '12', '16'],
-      platformVersion: ['10.0.0', '13.0.0'],
-    },
-  },
-  {
-    id: 'mac-chrome-us-edu',
-    name: 'macOS / Chrome / 美国-教育',
-    description: '模拟美国大学教育网 Mac 用户，英文环境 (en-US)',
-    config: {
-      brand: 'Chrome',
-      platform: 'macos',
-      lang: 'en-US',
-      timezone: 'America/New_York',
-      resolution: '1440,900',
-      hardwareConcurrency: '8',
-      webrtcPolicy: 'disable_non_proxied_udp',
-    },
-    variants: {
-      resolution: ['1440,900', '1920,1080', '2560,1440'],
-      hardwareConcurrency: ['8', '12', '16', '24'],
-      platformVersion: ['14.0.0', '15.2.0', '15.6.0'],
-    },
-  },
-  ...REGIONAL_PRESET_DEFINITIONS.map(buildRegionalPreset),
-]
 
 export function applyLocaleToFingerprintArgs(args: string[], lang: string, timezone: string): string[] {
   const nextConfig = deserialize(args || [])

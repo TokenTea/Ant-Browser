@@ -87,6 +87,8 @@ func TestPureGoProtocolMappingsWithoutMihomoLib(t *testing.T) {
 	}{
 		{"http", "https://user:pass@http.example.com:8443", "http"},
 		{"socks5", "socks5://u:p@socks.example.com:1080", "socks5"},
+		{"socks5h", "SOCKS5H://u:p@socks-h.example.com:1081", "socks5"},
+		{"clash-socks5h", "- name: s5h\n  type: socks5h\n  server: yaml-h.example.com\n  port: 1082", "socks5"},
 		{"ss", "ss://YWVzLTEyOC1nY206cGFzc3dvcmQ=@ss.example.com:8388?plugin=obfs-local%3Bobfs%3Dtls%3Bobfs-host%3Dcdn.example.com", "ss"},
 		{"vmess", "vmess://" + base64.StdEncoding.EncodeToString([]byte(vmessJSON)), "vmess"},
 		{"vless-reality", "vless://00000000-0000-0000-0000-000000000001@vless.example.com:443?security=reality&pbk=pub&sid=1234&fp=chrome&sni=example.com&flow=xtls-rprx-vision", "vless"},
@@ -109,6 +111,20 @@ func TestPureGoProtocolMappingsWithoutMihomoLib(t *testing.T) {
 			}
 			if got := strings.ToLower(getMapString(m, "type")); got != tc.wantType {
 				t.Fatalf("type = %q, want %q (map=%#v)", got, tc.wantType, m)
+			}
+			if tc.name == "socks5h" || tc.name == "clash-socks5h" {
+				if proto := DetectProxyProtocol(tc.cfg); proto != "socks5" {
+					t.Fatalf("DetectProxyProtocol(%q) = %q, want socks5", tc.cfg, proto)
+				}
+			}
+			if tc.name == "socks5h" {
+				if !getMapBool(m, "udp") {
+					t.Fatalf("expected udp=true for socks5h URI mapping: %#v", m)
+				}
+				endpoint, epErr := ProxyEndpoint(tc.cfg)
+				if epErr != nil || endpoint != "socks-h.example.com:1081" {
+					t.Fatalf("ProxyEndpoint(%q) = (%q, %v), want (socks-h.example.com:1081, nil)", tc.cfg, endpoint, epErr)
+				}
 			}
 		})
 	}

@@ -773,8 +773,8 @@ export function BrowserEditPage() {
     proxyMode: ProxySourceMode
     launchArgsText: string
   } | null>(null)
-  const [leaveConfirm, setLeaveConfirm] = useState(false)
   const setDirtyNavigationActive = useLayoutStore((state) => state.setDirtyNavigationActive)
+  const requestNavigation = useLayoutStore((state) => state.requestNavigation)
   const pendingNavigationAction = useLayoutStore((state) => state.pendingNavigationAction)
   const confirmPendingNavigation = useLayoutStore((state) => state.confirmPendingNavigation)
   const cancelPendingNavigation = useLayoutStore((state) => state.cancelPendingNavigation)
@@ -1123,7 +1123,12 @@ export function BrowserEditPage() {
   }
 
   const handleBack = () => {
-    if (isDirty) { setLeaveConfirm(true) } else { navigate(returnPath) }
+    if (isDirty) {
+      setDirtyNavigationActive(true)
+      requestNavigation(() => navigate(returnPath))
+      return
+    }
+    navigate(returnPath)
   }
 
   const handleApplyProxyLocation = async () => {
@@ -1438,7 +1443,7 @@ export function BrowserEditPage() {
               )}
             </FormItem>
           ) : (
-            <FormItem label="本地代理地址" hint="支持 http://、https://、socks5://" error={localProxyError || undefined}>
+            <FormItem label="本地代理地址" hint="支持 http://、https://、socks5://、socks5h://" error={localProxyError || undefined}>
               <Input
                 id="local-proxy-input"
                 value={formData.proxyConfig}
@@ -1625,21 +1630,12 @@ export function BrowserEditPage() {
       </Modal>
 
       <ConfirmModal
-        open={leaveConfirm || pendingNavigationAction !== null}
-        onClose={() => {
-          setLeaveConfirm(false)
-          cancelPendingNavigation()
-        }}
+        open={pendingNavigationAction !== null}
+        onClose={cancelPendingNavigation}
         onConfirm={() => {
-          if (pendingNavigationAction !== null) {
-            setLeaveConfirm(false)
-            confirmPendingNavigation()
-          } else {
-            setLeaveConfirm(false)
-            setDirtyNavigationActive(false)
-            navigate(returnPath)
-          }
+          confirmPendingNavigation()
         }}
+        preventAutoClose
         title="放弃未保存的更改？"
         content="有未保存的指纹/配置修改，确认放弃并离开？"
         confirmText="放弃并离开"

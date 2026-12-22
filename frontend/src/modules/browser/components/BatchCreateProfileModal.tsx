@@ -2,9 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { Button, FormItem, Input, Modal, Select, Switch, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
+import { fetchCoreExtendedInfo } from '../api/cores'
 import { batchCreateProfiles } from '../api/profiles'
-import type { BrowserCore, BrowserGroupWithCount, BrowserProfile, BrowserProxy, BrowserSettings } from '../types'
-import { FINGERPRINT_PRESETS, buildFingerprintConfigFromPreset, serialize } from '../utils/fingerprintSerializer'
+import type { BrowserCore, BrowserCoreExtended, BrowserGroupWithCount, BrowserProfile, BrowserProxy, BrowserSettings } from '../types'
+import { REGIONAL_LOCALE_PRESETS, applyRegionalLocalePreset, withAdaptiveDefaultWindowSize } from '../utils/fingerprintSerializer'
 import { isDirectProxyConfig } from '../utils/proxyStatusDisplay'
 import { GroupSelector } from './GroupSelector'
 import { TagInput } from './TagInput'
@@ -40,8 +41,9 @@ export function BatchCreateProfileModal({
   const [tags, setTags] = useState<string[]>([])
   const [proxyStrategy, setProxyStrategy] = useState<'direct' | 'dynamic' | 'idle_1to1'>('direct')
   const [proxyGroupName, setProxyGroupName] = useState('')
-  const [presetId, setPresetId] = useState('')
+  const [regionPresetId, setRegionPresetId] = useState('')
   const [randomizeFingerprint, setRandomizeFingerprint] = useState(true)
+  const [coreExtendedMap, setCoreExtendedMap] = useState<Record<string, BrowserCoreExtended>>({})
   const [creating, setCreating] = useState(false)
   const [errorMsg, setErrorMsg] = useState('')
 
@@ -55,10 +57,43 @@ export function BatchCreateProfileModal({
     setTags([])
     setProxyStrategy('direct')
     setProxyGroupName('')
-    setPresetId('')
+    setRegionPresetId('')
     setRandomizeFingerprint(true)
     setErrorMsg('')
   }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let cancelled = false
+    fetchCoreExtendedInfo()
+      .then((list) => {
+        if (cancelled) return
+        const nextMap: Record<string, BrowserCoreExtended> = {}
+        for (const item of list) {
+          if (item?.coreId) nextMap[item.coreId] = item
+        }
+        setCoreExtendedMap(nextMap)
+      })
+      .catch((error: unknown) => {
+        console.warn('加载内核扩展信息失败，将回退到基础内核类型:', error)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open])
+
+  const activeCore = useMemo(() => {
+    if (coreId) {
+      return cores.find((core) => core.coreId === coreId)
+    }
+    return cores.find((core) => core.isDefault) || cores[0]
+  }, [cores, coreId])
+
+  const effectiveEngineType = activeCore
+    ? (coreExtendedMap[activeCore.coreId]?.effectiveEngineType || activeCore.engineType || '')
+    : ''
+  const isVanilla = effectiveEngineType === 'vanilla-chromium'
+  const isAliasmode = effectiveEngineType === 'aliasmode-chromium'
 
   const parsedCount = Math.max(1, Math.min(50, Math.floor(Number(count) || 0)))
   const parsedStart = Math.max(0, Math.floor(Number(startIndex) || 0))
@@ -119,10 +154,10 @@ export function BatchCreateProfileModal({
     setErrorMsg('')
     setCreating(true)
     try {
-      const selectedPreset = presetId ? FINGERPRINT_PRESETS.find((item) => item.id === presetId) : undefined
-      const baseFingerprintArgs = selectedPreset
-        ? serialize(buildFingerprintConfigFromPreset(selectedPreset))
-        : [...(settings.defaultFingerprintArgs || [])]
+      const defaultArgs = withAdaptiveDefaultWindowSize(settings.defaultFingerprintArgs || [])
+      const baseFingerprintArgs = !isVanilla && regionPresetId
+        ? applyRegionalLocalePreset(defaultArgs, regionPresetId)
+        : defaultArgs
 
       const created = await batchCreateProfiles({
         namePrefix: trimmedPrefix,
@@ -135,7 +170,7 @@ export function BatchCreateProfileModal({
         launchArgs: [...(settings.defaultLaunchArgs || [])],
         proxyStrategy,
         proxyGroupName: proxyStrategy === 'dynamic' || proxyStrategy === 'idle_1to1' ? proxyGroupName : '',
-        randomizeFingerprint,
+        randomizeFingerprint: isVanilla ? false : randomizeFingerprint,
       })
       toast.success(`已批量创建 ${created.length} 个实例`)
       await onCreated(created)
@@ -230,16 +265,27 @@ export function BatchCreateProfileModal({
           </FormItem>
         </div>
 
-        <FormItem label="指纹模板预设">
-          <Select
-            value={presetId}
-            onValueChange={setPresetId}
-            options={[
-              { value: '', label: '使用全局默认指纹参数' },
-              ...FINGERPRINT_PRESETS.map((preset) => ({ value: preset.id, label: preset.name })),
-            ]}
-          />
-        </FormItem>
+        {isVanilla ? (
+          <div className="rounded-[6px] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">
+            当前所选为原生浏览器内核（Vanilla），不支持指纹伪装与时区锁定，将仅按默认启动配置与自适应窗口尺寸批量创建。
+          </div>
+        ) : (
+          <FormItem
+            label="地区语言 / 时区模板（可选）"
+            hint={isAliasmode
+              ? '仅填充语言、Accept-Language 与时区，并按当前屏幕生成自适应窗口大小；硬件特征由各实例独立种子自动推导'
+              : '仅填充语言、Accept-Language 与时区，并按当前屏幕生成自适应窗口大小'}
+          >
+            <Select
+              value={regionPresetId}
+              onValueChange={setRegionPresetId}
+              options={[
+                { value: '', label: '不指定地区（沿用全局默认参数）' },
+                ...REGIONAL_LOCALE_PRESETS.map((preset) => ({ value: preset.id, label: preset.name })),
+              ]}
+            />
+          </FormItem>
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <FormItem label="代理分配策略">
@@ -286,18 +332,20 @@ export function BatchCreateProfileModal({
           <TagInput value={tags} onChange={setTags} suggestions={allTags} placeholder="输入标签后按回车" />
         </FormItem>
 
-        <FormItem label="防关联指纹随机化">
-          <div className="flex items-center justify-between rounded-[6px] border border-[var(--color-border-default)] px-3 py-2">
-            <span className="text-[13px] text-[var(--color-text-secondary)]">
-              为每个新实例生成独立指纹种子（--fingerprint）
-            </span>
-            <Switch
-              aria-label="为每个新实例生成独立指纹种子"
-              checked={randomizeFingerprint}
-              onChange={setRandomizeFingerprint}
-            />
-          </div>
-        </FormItem>
+        {!isVanilla && (
+          <FormItem label="防关联指纹随机化">
+            <div className="flex items-center justify-between rounded-[6px] border border-[var(--color-border-default)] px-3 py-2">
+              <span className="text-[13px] text-[var(--color-text-secondary)]">
+                为每个新实例生成独立指纹种子（开启时忽略全局默认中的固定 --fingerprint）
+              </span>
+              <Switch
+                aria-label="为每个新实例生成独立指纹种子"
+                checked={randomizeFingerprint}
+                onChange={setRandomizeFingerprint}
+              />
+            </div>
+          </FormItem>
+        )}
       </div>
     </Modal>
   )

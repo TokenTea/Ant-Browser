@@ -32,8 +32,7 @@ export function nowISOString(): string {
 }
 
 export function allowMockFallback(): boolean {
-  const viteImportMeta = import.meta as ImportMeta & { env?: { DEV?: boolean } }
-  return viteImportMeta.env?.DEV === true
+  return import.meta.env?.DEV === true
 }
 
 export function backendUnavailableError(): Error {

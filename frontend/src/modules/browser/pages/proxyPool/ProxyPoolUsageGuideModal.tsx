@@ -39,7 +39,8 @@ const directJSON = `{
 
 const directLines = `http://账号:密码@gw.example.com:8080
 https://账号:密码@gw.example.com:8443
-socks5://账号:密码@ep.example.com:6616`
+socks5://账号:密码@ep.example.com:6616
+socks5h://账号:密码@ep.example.com:6616`
 
 const chainBatchNodesJSON = `[
   {
@@ -153,9 +154,9 @@ function DirectGuide() {
         <InfoPanel
           title="字段规则"
           items={[
-            '表单地址只填域名或 IP，不带 http://、https://、socks5://。',
+            '表单地址只填域名或 IP，不带 http://、https://、socks5://、socks5h://。',
             '文本 URL 必须带协议头，格式是 协议://账号:密码@地址:端口。',
-            '支持 http、https、socks5；密码有值时账号也必须填写。',
+            '支持 http、https、socks5（兼容 socks5h，自动归一化为 socks5）；密码有值时账号也必须填写。',
           ]}
         />
         <CodeBlock value={directJSON} />

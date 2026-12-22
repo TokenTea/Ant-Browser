@@ -52,6 +52,9 @@ func clashNodeEndpoint(configText string) string {
 	server := strings.TrimSpace(fmt.Sprint(item["server"]))
 	port := strings.TrimSpace(fmt.Sprint(item["port"]))
 	typ := strings.ToLower(strings.TrimSpace(fmt.Sprint(item["type"])))
+	if typ == "socks5h" {
+		typ = "socks5"
+	}
 	if server == "" || port == "" || typ == "" || server == "<nil>" || port == "<nil>" || typ == "<nil>" {
 		return ""
 	}
@@ -187,6 +190,9 @@ func parseClashNodes(payload interface{}) []clashNode {
 		if name == "" {
 			name = fmt.Sprintf("导入代理 %d", index+1)
 			fields["name"] = name
+		}
+		if strings.EqualFold(getMapString(fields, "type"), "socks5h") {
+			fields["type"] = "socks5"
 		}
 		nodes = append(nodes, clashNode{Name: name, Fields: fields})
 	}

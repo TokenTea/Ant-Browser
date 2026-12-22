@@ -1,4 +1,4 @@
-import { parseChainSocks5Config } from '../../utils/chainProxyParser'
+import { parseChainSocks5Config } from '../../utils/chainProxyParser.ts'
 
 export { parseChainSocks5Config }
 

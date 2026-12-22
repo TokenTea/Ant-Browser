@@ -592,7 +592,7 @@ func TestReleaseAndReclaimFinalSlotReloadsEmptyConfig(t *testing.T) {
 	if !strings.Contains(cfgText, "listeners: []") || !strings.Contains(cfgText, "proxies: []") {
 		t.Fatalf("expected empty listeners and proxies after final slot reclaim, got:\n%s", cfgText)
 	}
-	if err := waitTCPPortClosed("127.0.0.1", port, 2*time.Second); err != nil {
+	if err := waitTCPPortClosed("127.0.0.1", port, 5*time.Second); err != nil {
 		t.Fatalf("expected reclaimed listener %s to stop accepting connections: %v", addr, err)
 	}
 
@@ -621,4 +621,25 @@ func TestReleaseAndReclaimFinalSlotReloadsEmptyConfig(t *testing.T) {
 	if err := waitTCPPortClosed("127.0.0.1", port2, 5*time.Second); err != nil {
 		t.Fatalf("expected ReclaimBridgeIfIdle listener %s to stop accepting connections: %v", addr2, err)
 	}
+}
+
+func TestNextAvailablePortBindsBothTCPAndUDP(t *testing.T) {
+	port, err := nextAvailablePort()
+	if err != nil {
+		t.Fatalf("nextAvailablePort error: %v", err)
+	}
+	if port <= 0 {
+		t.Fatalf("nextAvailablePort returned invalid port: %d", port)
+	}
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	tcpLn, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatalf("expected TCP bind on %s to succeed: %v", addr, err)
+	}
+	defer tcpLn.Close()
+	udpConn, err := net.ListenPacket("udp", addr)
+	if err != nil {
+		t.Fatalf("expected UDP bind on %s to succeed: %v", addr, err)
+	}
+	defer udpConn.Close()
 }

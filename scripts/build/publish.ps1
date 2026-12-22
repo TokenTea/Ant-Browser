@@ -381,6 +381,36 @@ function Assert-RuntimeHashes {
                         $errors.Add("${relativePath}: sha256 mismatch against ${metaRel} (expected $expectedHash, got $actualHash)")
                         continue
                     }
+                    $sourceProp = $entry.PSObject.Properties["source"]
+                    if ($null -ne $sourceProp -and $null -ne $sourceProp.Value) {
+                        $patternsProp = $sourceProp.Value.PSObject.Properties["asset_patterns"]
+                        if ($null -ne $patternsProp -and $null -ne $patternsProp.Value) {
+                            $assetPatterns = @($patternsProp.Value | ForEach-Object { Get-TrimmedText ([string]$_) } | Where-Object { $_ -ne "" })
+                            if ($assetPatterns.Count -gt 0) {
+                                $tagProp = $meta.PSObject.Properties["tag"]
+                                $assetProp = $meta.PSObject.Properties["asset"]
+                                $metaTag = if ($null -ne $tagProp) { Get-TrimmedText ([string]$tagProp.Value) } else { "" }
+                                $metaAsset = if ($null -ne $assetProp) { Get-TrimmedText ([string]$assetProp.Value) } else { "" }
+                                if ($metaAsset -eq "") {
+                                    $errors.Add("${metaRel}: missing asset")
+                                    continue
+                                }
+                                if ($metaTag -ne "") {
+                                    $matchedAsset = $false
+                                    foreach ($pattern in $assetPatterns) {
+                                        if ($metaAsset -eq $pattern.Replace("{tag}", $metaTag)) {
+                                            $matchedAsset = $true
+                                            break
+                                        }
+                                    }
+                                    if (-not $matchedAsset) {
+                                        $errors.Add("${metaRel}: asset '$metaAsset' does not match manifest asset_patterns [$($assetPatterns -join ', ')] for tag '$metaTag' (run: python scripts/runtime/fetch-mihomo.py --target $Target --force)")
+                                        continue
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

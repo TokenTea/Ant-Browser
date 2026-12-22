@@ -1,15 +1,21 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
-  FINGERPRINT_PRESETS,
+  REGIONAL_LOCALE_PRESETS,
   applyLocaleToFingerprintArgs,
-  buildFingerprintConfigFromPersona,
-  buildFingerprintConfigFromPreset,
+  applyRegionalLocalePreset,
+  buildAdaptiveDefaultWindowSize,
   deserialize,
   serialize,
   validateFingerprintArgs,
+  withAdaptiveDefaultWindowSize,
 } from './fingerprintSerializer.ts'
-import { FINGERPRINT_PERSONAS } from './fingerprintCapabilities.ts'
+
+const UTILS_DIR = path.dirname(fileURLToPath(import.meta.url))
+const BROWSER_DIR = path.resolve(UTILS_DIR, '..')
 
 test('serialize and deserialize handle aliasmode flags and case-insensitivity', () => {
   const input = [
@@ -93,24 +99,108 @@ test('validateFingerprintArgs validates language, timezone, webrtc-udp, and disa
   assert.equal(warningResult.issues.filter(i => i.level === 'warning').length, 3)
 })
 
-test('presets and personas do not inject canvas noise flag by default', () => {
-  for (const preset of FINGERPRINT_PRESETS) {
-    const args = serialize(buildFingerprintConfigFromPreset(preset, '12345'))
+test('REGIONAL_LOCALE_PRESETS aligns with backend 15 default regions and validates cleanly', () => {
+  const expectedCodes = ['US', 'GB', 'DE', 'JP', 'KR', 'SG', 'HK', 'TW', 'IN', 'CA', 'AU', 'NL', 'FR', 'RU', 'CN']
+  assert.deepEqual(
+    REGIONAL_LOCALE_PRESETS.map(item => item.countryCode),
+    expectedCodes,
+  )
+  assert.equal(new Set(REGIONAL_LOCALE_PRESETS.map(item => item.id)).size, 15)
+  assert.equal(new Set(REGIONAL_LOCALE_PRESETS.map(item => item.countryCode)).size, 15)
+
+  for (const preset of REGIONAL_LOCALE_PRESETS) {
+    const args = applyRegionalLocalePreset(['--disable-non-proxied-udp'], preset.id)
+    const validation = validateFingerprintArgs(args)
+    assert.equal(validation.valid, true, `preset ${preset.id} must be valid`)
+    assert.deepEqual(
+      validation.issues.filter(issue => issue.level === 'error' || issue.level === 'warning'),
+      [],
+      `preset ${preset.id} must have zero errors/warnings`,
+    )
     assert.equal(
       args.some(arg => arg.toLowerCase().startsWith('--fingerprinting-canvas-image-data-noise')),
       false,
-      `preset ${preset.id} should not inject canvas noise by default`,
+      `preset ${preset.id} should not inject canvas noise`,
     )
+  }
+})
+
+test('applyRegionalLocalePreset only changes locale/timezone and preserves seed, window, GPU, and WebRTC args', () => {
+  const existing = [
+    '--fingerprint=777888',
+    '--fingerprint-locale=en-US',
+    '--fingerprint-timezone=America/New_York',
+    '--disable-spoofing=gpu',
+    '--fingerprint-gpu-host',
+    '--fingerprint-webrtc-udp=block',
+    '--disable-non-proxied-udp',
+    '--window-size=1306,735',
+  ]
+  const updated = applyRegionalLocalePreset(existing, 'jp')
+  assert.ok(updated.includes('--fingerprint=777888'))
+  assert.ok(updated.includes('--lang=ja-JP'))
+  assert.ok(updated.includes('--accept-lang=ja-JP,ja'))
+  assert.ok(updated.includes('--timezone=Asia/Tokyo'))
+  assert.ok(updated.includes('--fingerprint-locale=ja-JP'))
+  assert.ok(updated.includes('--fingerprint-timezone=Asia/Tokyo'))
+  assert.ok(updated.includes('--disable-spoofing=gpu'))
+  assert.ok(updated.includes('--fingerprint-gpu-host'))
+  assert.ok(updated.includes('--fingerprint-webrtc-udp=block'))
+  assert.ok(updated.includes('--disable-non-proxied-udp'))
+  assert.ok(updated.includes('--window-size=1306,735'))
+  for (const forbiddenPrefix of [
+    '--fingerprint-brand=',
+    '--fingerprint-platform=',
+    '--fingerprint-platform-version=',
+    '--fingerprint-hardware-concurrency=',
+    '--fingerprinting-canvas-image-data-noise',
+  ]) {
+    assert.equal(
+      updated.some(arg => arg.toLowerCase().startsWith(forbiddenPrefix)),
+      false,
+      `applyRegionalLocalePreset must not inject ${forbiddenPrefix}`,
+    )
+  }
+  assert.deepEqual(applyRegionalLocalePreset(existing, 'non-existent'), existing)
+})
+
+test('buildAdaptiveDefaultWindowSize fits common 1080p DPI-scaled screens and withAdaptiveDefaultWindowSize preserves explicit size', () => {
+  for (const screen of [
+    { availWidth: 1920, availHeight: 1040 },
+    { availWidth: 1536, availHeight: 824 },
+    { availWidth: 1280, availHeight: 680 },
+  ]) {
+    const size = buildAdaptiveDefaultWindowSize(screen)
+    const match = size.match(/^(\d+),(\d+)$/)
+    assert.ok(match, `invalid window size ${size}`)
+    assert.ok(Number(match[1]) <= screen.availWidth, `${size} exceeds width ${screen.availWidth}`)
+    assert.ok(Number(match[2]) <= screen.availHeight, `${size} exceeds height ${screen.availHeight}`)
   }
 
-  for (const persona of FINGERPRINT_PERSONAS) {
-    const args = serialize(buildFingerprintConfigFromPersona(persona))
-    assert.equal(
-      args.some(arg => arg.toLowerCase().startsWith('--fingerprinting-canvas-image-data-noise')),
-      false,
-      `persona ${persona.id} should not inject canvas noise by default`,
-    )
+  const kept = withAdaptiveDefaultWindowSize(['--window-size=1440,900', '--lang=en-US'])
+  assert.deepEqual(kept, ['--window-size=1440,900', '--lang=en-US'])
+  const filled = withAdaptiveDefaultWindowSize(['--lang=en-US'])
+  assert.ok(filled.some(arg => arg.startsWith('--window-size=')))
+})
+
+test('Plan A contract: legacy personas/presets removed and BatchCreateProfileModal gates Vanilla with adaptive window', () => {
+  assert.equal(fs.existsSync(path.join(UTILS_DIR, 'fingerprintCapabilities.ts')), false)
+
+  const panelSrc = fs.readFileSync(path.join(BROWSER_DIR, 'components', 'FingerprintPanel.tsx'), 'utf8')
+  const batchSrc = fs.readFileSync(path.join(BROWSER_DIR, 'components', 'BatchCreateProfileModal.tsx'), 'utf8')
+
+  for (const [name, src] of [
+    ['FingerprintPanel.tsx', panelSrc],
+    ['BatchCreateProfileModal.tsx', batchSrc],
+  ] as const) {
+    for (const forbidden of ['FINGERPRINT_PERSONAS', 'FINGERPRINT_PRESETS', '高级画像', '快速预设']) {
+      assert.equal(src.includes(forbidden), false, `${name} must not contain ${forbidden}`)
+    }
   }
+
+  assert.ok(batchSrc.includes('withAdaptiveDefaultWindowSize'))
+  assert.ok(batchSrc.includes('applyRegionalLocalePreset'))
+  assert.ok(batchSrc.includes('isVanilla'))
 })
 
 test('explicit canvasNoise override still round-trips through deserialize and serialize', () => {

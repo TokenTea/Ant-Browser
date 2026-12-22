@@ -110,9 +110,9 @@ func waitTCPPortReadyContext(ctx context.Context, host string, port int, timeout
 	}
 }
 
-// nextAvailablePort allocates a free local TCP port on 127.0.0.1.
+// nextAvailablePort allocates a free local TCP+UDP port on 127.0.0.1 (Mihomo mixed listeners bind both when udp=true).
 func nextAvailablePort() (int, error) {
-	return nextAvailablePortWithRetry(10)
+	return nextAvailablePortWithRetry(16)
 }
 
 func nextAvailablePortWithRetry(maxRetries int) (int, error) {
@@ -122,7 +122,12 @@ func nextAvailablePortWithRetry(maxRetries int) (int, error) {
 			continue
 		}
 		port := listener.Addr().(*net.TCPAddr).Port
+		udpConn, udpErr := net.ListenPacket("udp", fmt.Sprintf("127.0.0.1:%d", port))
 		_ = listener.Close()
+		if udpErr != nil {
+			continue
+		}
+		_ = udpConn.Close()
 		verifyListener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err != nil {
 			continue

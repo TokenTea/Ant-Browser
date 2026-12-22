@@ -88,6 +88,8 @@ for item in targets:
         continue
 
     meta_rel = str(item.get("metadata_path", "")).strip()
+    source = item.get("source") or {}
+    asset_patterns = [str(p) for p in (source.get("asset_patterns") or []) if str(p).strip()]
     if meta_rel:
         meta_path = os.path.join(root_dir, meta_rel.replace("/", os.sep))
         if os.path.isfile(meta_path):
@@ -98,10 +100,19 @@ for item in targets:
                 errors.append(f"{meta_rel}: failed to parse metadata JSON: {exc}")
                 continue
             tag = str(meta.get("tag", "")).strip()
+            asset = str(meta.get("asset", "")).strip()
             zip_sha = str(meta.get("zip_sha256", "")).strip().lower()
             exe_sha = str(meta.get("exe_sha256", "")).strip().lower()
             if not tag:
                 errors.append(f"{meta_rel}: missing tag")
+            if asset_patterns:
+                if not asset:
+                    errors.append(f"{meta_rel}: missing asset")
+                elif tag and asset not in {p.format(tag=tag) for p in asset_patterns}:
+                    errors.append(
+                        f"{meta_rel}: asset {asset!r} does not match manifest asset_patterns {asset_patterns} for tag {tag!r} "
+                        f"(run: python scripts/runtime/fetch-mihomo.py --target {target} --force)"
+                    )
             if not zip_sha:
                 errors.append(f"{meta_rel}: missing zip_sha256")
             if not exe_sha:

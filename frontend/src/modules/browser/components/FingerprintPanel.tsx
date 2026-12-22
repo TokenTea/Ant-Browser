@@ -4,18 +4,16 @@ import { Button, Combobox, ConfirmModal, FormItem, Input, Modal, Select, Switch,
 import type { CoreEngineType } from '../types'
 import {
   type FingerprintConfig,
-  FINGERPRINT_PRESETS,
   PRESET_RESOLUTIONS,
+  REGIONAL_LOCALE_PRESETS,
+  applyRegionalLocalePreset,
   buildAcceptLanguage,
-  buildFingerprintConfigFromPersona,
-  buildFingerprintConfigFromPreset,
   deserialize,
   getSystemTimezone,
   randomFingerprintSeed,
   serialize,
   validateFingerprintArgs,
 } from '../utils/fingerprintSerializer'
-import { FINGERPRINT_PERSONAS } from '../utils/fingerprintCapabilities'
 
 interface FingerprintPanelProps {
   value: string[]
@@ -185,14 +183,9 @@ const SPOOFING_OPTIONS = [
   { value: 'gpu', label: 'GPU' },
 ]
 
-const PRESET_OPTIONS = [
-  { value: '', label: '选择预设...' },
-  ...FINGERPRINT_PRESETS.map(p => ({ value: p.id, label: p.name })),
-]
-
-const PERSONA_OPTIONS = [
-  { value: '', label: '选择高级画像...' },
-  ...FINGERPRINT_PERSONAS.map(item => ({ value: item.id, label: item.name })),
+const REGIONAL_LOCALE_OPTIONS = [
+  { value: '', label: '按地区一键填充语言与时区...' },
+  ...REGIONAL_LOCALE_PRESETS.map(item => ({ value: item.id, label: item.name })),
 ]
 
 const ADVANCED_ARG_HELP_ROWS = [
@@ -280,16 +273,12 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
     onChange(serialize(next))
   }
 
-  const handlePresetChange = (presetId: string) => {
+  const handleRegionalLocaleChange = (presetId: string) => {
     if (!presetId) return
-    const preset = FINGERPRINT_PRESETS.find(p => p.id === presetId)
-    if (!preset) return
-    const next = cloneFingerprintConfig({
-      ...buildFingerprintConfigFromPreset(preset),
-      unknownArgs: [...(config.unknownArgs ?? [])],
-    })
+    const nextArgs = applyRegionalLocalePreset(serialize(config), presetId)
+    const next = cloneFingerprintConfig(deserialize(nextArgs))
     setConfig(next)
-    onChange(serialize(next))
+    onChange(nextArgs)
   }
 
   const handleAdvancedChange = (text: string) => {
@@ -297,18 +286,6 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
     const parsed = cloneFingerprintConfig(deserialize(args))
     setConfig(parsed)
     onChange(serialize(parsed))
-  }
-
-  const handlePersonaChange = (personaId: string) => {
-    if (!personaId) return
-    const persona = FINGERPRINT_PERSONAS.find(item => item.id === personaId)
-    if (!persona) return
-    const next = cloneFingerprintConfig({
-      ...buildFingerprintConfigFromPersona(persona),
-      unknownArgs: [...(config.unknownArgs ?? [])],
-    })
-    setConfig(next)
-    onChange(serialize(next))
   }
 
   const toggleDisableSpoofing = (key: string, checked: boolean) => {
@@ -394,23 +371,6 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
         </div>
       </Modal>
 
-      {!isVanilla && (
-        <FingerprintSection
-          title="快速生成"
-          subtitle={isAliasmode ? 'Aliasmode 下应用预设仅生效种子、语言、时区、窗口大小与 WebRTC 策略' : undefined}
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <FormItem label="快速预设">
-              <Select value="" onChange={e => handlePresetChange(e.target.value)} options={PRESET_OPTIONS} />
-            </FormItem>
-
-            <FormItem label="高级画像">
-              <Select value="" onChange={e => handlePersonaChange(e.target.value)} options={PERSONA_OPTIONS} />
-            </FormItem>
-          </div>
-        </FingerprintSection>
-      )}
-
       <FingerprintSection
         title="身份与定位"
         subtitle={
@@ -421,6 +381,14 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
               : undefined
         }
       >
+        {!isVanilla && (
+          <FormItem
+            label="地区快捷填充"
+            hint="仅填充语言、Accept-Language 与时区，不改动指纹种子、窗口大小及 GPU / WebRTC 配置；绑定固定代理时建议优先使用上方「按代理匹配定位」"
+          >
+            <Select value="" onChange={e => handleRegionalLocaleChange(e.target.value)} options={REGIONAL_LOCALE_OPTIONS} />
+          </FormItem>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {!isAliasmode && !isVanilla && (
             <>

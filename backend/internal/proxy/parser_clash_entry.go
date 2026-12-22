@@ -43,7 +43,11 @@ func clashNodeType(proxyConfig string) string {
 	if node == nil {
 		return ""
 	}
-	return strings.ToLower(strings.TrimSpace(getMapString(node, "type")))
+	nodeType := strings.ToLower(strings.TrimSpace(getMapString(node, "type")))
+	if nodeType == "socks5h" {
+		return "socks5"
+	}
+	return nodeType
 }
 
 func pickClashNode(payload interface{}) map[string]interface{} {
