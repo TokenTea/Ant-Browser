@@ -338,12 +338,13 @@ func backupZipAddDirWithOptions(w *zip.Writer, entry backup.ScopeEntry, outputZi
 }
 
 var backupSkippedAppDataTopDirs = map[string]struct{}{
-	"_mihomo":    {},
-	"snapshots":  {},
-	"updates":    {},
-	"trash":      {},
-	"db-backups": {},
-	"cache":      {},
+	"_mihomo":           {},
+	"snapshots":         {},
+	"updates":           {},
+	"trash":             {},
+	"db-backups":        {},
+	"cache":             {},
+	"fingerprint-check": {},
 }
 
 func isBackupSkippedAppDataTopDir(relSlash string) bool {

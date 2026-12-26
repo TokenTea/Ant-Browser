@@ -2,6 +2,8 @@
 import { toast } from '../../../../shared/components'
 import {
   deleteBrowserProfile,
+  openBrowserFingerprintCheck,
+  openBrowserFingerprintCheckOffline,
   restartBrowserInstance,
   startBrowserInstance,
   startBrowserInstanceDirect,
@@ -181,11 +183,43 @@ export function useBrowserProfileActions({
     void loadProfiles()
   }
 
+  const handleOpenFingerprintCheck = async (profileId: string, mode: 'online' | 'offline' = 'online') => {
+    const profile = profiles.find(p => p.profileId === profileId)
+    const label = profile?.profileName || profileId
+    updatePendingIds(setStartingIds, profileId, true)
+    try {
+      if (mode === 'online') {
+        await warmupProfileProxyBeforeStart(profile)
+      }
+      const result = mode === 'offline'
+        ? await openBrowserFingerprintCheckOffline(profileId)
+        : await openBrowserFingerprintCheck(profileId)
+      mergeProfileState(result)
+      updatePendingIds(setStartingIds, profileId, false)
+      toast.success(
+        mode === 'offline'
+          ? `已在「${label}」打开本地离线隐私体检`
+          : `已在「${label}」打开环境体检页`,
+      )
+      refreshProfilesInBackground()
+    } catch (error: unknown) {
+      updatePendingIds(setStartingIds, profileId, false)
+      const feedback = resolveActionFeedback(error, mode === 'offline' ? '打开离线隐私体检失败' : '打开环境体检失败')
+      if (feedback.tone === 'warning') {
+        toast.warning(`「${label}」${feedback.message}`)
+      } else {
+        toast.error(`「${label}」${feedback.message}`)
+      }
+      refreshProfilesInBackground()
+    }
+  }
+
   return {
     handleStart,
     handleStartDirect,
     handleStop,
     handleRestart,
     handleDelete,
+    handleOpenFingerprintCheck,
   }
 }

@@ -22,6 +22,7 @@ const DEFAULT_BROWSER_SETTINGS: BrowserSettings = {
   restoreLastSession: false,
   autoSyncDisplayScale: true,
   bridgeCustomDns: '',
+  fingerprintCheckUrl: '',
 }
 
 export function useBrowserListSettings() {

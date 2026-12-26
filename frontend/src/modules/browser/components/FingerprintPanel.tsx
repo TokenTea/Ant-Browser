@@ -162,11 +162,9 @@ const WEBRTC_OPTIONS = [
 ]
 
 const WEBRTC_UDP_OPTIONS = [
-  { value: '', label: '默认（由 WebRTC 策略推导）' },
-  { value: 'block', label: 'block（阻止非代理 UDP）' },
-  { value: 'proxy', label: 'proxy（强制经 SOCKS5 代理）' },
-  { value: 'direct', label: 'direct（允许直连）' },
-  { value: 'allow', label: 'allow（放行 UDP）' },
+  { value: '', label: '自动走代理（推荐，不支持 UDP 时自动拦截）' },
+  { value: 'block', label: 'block（彻底禁用 WebRTC UDP）' },
+  { value: 'direct', label: 'direct（允许宿主机直连，会暴露真实 IP）' },
 ]
 
 const NOISE_OPTIONS = [
@@ -201,9 +199,9 @@ const ADVANCED_ARG_HELP_ROWS = [
   { arg: '--fingerprint-timezone=<iana>', usage: 'Aliasmode 原生时区开关；传 system/local 或空值时不向内核传递', example: '--fingerprint-timezone=America/New_York' },
   { arg: '--window-size=<w,h>', usage: '启动窗口外框尺寸；检测比对 outerWidth/outerHeight', example: '--window-size=1600,900' },
   { arg: '--fingerprint-hardware-concurrency=<n>', usage: '逻辑处理器数；1 到 128 的整数', example: '--fingerprint-hardware-concurrency=8' },
-  { arg: '--disable-non-proxied-udp', usage: 'WebRTC 防泄漏；禁用非代理 UDP（Aliasmode 下自动映射为 --fingerprint-webrtc-udp=block）', example: '--disable-non-proxied-udp' },
+  { arg: '--disable-non-proxied-udp', usage: 'WebRTC 防泄漏；禁用非代理 UDP（Aliasmode 下映射为 --force-webrtc-ip-handling-policy=disable_non_proxied_udp）', example: '--disable-non-proxied-udp' },
   { arg: '--force-webrtc-ip-handling-policy=<policy>', usage: 'WebRTC 策略；控制公私网 IP 暴露（旧参数 --webrtc-ip-handling-policy 会自动转换）', example: '--force-webrtc-ip-handling-policy=disable_non_proxied_udp' },
-  { arg: '--fingerprint-webrtc-udp=<mode>', usage: 'Aliasmode 原生 WebRTC UDP 策略；可选 block / proxy / direct / allow（显式配置优先）', example: '--fingerprint-webrtc-udp=proxy' },
+  { arg: '--fingerprint-webrtc-udp=<mode>', usage: 'Aliasmode 原生 WebRTC UDP 策略；仅支持 block / direct，或省略（推荐，自动经 SOCKS5 代理转发 UDP）；旧值 proxy 运行时自动移除、allow 转为 direct', example: '--fingerprint-webrtc-udp=block' },
   { arg: '--fingerprinting-canvas-image-data-noise', usage: '可选启用 Canvas ImageData 噪声；默认不注入（由 --fingerprint 种子统一派生）', example: '--fingerprinting-canvas-image-data-noise' },
   { arg: '--fingerprinting-client-rects-noise', usage: '旧版 ClientRects 噪声；144+ 内核叠加 --fingerprint 会导致 getClientRects() 畸变，启动时自动剥离', example: '--fingerprinting-client-rects-noise' },
   { arg: '--disable-spoofing=<items>', usage: '禁用指定伪装项；可选 font、audio、canvas、clientrects、gpu（Aliasmode 将 gpu 转为 --fingerprint-gpu-host）', example: '--disable-spoofing=font,audio' },
@@ -300,6 +298,13 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
   const isVanilla = engineType === 'vanilla-chromium'
   const effectiveLang = config.fingerprintLocale || config.lang || ''
   const effectiveTimezone = config.fingerprintTimezone || config.timezone || ''
+  const rawWebrtcUdp = (config.fingerprintWebrtcUdp || '').trim().toLowerCase()
+  const displayWebrtcUdp = rawWebrtcUdp === 'proxy' ? '' : rawWebrtcUdp === 'allow' ? 'direct' : rawWebrtcUdp
+  const legacyWebrtcUdpHint = rawWebrtcUdp === 'proxy'
+    ? '当前配置包含旧值 proxy，Aliasmode 启动时将自动移除并切换为「自动走代理」模式'
+    : rawWebrtcUdp === 'allow'
+      ? '当前配置包含旧值 allow，Aliasmode 启动时将自动转换为 direct（允许宿主机直连 UDP）'
+      : '留空（推荐）时由 Aliasmode 自动经单 SOCKS5 代理转发 UDP，代理不支持 UDP 时自动拦截不泄漏'
   const showWebrtcUdpControl = isAliasmode || Boolean(config.fingerprintWebrtcUdp)
 
   const advancedText = serialize(config).join('\n')
@@ -474,10 +479,10 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
           {showWebrtcUdpControl && (
             <FormItem
               label="WebRTC UDP (Aliasmode)"
-              hint="显式设置 --fingerprint-webrtc-udp；proxy 可强制 WebRTC UDP 经 SOCKS5 代理转发"
+              hint={legacyWebrtcUdpHint}
             >
               <Select
-                value={config.fingerprintWebrtcUdp ?? ''}
+                value={displayWebrtcUdp}
                 onChange={e => update({ fingerprintWebrtcUdp: e.target.value || undefined })}
                 options={WEBRTC_UDP_OPTIONS}
               />

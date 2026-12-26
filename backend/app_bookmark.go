@@ -3,6 +3,7 @@ package backend
 import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
+	"ant-chrome/backend/internal/fingerprintcheck"
 	"ant-chrome/backend/internal/logger"
 	"strings"
 )
@@ -189,7 +190,7 @@ func (a *App) BookmarkSyncToProfiles() BookmarkSyncResult {
 			continue
 		}
 		if fingerprintBookmarkURL != "" {
-			if _, err := browser.ReplaceBookmarkURL(userDataDir, fingerprintCheckBookmarkURL, fingerprintBookmarkURL); err != nil {
+			if _, err := browser.ReplaceBookmarkURLMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkURL); err != nil {
 				result.Failed++
 				name := profile.ProfileName
 				if name == "" {

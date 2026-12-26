@@ -138,9 +138,24 @@ func ReplaceBookmarkURL(userDataDir string, oldURL string, newURL string) (bool,
 	if oldURL == "" || newURL == "" || strings.EqualFold(oldURL, newURL) {
 		return false, nil
 	}
+	return ReplaceBookmarkURLMatching(userDataDir, newURL, func(candidate string) bool {
+		return strings.EqualFold(strings.TrimSpace(candidate), oldURL)
+	})
+}
+
+// ReplaceBookmarkURLMatching 将满足 match(url) 且不同于 newURL 的已有书签平滑替换为 newURL。
+func ReplaceBookmarkURLMatching(userDataDir string, newURL string, match func(string) bool) (bool, error) {
+	newURL = strings.TrimSpace(newURL)
+	if newURL == "" || match == nil {
+		return false, nil
+	}
 	return replaceBookmarkURL(userDataDir, newURL, func(node map[string]interface{}) bool {
 		urlValue, _ := node["url"].(string)
-		return strings.EqualFold(strings.TrimSpace(urlValue), oldURL)
+		trimmed := strings.TrimSpace(urlValue)
+		if trimmed == "" || strings.EqualFold(trimmed, newURL) {
+			return false
+		}
+		return match(trimmed)
 	})
 }
 

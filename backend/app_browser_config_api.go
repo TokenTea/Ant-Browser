@@ -3,6 +3,7 @@ package backend
 import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
+	"ant-chrome/backend/internal/fingerprintcheck"
 	"ant-chrome/backend/internal/logger"
 	"ant-chrome/backend/internal/proxy"
 	"context"
@@ -31,6 +32,7 @@ func (a *App) GetBrowserSettings() BrowserSettings {
 		AutoSyncDisplayScale:   a.config.Browser.AutoSyncDisplayScaleEnabled(),
 		MaxConcurrentInstances: a.config.Browser.MaxConcurrentInstances,
 		BridgeCustomDNS:        config.BridgeCustomDNSValue(a.config),
+		FingerprintCheckURL:    strings.TrimSpace(a.config.Browser.FingerprintCheckURL),
 	}
 }
 
@@ -43,6 +45,7 @@ type browserSettingsSnapshot struct {
 	AutoSyncDisplayScale   *bool
 	MaxConcurrentInstances int
 	BridgeCustomDNS        string
+	FingerprintCheckURL    string
 }
 
 func cloneStringSlicePreserveNil(values []string) []string {
@@ -72,6 +75,7 @@ func captureBrowserSettingsSnapshot(cfg config.BrowserConfig) browserSettingsSna
 		AutoSyncDisplayScale:   cloneBoolPtr(cfg.AutoSyncDisplayScale),
 		MaxConcurrentInstances: cfg.MaxConcurrentInstances,
 		BridgeCustomDNS:        cfg.BridgeCustomDNS,
+		FingerprintCheckURL:    cfg.FingerprintCheckURL,
 	}
 }
 
@@ -87,6 +91,7 @@ func restoreBrowserSettingsSnapshot(cfg *config.BrowserConfig, snap browserSetti
 	cfg.AutoSyncDisplayScale = cloneBoolPtr(snap.AutoSyncDisplayScale)
 	cfg.MaxConcurrentInstances = snap.MaxConcurrentInstances
 	cfg.BridgeCustomDNS = snap.BridgeCustomDNS
+	cfg.FingerprintCheckURL = snap.FingerprintCheckURL
 }
 
 func (a *App) SaveBrowserSettings(settings BrowserSettings) error {
@@ -97,6 +102,14 @@ func (a *App) SaveBrowserSettings(settings BrowserSettings) error {
 	customDNS := strings.TrimSpace(settings.BridgeCustomDNS)
 	if customDNS != "" && !proxy.HasUsableDNS(customDNS) {
 		return fmt.Errorf("自定义桥接 DNS 未包含可用地址，请填写 IP、DoH/DoT 地址或完整 dns: YAML")
+	}
+	fingerprintCheckURL := strings.TrimSpace(settings.FingerprintCheckURL)
+	if fingerprintCheckURL != "" {
+		normalizedCheckURL, err := fingerprintcheck.NormalizeCheckBaseURL(fingerprintCheckURL)
+		if err != nil {
+			return err
+		}
+		fingerprintCheckURL = normalizedCheckURL
 	}
 	userDataRoot := strings.TrimSpace(settings.UserDataRoot)
 	maxConcurrent := settings.MaxConcurrentInstances
@@ -123,6 +136,7 @@ func (a *App) SaveBrowserSettings(settings BrowserSettings) error {
 	a.config.Browser.AutoSyncDisplayScale = &autoSyncDisplayScale
 	a.config.Browser.MaxConcurrentInstances = maxConcurrent
 	a.config.Browser.BridgeCustomDNS = customDNS
+	a.config.Browser.FingerprintCheckURL = fingerprintCheckURL
 	err := a.config.SaveLocked(a.resolveAppPath("config.yaml"))
 	if err != nil {
 		restoreBrowserSettingsSnapshot(&a.config.Browser, prev)

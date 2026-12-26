@@ -304,6 +304,8 @@ type BrowserConfig struct {
 	ProxySourceIgnoredNames map[string][]string `yaml:"proxy_source_ignored_names,omitempty" json:"proxySourceIgnoredNames,omitempty"`
 	// ExternalURLRules 按域名记忆的外部链接默认打开规则。
 	ExternalURLRules []ExternalURLRule `yaml:"external_url_rules,omitempty" json:"externalUrlRules,omitempty"`
+	// FingerprintCheckURL 可选覆盖默认在线环境体检页地址（留空使用默认官方检测站 https://fingerprint.horizon2nd.com/，支持 HTTP 请求头回显）。
+	FingerprintCheckURL string `yaml:"fingerprint_check_url,omitempty" json:"fingerprintCheckUrl,omitempty"`
 }
 
 // ExternalURLRule 按域名记忆的外部 URL 打开方式规则。

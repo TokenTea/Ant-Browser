@@ -155,7 +155,7 @@ const KERNEL_SPOOFING_KEYS = new Set(['font', 'audio', 'canvas', 'clientrects', 
 const KERNEL_BRANDS = new Set(['Chrome', 'Edge', 'Opera', 'Vivaldi'])
 const KERNEL_PLATFORMS = new Set(['windows', 'linux', 'macos'])
 const KERNEL_WEBRTC_POLICIES = new Set(['disable_non_proxied_udp', 'default_public_interface_only', 'default_public_and_private_interfaces'])
-const KERNEL_WEBRTC_UDP_VALUES = new Set(['block', 'proxy', 'direct', 'allow'])
+const KERNEL_WEBRTC_UDP_VALUES = new Set(['block', 'direct'])
 const KERNEL_SUPPORTED_ARG_KEYS = new Set([
   '--fingerprint',
   '--fingerprint-brand',
@@ -384,8 +384,15 @@ export function validateFingerprintArgs(rawArgs: string[]): FingerprintValidatio
   if (config.webrtcPolicy && !KERNEL_WEBRTC_POLICIES.has(config.webrtcPolicy)) {
     issues.push({ level: 'warning', message: 'WebRTC 策略不是面板内置值，请确认当前内核是否支持' })
   }
-  if (config.fingerprintWebrtcUdp && !KERNEL_WEBRTC_UDP_VALUES.has(config.fingerprintWebrtcUdp.trim().toLowerCase())) {
-    issues.push({ level: 'warning', message: 'WebRTC UDP 策略建议使用 block / proxy，请确认当前内核是否支持' })
+  if (config.fingerprintWebrtcUdp) {
+    const normalizedUdp = config.fingerprintWebrtcUdp.trim().toLowerCase()
+    if (normalizedUdp === 'proxy') {
+      issues.push({ level: 'info', message: '旧值 --fingerprint-webrtc-udp=proxy 不被 Aliasmode 识别；启动时会自动移除并按「自动走代理」处理，建议留空保存' })
+    } else if (normalizedUdp === 'allow') {
+      issues.push({ level: 'info', message: '旧值 --fingerprint-webrtc-udp=allow 不被 Aliasmode 识别；启动时会自动转换为 direct（允许直连 UDP）' })
+    } else if (!KERNEL_WEBRTC_UDP_VALUES.has(normalizedUdp)) {
+      issues.push({ level: 'warning', message: 'WebRTC UDP 策略仅支持 block / direct，或留空（自动经 SOCKS5 代理转发）' })
+    }
   }
   const hasInvalidDisableSpoofing = (rawArgs || []).some(arg => {
     const trimmed = arg.trim()

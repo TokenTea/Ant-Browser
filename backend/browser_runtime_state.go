@@ -45,6 +45,24 @@ func (a *App) emitBrowserInstanceStarted(profile *BrowserProfile, reused bool) {
 	a.emitRuntimeEvent("browser:instance:started", browserInstanceEventPayload(profile, reused))
 }
 
+func (a *App) runningBrowserBinaryPathLocked(profileId string) string {
+	if a == nil {
+		return ""
+	}
+	trimmed := strings.TrimSpace(a.runningBrowserBinaries[profileId])
+	if trimmed != "" {
+		return filepath.Clean(trimmed)
+	}
+	if a.browserMgr != nil {
+		if trackedCmd := a.browserMgr.BrowserProcesses[profileId]; trackedCmd != nil {
+			if cmdPath := strings.TrimSpace(trackedCmd.Path); cmdPath != "" {
+				return filepath.Clean(cmdPath)
+			}
+		}
+	}
+	return ""
+}
+
 func (a *App) setRunningBrowserBinaryLocked(profileId string, exePath string) {
 	if a == nil {
 		return

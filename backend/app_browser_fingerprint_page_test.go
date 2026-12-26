@@ -3,6 +3,8 @@ package backend
 import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
+	"ant-chrome/backend/internal/fingerprintcheck"
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -10,364 +12,191 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
-func TestEnsureFingerprintCheckPageURL(t *testing.T) {
-	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
+func decodeOnlineCheckContext(t *testing.T, rawURL string) fingerprintcheck.CheckContext {
+	t.Helper()
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse online url error = %v", err)
+	}
+	if parsed.Scheme != "https" && parsed.Scheme != "http" {
+		t.Fatalf("online url scheme = %q, want http/https", parsed.Scheme)
+	}
+	if parsed.RawQuery != "" {
+		t.Fatalf("online url must not place context in query string: %q", parsed.RawQuery)
+	}
+	if !strings.HasPrefix(parsed.Fragment, "ctx=") {
+		t.Fatalf("online url missing #ctx= fragment: %q", rawURL)
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(parsed.Fragment, "ctx="))
+	if err != nil {
+		t.Fatalf("decode fragment error = %v", err)
+	}
+	var ctx fingerprintcheck.CheckContext
+	if err := json.Unmarshal(decoded, &ctx); err != nil {
+		t.Fatalf("unmarshal context error = %v", err)
+	}
+	return ctx
+}
+
+func TestResolveFingerprintCheckURLsOnlineAndOfflineModes(t *testing.T) {
+	appRoot := t.TempDir()
+	app := NewApp(appRoot)
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
 	app.browserMgr.Profiles["profile-123"] = &browser.Profile{
-		ProfileId: "profile-123",
+		ProfileId:   "profile-123",
+		ProfileName: "US Demo",
 		FingerprintArgs: []string{
 			"--lang=ja-JP",
 			"--timezone=Asia/Tokyo",
 			"--fingerprint-hardware-concurrency=8",
+			"--force-device-scale-factor=1.25",
 		},
 	}
-	pageURL, err := app.ensureFingerprintCheckPageURL("profile-123")
-	if err != nil {
-		t.Fatalf("ensureFingerprintCheckPageURL error = %v", err)
+
+	// Online mode produces HTTPS URL with #ctx= and writes nothing under data/fingerprint-check/.
+	onlineURL := app.resolveFingerprintCheckStartURLForExpectedArgs("profile-123", app.fingerprintCheckExpectedArgsFromProfile(app.browserMgr.Profiles["profile-123"]), fingerprintCheckBookmarkURL)
+	ctx := decodeOnlineCheckContext(t, onlineURL)
+	if ctx.ProfileID != "profile-123" || ctx.Expected.Language != "ja-JP" || ctx.Expected.Timezone != "Asia/Tokyo" || ctx.Expected.DeviceScaleFactor != "1.25" {
+		t.Fatalf("unexpected online context: %+v", ctx)
 	}
-	parsed, err := url.Parse(pageURL)
-	if err != nil {
-		t.Fatalf("parse page url error = %v", err)
+	if _, err := os.Stat(filepath.Join(appRoot, "data", "fingerprint-check")); !os.IsNotExist(err) {
+		t.Fatalf("expected no data/fingerprint-check directory to be created")
 	}
-	if parsed.Scheme != "file" {
-		t.Fatalf("scheme = %q", parsed.Scheme)
-	}
-	if got := parsed.Query().Get("profileId"); got != "profile-123" {
-		t.Fatalf("profileId query = %q", got)
+
+	// Offline mode writes singlefile HTML to OS temp dir, not appRoot/data.
+	offlineURL := app.resolveFingerprintCheckStartURLForExpectedArgs("profile-123", app.fingerprintCheckExpectedArgsFromProfile(app.browserMgr.Profiles["profile-123"]), fingerprintCheckOfflineSentinelURL)
+	parsed, err := url.Parse(offlineURL)
+	if err != nil || parsed.Scheme != "file" {
+		t.Fatalf("offlineURL = %q, err = %v", offlineURL, err)
 	}
 	pagePath := parsed.Path
 	if runtime.GOOS == "windows" && len(pagePath) >= 3 && pagePath[0] == '/' && pagePath[2] == ':' {
 		pagePath = strings.TrimPrefix(pagePath, "/")
 	}
-	content, err := os.ReadFile(filepath.FromSlash(pagePath))
+	defer func() { _ = os.Remove(filepath.FromSlash(pagePath)) }()
+	contentBytes, err := os.ReadFile(filepath.FromSlash(pagePath))
 	if err != nil {
-		t.Fatalf("read generated page error = %v", err)
+		t.Fatalf("read offline page error = %v", err)
 	}
-	text := string(content)
-	if !strings.Contains(text, "Ant 指纹检测") || !strings.Contains(text, "指纹项") || !strings.Contains(text, "期望来源") || !strings.Contains(text, "结果") {
-		t.Fatalf("generated page missing default Chinese content")
-	}
-	if !strings.Contains(text, "Ant Fingerprint Check") || !strings.Contains(text, "Fingerprint Check") || !strings.Contains(text, "Reset Baseline") {
-		t.Fatalf("generated page missing English fallback content")
-	}
-	if !strings.Contains(text, "\"Microsoft YaHei\"") || !strings.Contains(text, "\"Noto Sans SC\"") || !strings.Contains(text, "\"WenQuanYi Micro Hei\"") {
-		t.Fatalf("generated page missing font fallbacks")
-	}
-	if strings.Contains(text, "是否命中") {
-		t.Fatalf("generated page still contains old ambiguous result header")
-	}
-	if !strings.Contains(text, "指纹对比") || !strings.Contains(text, "\"language\": \"ja-JP\"") || !strings.Contains(text, "\"acceptLanguage\": \"ja-JP,ja\"") || !strings.Contains(text, "\"timezone\": \"Asia/Tokyo\"") {
-		t.Fatalf("generated page missing embedded expected context")
-	}
-	if !strings.Contains(text, "outerWidth") || !strings.Contains(text, "比对 window.outerWidth/outerHeight") {
-		t.Fatalf("generated page missing window outer size comparison")
-	}
-	if strings.Contains(text, "Compare window.innerWidth/innerHeight") {
-		t.Fatalf("generated page still compares window inner size for --window-size")
-	}
-	if !strings.Contains(text, "formatLocalDateTime") || !strings.Contains(text, "检测时间：本地") || !strings.Contains(text, "UTC ") {
-		t.Fatalf("generated page missing local and UTC time display")
-	}
-	if !strings.Contains(text, "FINGERPRINT_AUTO_REFRESH_MS = 60 * 60 * 1000") || !strings.Contains(text, "maybeAutoRefresh") || !strings.Contains(text, "setInterval(maybeAutoRefresh") {
-		t.Fatalf("generated page missing one-hour auto refresh")
-	}
-	if !strings.Contains(text, "resolveIPAttribution") || !strings.Contains(text, "Location Conflict") || !strings.Contains(text, "Source Details") || !strings.Contains(text, "rdap.db.ripe.net") {
-		t.Fatalf("generated page missing multi-source proxy attribution")
-	}
-	if strings.Contains(text, "ipapi.co/json") {
-		t.Fatalf("generated page still uses old single-source ipapi.co fallback")
+	if !strings.Contains(string(contentBytes), `"profileId":"profile-123"`) {
+		t.Fatalf("offline HTML missing injected profileId")
 	}
 }
 
-func TestFingerprintCheckPageBuildsRuntimeBaseline(t *testing.T) {
+func TestFingerprintCheckContextSanitizesProxyAndExtractsHealthCountry(t *testing.T) {
 	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
-	app.browserMgr.Profiles["profile-seed"] = &browser.Profile{
-		ProfileId:       "profile-seed",
-		FingerprintArgs: []string{"--fingerprint=676448312360042767", "--fingerprint-brand=Chrome", "--fingerprint-platform=windows"},
-	}
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
 
-	pageURL, err := app.ensureFingerprintCheckPageURL("profile-seed")
-	if err != nil {
-		t.Fatalf("ensureFingerprintCheckPageURL error = %v", err)
-	}
-	parsed, err := url.Parse(pageURL)
-	if err != nil {
-		t.Fatalf("parse page url error = %v", err)
-	}
-	pagePath := parsed.Path
-	if runtime.GOOS == "windows" && len(pagePath) >= 3 && pagePath[0] == '/' && pagePath[2] == ':' {
-		pagePath = strings.TrimPrefix(pagePath, "/")
-	}
-	content, err := os.ReadFile(filepath.FromSlash(pagePath))
-	if err != nil {
-		t.Fatalf("read generated page error = %v", err)
-	}
-	text := string(content)
-	if !strings.Contains(text, "baselineStorageKey") || !strings.Contains(text, "latestBaselineCreated") {
-		t.Fatalf("generated page missing runtime baseline storage")
-	}
-	if !strings.Contains(text, "resetBaselineBtn") || !strings.Contains(text, "resetFingerprintBaseline") || !strings.Contains(text, "重建基线") {
-		t.Fatalf("generated page missing runtime baseline reset action")
-	}
-	if !strings.Contains(text, "首次采集并保存为运行基线") || !strings.Contains(text, "首次实际值") {
-		t.Fatalf("generated page missing runtime baseline marker")
-	}
-	if !strings.Contains(text, "基线一致") || !strings.Contains(text, "基线变化") || !strings.Contains(text, "不代表配置") {
-		t.Fatalf("generated page missing runtime baseline change labels")
-	}
-	if !strings.Contains(text, "效果观测") || !strings.Contains(text, "观测变化") || !strings.Contains(text, "不代表配置") {
-		t.Fatalf("generated page missing fingerprint effect observation labels")
-	}
-	if !strings.Contains(text, "保存修改前快照") || !strings.Contains(text, "修改前后变化") || !strings.Contains(text, "changeSnapshotStorageKey") {
-		t.Fatalf("generated page missing before/after change comparison")
-	}
-	if !strings.Contains(text, "改配置并重启实例") || !strings.Contains(text, "已变化") || !strings.Contains(text, "未变化") || !strings.Contains(text, "配置 Seed") {
-		t.Fatalf("generated page missing before/after change guidance")
-	}
-	if !strings.Contains(text, "beforeSnapshotReport") || !strings.Contains(text, "beforeSnapshotContext") || !strings.Contains(text, "context.expected.seed") {
-		t.Fatalf("generated page missing before/after context comparison")
-	}
-	if !strings.Contains(text, "未建立观测基线") || !strings.Contains(text, "改过指纹配置或 Seed 后") {
-		t.Fatalf("generated page missing effect observation baseline guidance")
-	}
-	if !strings.Contains(text, "配置期望") || !strings.Contains(text, "运行基线") || !strings.Contains(text, "已建基线") {
-		t.Fatalf("generated page missing expected source labels")
-	}
-	if !strings.Contains(text, "实测无效") || !strings.Contains(text, "不可配置") || !strings.Contains(text, "不作为期望") {
-		t.Fatalf("generated page missing unsupported fingerprint labels")
-	}
-	if !strings.Contains(text, "compareBrowserVersionStatus") || !strings.Contains(text, "comparePlatformVersionStatus") || !strings.Contains(text, "口径匹配") {
-		t.Fatalf("generated page missing version comparison wording")
-	}
-	if !strings.Contains(text, "已配置") || !strings.Contains(text, "配置下发") || !strings.Contains(text, "效果看 Canvas Hash") || !strings.Contains(text, "效果看 ClientRects Hash") {
-		t.Fatalf("generated page missing unreadable launch switch labels")
-	}
-	if strings.Contains(text, "无期望") {
-		t.Fatalf("generated page still contains misleading unknown expectation text")
-	}
-}
-
-func TestFingerprintCheckPageUsesEnglishForLinuxAndMac(t *testing.T) {
-	app := NewApp(t.TempDir())
-	linuxContext, err := app.buildFingerprintCheckPageContextForExpectedArgs("profile-linux", []string{"--fingerprint-platform=linux"})
-	if err != nil {
-		t.Fatalf("build linux context error = %v", err)
-	}
-	if !strings.Contains(string(linuxContext), "\"uiLanguage\": \"en\"") {
-		t.Fatalf("linux fingerprint page context should use English UI: %s", linuxContext)
-	}
-	macContext, err := app.buildFingerprintCheckPageContextForExpectedArgs("profile-mac", []string{"--fingerprint-platform=mac"})
-	if err != nil {
-		t.Fatalf("build mac context error = %v", err)
-	}
-	if !strings.Contains(string(macContext), "\"uiLanguage\": \"en\"") {
-		t.Fatalf("mac fingerprint page context should use English UI: %s", macContext)
-	}
-}
-
-func TestFingerprintCheckPageUsesConfiguredEnglishLanguage(t *testing.T) {
-	app := NewApp(t.TempDir())
-	context, err := app.buildFingerprintCheckPageContextForExpectedArgs("profile-en", []string{
-		"--fingerprint-platform=windows",
-		"--lang=en-US",
+	healthBytes, _ := json.Marshal(ProxyIPHealthResult{
+		ProxyId:   "proxy-auth",
+		Ok:        true,
+		Country:   "US",
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		RawData: map[string]interface{}{
+			"country_code": "us",
+			"timezone":     "America/New_York",
+		},
 	})
-	if err != nil {
-		t.Fatalf("build english context error = %v", err)
-	}
-	if !strings.Contains(string(context), "\"uiLanguage\": \"en\"") {
-		t.Fatalf("english fingerprint page context should use English UI: %s", context)
-	}
-}
-
-func TestFingerprintCheckPageContextUsesAdaptedArgs(t *testing.T) {
-	appRoot := t.TempDir()
-	app := NewApp(appRoot)
-	app.browserMgr = browser.NewManager(app.config, app.appRoot)
-	coreDir := filepath.Join(appRoot, "core-144")
-	if err := os.MkdirAll(coreDir, 0o755); err != nil {
-		t.Fatalf("mkdir core dir error = %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(coreDir, "manifest.json"), []byte(`{"version":"144.0.7559.132"}`), 0o644); err != nil {
-		t.Fatalf("write manifest error = %v", err)
-	}
-	app.config = &config.Config{}
-	app.browserMgr.Config = app.config
-	app.config.Browser.Cores = []browser.Core{{CoreId: "core-144", CoreName: "Chrome 144", CorePath: coreDir, IsDefault: true}}
-	app.browserMgr.Profiles["profile-144"] = &browser.Profile{
-		ProfileId: "profile-144",
-		CoreId:    "core-144",
-		FingerprintArgs: []string{
-			"--fingerprint=123",
-			"--fingerprint-gpu-vendor=NVIDIA",
-			"--disable-gpu-fingerprint",
-		},
-	}
-
-	data, err := app.buildFingerprintCheckPageContext("profile-144")
-	if err != nil {
-		t.Fatalf("buildFingerprintCheckPageContext error = %v", err)
-	}
-	var context fingerprintCheckPageContext
-	if err := json.Unmarshal(data, &context); err != nil {
-		t.Fatalf("unmarshal context error = %v", err)
-	}
-	if context.Expected.Seed != "123" {
-		t.Fatalf("seed = %q, want 123", context.Expected.Seed)
-	}
-	if context.Expected.DisableSpoofing != "gpu" {
-		t.Fatalf("disableSpoofing = %q, want gpu", context.Expected.DisableSpoofing)
-	}
-}
-
-func TestFingerprintCheckPageContextIncludesSanitizedProxyInfo(t *testing.T) {
-	appRoot := t.TempDir()
-	app := NewApp(appRoot)
-	app.config = &config.Config{}
-	app.browserMgr = browser.NewManager(app.config, app.appRoot)
 	app.config.Browser.Proxies = []browser.Proxy{
 		{
-			ProxyId:     "proxy-auth",
-			ProxyName:   "Local Auth Proxy",
-			ProxyConfig: "http://ant:secret-pass@127.0.0.1:18080",
-			GroupName:   "Auth Group",
+			ProxyId:          "proxy-auth",
+			ProxyName:        "US Residential",
+			ProxyConfig:      "http://ant:secret-pass@198.51.100.7:18080",
+			GroupName:        "US Group",
+			LastIPHealthJSON: string(healthBytes),
 		},
 	}
-	app.browserMgr.Profiles["profile-proxy"] = &browser.Profile{
+	profile := &browser.Profile{
 		ProfileId:   "profile-proxy",
 		ProxyId:     "proxy-auth",
-		ProxyConfig: "http://ant:secret-pass@127.0.0.1:18080",
+		ProxyMode:   "fixed",
+		ProxyConfig: "http://ant:secret-pass@198.51.100.7:18080",
 	}
 
-	data, err := app.buildFingerprintCheckPageContext("profile-proxy")
+	ctx := app.buildFingerprintCheckContext(profile.ProfileId, nil, profile, app.config.Browser.Proxies, fingerprintCheckRuntimeProxy{})
+	raw, err := json.Marshal(ctx)
 	if err != nil {
-		t.Fatalf("buildFingerprintCheckPageContext error = %v", err)
+		t.Fatal(err)
 	}
-	if strings.Contains(string(data), "secret-pass") {
-		t.Fatalf("fingerprint context leaked proxy password: %s", data)
+	rawStr := string(raw)
+	for _, forbidden := range []string{"secret-pass", "198.51.100.7", "18080"} {
+		if strings.Contains(rawStr, forbidden) {
+			t.Fatalf("context leaked sensitive proxy info %q: %s", forbidden, rawStr)
+		}
 	}
-	var context fingerprintCheckPageContext
-	if err := json.Unmarshal(data, &context); err != nil {
-		t.Fatalf("unmarshal context error = %v", err)
-	}
-	if !context.Proxy.Configured || context.Proxy.Direct {
-		t.Fatalf("proxy context configured/direct = %v/%v, want configured non-direct", context.Proxy.Configured, context.Proxy.Direct)
-	}
-	if context.Proxy.ProxyName != "Local Auth Proxy" || context.Proxy.GroupName != "Auth Group" {
-		t.Fatalf("proxy name/group = %q/%q", context.Proxy.ProxyName, context.Proxy.GroupName)
-	}
-	if context.Proxy.Type != "http" || context.Proxy.Host != "127.0.0.1" || context.Proxy.Port != "18080" || !context.Proxy.HasAuth {
-		t.Fatalf("proxy descriptor = type %q host %q port %q auth %v", context.Proxy.Type, context.Proxy.Host, context.Proxy.Port, context.Proxy.HasAuth)
+	if !ctx.Proxy.Configured || ctx.Proxy.Direct || ctx.Proxy.Protocol != "http" || ctx.Proxy.DisplayName != "US Residential" || ctx.Proxy.ExpectedCountry != "US" || ctx.Proxy.ExpectedTimezone != "America/New_York" {
+		t.Fatalf("unexpected sanitized proxy summary: %+v", ctx.Proxy)
 	}
 }
 
-func TestFingerprintCheckPageContextUsesLaunchArgsAsExpected(t *testing.T) {
+func TestFingerprintCheckContextTracksRuntimeDirectAndChainAndLiveBridge(t *testing.T) {
 	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
-	app.browserMgr.Profiles["profile-launch-args"] = &browser.Profile{
-		ProfileId: "profile-launch-args",
-		FingerprintArgs: []string{
-			"--fingerprint-brand=Chrome",
-			"--fingerprint-platform=windows",
-		},
-		LaunchArgs: []string{
-			"--lang=zh-CN",
-			"--timezone=Etc/GMT-8",
-			"--fingerprint-hardware-concurrency=26",
-			"--window-size=1689,1243",
-			"--disable-non-proxied-udp",
-		},
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	proxies := []BrowserProxy{
+		{ProxyId: "dyn-1", ProxyName: "Tokyo Node", ProxyConfig: "socks5://u:p@example.org:1080"},
 	}
 
-	data, err := app.buildFingerprintCheckPageContext("profile-launch-args")
-	if err != nil {
-		t.Fatalf("buildFingerprintCheckPageContext error = %v", err)
-	}
-	var context fingerprintCheckPageContext
-	if err := json.Unmarshal(data, &context); err != nil {
-		t.Fatalf("unmarshal context error = %v", err)
-	}
-	if context.Expected.Language != "zh-CN" {
-		t.Fatalf("language = %q, want zh-CN", context.Expected.Language)
-	}
-	if context.Expected.AcceptLanguage != "zh-CN,zh" {
-		t.Fatalf("acceptLanguage = %q, want zh-CN,zh", context.Expected.AcceptLanguage)
-	}
-	if context.Expected.Timezone != "Etc/GMT-8" {
-		t.Fatalf("timezone = %q, want Etc/GMT-8", context.Expected.Timezone)
-	}
-	if context.Expected.HardwareConcurrency != "26" {
-		t.Fatalf("hardwareConcurrency = %q, want 26", context.Expected.HardwareConcurrency)
-	}
-	if context.Expected.WindowSize != "1689,1243" {
-		t.Fatalf("windowSize = %q, want 1689,1243", context.Expected.WindowSize)
-	}
-	if context.Expected.WebRTCPolicy != "disable_non_proxied_udp" {
-		t.Fatalf("webrtcPolicy = %q, want disable_non_proxied_udp", context.Expected.WebRTCPolicy)
-	}
-}
-
-func TestFingerprintCheckPageContextIgnoresLastLaunchArgsWhenStopped(t *testing.T) {
-	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
-	app.browserMgr.Profiles["profile-stopped"] = &browser.Profile{
-		ProfileId: "profile-stopped",
-		Running:   false,
-		FingerprintArgs: []string{
-			"--fingerprint-brand=Chrome",
-			"--fingerprint-platform=windows",
-		},
-		LaunchArgs: []string{
-			"--timezone=Asia/Shanghai",
-		},
-		LastLaunchArgs: []string{
-			"--timezone=Asia/Tokyo",
-		},
+	// Chain proxy reports hop count without revealing hop IDs.
+	chainCtx := app.buildFingerprintCheckContext("p-chain", nil, &BrowserProfile{
+		ProfileId:   "p-chain",
+		ProxyId:     "proxy-chain",
+		ProxyConfig: "chain://hop-1,hop-2",
+	}, proxies, fingerprintCheckRuntimeProxy{})
+	if !chainCtx.Proxy.IsChain || chainCtx.Proxy.HopCount != 2 || chainCtx.Proxy.Protocol != "chain" {
+		t.Fatalf("unexpected chain proxy summary: %+v", chainCtx.Proxy)
 	}
 
-	data, err := app.buildFingerprintCheckPageContext("profile-stopped")
-	if err != nil {
-		t.Fatalf("buildFingerprintCheckPageContext error = %v", err)
+	// ForceDirectProxy overrides configured proxy.
+	directCtx := app.buildFingerprintCheckContext("p-direct", nil, &BrowserProfile{
+		ProfileId:   "p-direct",
+		ProxyId:     "dyn-1",
+		ProxyConfig: "socks5://u:p@example.org:1080",
+	}, proxies, fingerprintCheckRuntimeProxy{ForceDirect: true, EffectiveProxy: "direct://"})
+	if !directCtx.Proxy.Direct || directCtx.Proxy.Protocol != "direct" {
+		t.Fatalf("unexpected direct proxy summary: %+v", directCtx.Proxy)
 	}
-	var context fingerprintCheckPageContext
-	if err := json.Unmarshal(data, &context); err != nil {
-		t.Fatalf("unmarshal context error = %v", err)
-	}
-	if context.Expected.Timezone != "Asia/Shanghai" {
-		t.Fatalf("timezone = %q, want stopped profile config timezone", context.Expected.Timezone)
-	}
-}
 
-func TestFingerprintCheckPageContextUsesLastLaunchArgsWhenRunning(t *testing.T) {
-	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
-	app.browserMgr.Profiles["profile-running"] = &browser.Profile{
-		ProfileId: "profile-running",
+	// Running dynamic profile resolves active bridge node.
+	app.bindProfileProxyBridge("p-dyn", newProfileProxyBridgeRef(profileProxyBridgeEngineMihomo, "k1", "dyn-1"))
+	dynCtx := app.buildFingerprintCheckContext("p-dyn", nil, &BrowserProfile{
+		ProfileId: "p-dyn",
 		Running:   true,
-		FingerprintArgs: []string{
-			"--fingerprint-brand=Chrome",
-			"--fingerprint-platform=windows",
-		},
-		LaunchArgs: []string{
-			"--timezone=Asia/Shanghai",
-		},
-		LastLaunchArgs: []string{
-			"--timezone=Asia/Tokyo",
-		},
+		ProxyMode: "dynamic",
+	}, proxies, fingerprintCheckRuntimeProxy{})
+	if dynCtx.Proxy.DisplayName != "Tokyo Node" || dynCtx.Proxy.Protocol != "socks5" {
+		t.Fatalf("expected live bridge proxy Tokyo Node, got %+v", dynCtx.Proxy)
+	}
+}
+
+func TestFingerprintCheckContextUsesLastLaunchArgsOnlyWhenRunning(t *testing.T) {
+	app := NewApp(t.TempDir())
+	app.browserMgr = browser.NewManager(nil, app.appRoot)
+	stopped := &browser.Profile{
+		ProfileId:      "profile-stopped",
+		Running:        false,
+		LaunchArgs:     []string{"--timezone=Asia/Shanghai"},
+		LastLaunchArgs: []string{"--timezone=Asia/Tokyo"},
+	}
+	app.browserMgr.Profiles[stopped.ProfileId] = stopped
+	if got := buildBrowserFingerprintExpected(app.fingerprintCheckExpectedArgsFromProfile(stopped)).Timezone; got != "Asia/Shanghai" {
+		t.Fatalf("stopped timezone = %q, want Asia/Shanghai", got)
 	}
 
-	data, err := app.buildFingerprintCheckPageContext("profile-running")
-	if err != nil {
-		t.Fatalf("buildFingerprintCheckPageContext error = %v", err)
+	running := &browser.Profile{
+		ProfileId:      "profile-running",
+		Running:        true,
+		LaunchArgs:     []string{"--timezone=Asia/Shanghai"},
+		LastLaunchArgs: []string{"--timezone=Asia/Tokyo"},
 	}
-	var context fingerprintCheckPageContext
-	if err := json.Unmarshal(data, &context); err != nil {
-		t.Fatalf("unmarshal context error = %v", err)
-	}
-	if context.Expected.Timezone != "Asia/Tokyo" {
-		t.Fatalf("timezone = %q, want running profile last launch timezone", context.Expected.Timezone)
+	app.browserMgr.Profiles[running.ProfileId] = running
+	if got := buildBrowserFingerprintExpected(app.fingerprintCheckExpectedArgsFromProfile(running)).Timezone; got != "Asia/Tokyo" {
+		t.Fatalf("running timezone = %q, want Asia/Tokyo", got)
 	}
 }
 
@@ -378,180 +207,216 @@ func TestBuildBrowserFingerprintExpected(t *testing.T) {
 		"--fingerprint-brand-version=144.0.7559.132",
 		"--fingerprint-platform=windows",
 		"--fingerprint-platform-version=10.0.0",
-		"--lang=ja-JP",
-		"--timezone=Asia/Tokyo",
-		"--fingerprint-hardware-concurrency=3",
-		"--fingerprint-device-memory=8",
-		"--fingerprint-color-depth=24",
-		"--fingerprint-touch-points=5",
-		"--window-size=1111,777",
+		"--lang=en-US",
+		"--timezone=America/New_York",
+		"--window-size=1280,720",
+		"--force-device-scale-factor=1.5",
+		"--fingerprint-hardware-concurrency=8",
 		"--disable-non-proxied-udp",
-		"--disable-spoofing=font,gpu",
-		"--fingerprint-do-not-track=1",
-		"--fingerprint-media-devices=2",
-		"--fingerprinting-canvas-image-data-noise",
-		"--fingerprint-audio-noise=1",
-		"--fingerprinting-client-rects-noise",
-		"--fingerprint-fonts=Arial,Calibri",
-		"--fingerprint-webgl-vendor=Intel Inc.",
-		"--fingerprint-webgl-renderer=Intel Iris OpenGL Engine",
+		"--fingerprint-webrtc-udp=direct",
+		"--fingerprint-gpu-host",
 	})
-
-	if expected.Language != "ja-JP" {
-		t.Fatalf("language = %q", expected.Language)
+	if expected.Seed != "12345" || expected.Brand != "Chrome" || expected.Platform != "windows" {
+		t.Fatalf("unexpected identity fields: %+v", expected)
 	}
-	if expected.AcceptLanguage != "ja-JP,ja" {
-		t.Fatalf("acceptLanguage = %q", expected.AcceptLanguage)
+	if expected.Language != "en-US" || expected.AcceptLanguage != "en-US,en" || expected.Timezone != "America/New_York" {
+		t.Fatalf("unexpected locale fields: %+v", expected)
 	}
-	if expected.Timezone != "Asia/Tokyo" {
-		t.Fatalf("timezone = %q", expected.Timezone)
+	if expected.DeviceScaleFactor != "1.5" || expected.WebRTCUDPMode != "direct" || !expected.GPUHost {
+		t.Fatalf("unexpected new expected fields: %+v", expected)
 	}
-	if expected.HardwareConcurrency != "3" {
-		t.Fatalf("hardwareConcurrency = %q", expected.HardwareConcurrency)
-	}
-	if expected.WindowSize != "1111,777" {
-		t.Fatalf("windowSize = %q", expected.WindowSize)
-	}
-	if expected.DeviceMemory != "" || expected.ColorDepth != "" || expected.TouchPoints != "" {
-		t.Fatalf("hardware details = %q / %q / %q", expected.DeviceMemory, expected.ColorDepth, expected.TouchPoints)
-	}
-	if expected.Brand != "Chrome" || expected.Platform != "windows" {
-		t.Fatalf("identity = %q / %q", expected.Brand, expected.Platform)
-	}
-	if expected.BrandVersion != "144.0.7559.132" || expected.PlatformVersion != "10.0.0" {
-		t.Fatalf("identity versions = %q / %q", expected.BrandVersion, expected.PlatformVersion)
-	}
-	if expected.Seed != "12345" {
-		t.Fatalf("seed = %q", expected.Seed)
-	}
-	if expected.WebRTCPolicy != "disable_non_proxied_udp" {
-		t.Fatalf("webrtcPolicy = %q", expected.WebRTCPolicy)
-	}
-	if expected.DisableSpoofing != "font,gpu" {
-		t.Fatalf("disableSpoofing = %q", expected.DisableSpoofing)
-	}
-	if expected.DoNotTrack != "" || expected.MediaDevices != "" {
-		t.Fatalf("privacy/media = %q / %q", expected.DoNotTrack, expected.MediaDevices)
-	}
-	if expected.CanvasNoise != "1" || expected.AudioNoise != "" || expected.ClientRectsNoise != "1" {
-		t.Fatalf("noise = %q / %q / %q", expected.CanvasNoise, expected.AudioNoise, expected.ClientRectsNoise)
-	}
-	if expected.FontList != "" {
-		t.Fatalf("fontList = %q", expected.FontList)
-	}
-	if expected.WebGLVendor != "" || expected.WebGLRenderer != "" {
-		t.Fatalf("webgl = %q / %q", expected.WebGLVendor, expected.WebGLRenderer)
+	if expected.WebRTCPolicy != "" {
+		t.Fatalf("WebRTCPolicy = %q, want empty when overridden by --fingerprint-webrtc-udp=direct", expected.WebRTCPolicy)
 	}
 }
 
-func TestBuildBrowserFingerprintExpectedNoiseSwitchDisabledValues(t *testing.T) {
-	expected := buildBrowserFingerprintExpected([]string{
+func TestBuildBrowserFingerprintExpectedNoiseSwitches(t *testing.T) {
+	disabled := buildBrowserFingerprintExpected([]string{
 		"--fingerprinting-canvas-image-data-noise=0",
 		"--fingerprint-client-rects-noise=false",
 	})
-
-	if expected.CanvasNoise != "" {
-		t.Fatalf("canvasNoise = %q, want empty for disabled flag", expected.CanvasNoise)
+	if disabled.CanvasNoise != "" || disabled.ClientRectsNoise != "" {
+		t.Fatalf("expected disabled switches empty: %+v", disabled)
 	}
-	if expected.ClientRectsNoise != "" {
-		t.Fatalf("clientRectsNoise = %q, want empty for disabled legacy flag", expected.ClientRectsNoise)
-	}
-}
 
-func TestBuildBrowserFingerprintExpectedNoiseSwitchEnabledValues(t *testing.T) {
-	expected := buildBrowserFingerprintExpected([]string{
+	enabled := buildBrowserFingerprintExpected([]string{
 		"--fingerprinting-canvas-image-data-noise=yes",
 		"--fingerprint-client-rects-noise=on",
 	})
-
-	if expected.CanvasNoise != "1" {
-		t.Fatalf("canvasNoise = %q, want 1", expected.CanvasNoise)
+	if enabled.CanvasNoise != "1" || enabled.ClientRectsNoise != "1" {
+		t.Fatalf("expected enabled switches = 1: %+v", enabled)
 	}
-	if expected.ClientRectsNoise != "1" {
-		t.Fatalf("clientRectsNoise = %q, want 1", expected.ClientRectsNoise)
-	}
-}
 
-func TestBuildBrowserFingerprintExpectedNoiseSwitchUsesLatestEquivalentArg(t *testing.T) {
-	expected := buildBrowserFingerprintExpected([]string{
+	latest := buildBrowserFingerprintExpected([]string{
 		"--fingerprinting-canvas-image-data-noise",
 		"--fingerprint-canvas-noise=0",
 		"--fingerprint-client-rects-noise=0",
 		"--fingerprinting-client-rects-noise",
 	})
-
-	if expected.CanvasNoise != "" {
-		t.Fatalf("canvasNoise = %q, want latest disabled value", expected.CanvasNoise)
-	}
-	if expected.ClientRectsNoise != "1" {
-		t.Fatalf("clientRectsNoise = %q, want latest enabled flag", expected.ClientRectsNoise)
+	if latest.CanvasNoise != "" || latest.ClientRectsNoise != "1" {
+		t.Fatalf("unexpected latest switch precedence: %+v", latest)
 	}
 }
 
-func TestFingerprintCheckPageContainsUpgradedSelfCheckProbesAndForceWebRTCFlag(t *testing.T) {
-	expectedForced := buildBrowserFingerprintExpected([]string{"--force-webrtc-ip-handling-policy=default_public_interface_only"})
-	if expectedForced.WebRTCPolicy != "default_public_interface_only" {
-		t.Fatalf("forced WebRTCPolicy = %q, want default_public_interface_only", expectedForced.WebRTCPolicy)
+func TestFingerprintCheckCustomURLInSettingsValidation(t *testing.T) {
+	app := NewApp(t.TempDir())
+	app.config = config.DefaultConfig()
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+
+	s := app.GetBrowserSettings()
+	s.FingerprintCheckURL = "file:///evil/check.html"
+	if err := app.SaveBrowserSettings(s); err == nil {
+		t.Fatalf("expected SaveBrowserSettings to reject file:// check URL")
 	}
 
-	app := NewApp(t.TempDir())
-	app.browserMgr = browser.NewManager(nil, app.appRoot)
-	app.browserMgr.Profiles["p-upgrade"] = &browser.Profile{
-		ProfileId:       "p-upgrade",
-		FingerprintArgs: []string{"--lang=en-US", "--timezone=America/New_York"},
+	s.FingerprintCheckURL = "https://check.example.com/app/"
+	if err := app.SaveBrowserSettings(s); err != nil {
+		t.Fatalf("SaveBrowserSettings(https) error = %v", err)
 	}
-	pageURL, err := app.ensureFingerprintCheckPageURL("p-upgrade")
-	if err != nil {
-		t.Fatalf("ensureFingerprintCheckPageURL error = %v", err)
-	}
-	parsed, err := url.Parse(pageURL)
-	if err != nil {
-		t.Fatalf("url.Parse error = %v", err)
-	}
-	pagePath := parsed.Path
-	if runtime.GOOS == "windows" && len(pagePath) >= 3 && pagePath[0] == '/' && pagePath[2] == ':' {
-		pagePath = strings.TrimPrefix(pagePath, "/")
-	}
-	content, err := os.ReadFile(filepath.FromSlash(pagePath))
-	if err != nil {
-		t.Fatalf("read page error = %v", err)
-	}
-	text := string(content)
-	for _, want := range []string{
-		"stun.cloudflare.com",
-		"WebRTC Public IP (STUN)",
-		"collectSpeechVoices",
-		"Host FOD Fonts",
-		"Canvas measureText",
-		"getHighEntropyValues",
-		"WebGPU Adapter",
-		"Worker Consistency",
-		"Exit IP vs Timezone",
-	} {
-		if !strings.Contains(text, want) {
-			t.Fatalf("upgraded fingerprint page missing %q", want)
-		}
+	if got := app.resolvedFingerprintCheckURL(); got != "https://check.example.com/app/" {
+		t.Fatalf("resolvedFingerprintCheckURL = %q", got)
 	}
 }
 
-func TestFingerprintCheckProxyDescriptorRecognizesChainScheme(t *testing.T) {
-	proxyType, host, port, summary, hasAuth, direct := fingerprintCheckProxyDescriptor("chain://hop-1,hop-2")
-	if proxyType != "chain" || host != "" || port != "" || summary != "Chain Proxy" || hasAuth || direct {
-		t.Fatalf("chain:// descriptor = (%q, %q, %q, %q, %v, %v)", proxyType, host, port, summary, hasAuth, direct)
-	}
-
-	legacyType, _, _, legacySummary, _, _ := fingerprintCheckProxyDescriptor("chain+socks5://legacy")
-	if legacyType == "chain" && legacySummary == "Chain Proxy" {
-		t.Fatalf("obsolete chain+ prefix should no longer match chain:// rule")
-	}
-
+func TestFingerprintCheckContextProxyHealthTTLAndStrictISOCode(t *testing.T) {
 	app := NewApp(t.TempDir())
-	ctx := app.buildFingerprintCheckProxyContext(&BrowserProfile{
-		ProfileId:   "p-chain",
-		ProxyId:     "proxy-chain",
-		ProxyConfig: "chain://hop-1,hop-2",
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+
+	staleBytes, _ := json.Marshal(ProxyIPHealthResult{
+		ProxyId:   "proxy-stale",
+		Ok:        true,
+		Country:   "US",
+		UpdatedAt: time.Now().UTC().Add(-45 * time.Minute).Format(time.RFC3339),
+		RawData:   map[string]interface{}{"country_code": "US", "timezone": "America/New_York"},
 	})
-	if !ctx.Configured || ctx.Direct || ctx.Type != "chain" || ctx.Summary != "Chain Proxy" {
-		t.Fatalf("buildFingerprintCheckProxyContext(chain://) = %+v", ctx)
+	invalidISOBytes, _ := json.Marshal(ProxyIPHealthResult{
+		ProxyId:   "proxy-non-iso",
+		Ok:        true,
+		Country:   "Atlantis",
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		RawData:   map[string]interface{}{"country_code": "123", "timezone": "America/New_York"},
+	})
+	proxies := []BrowserProxy{
+		{ProxyId: "proxy-stale", ProxyName: "Stale US", ProxyConfig: "socks5://1.2.3.4:1080", LastIPHealthJSON: string(staleBytes)},
+		{ProxyId: "proxy-non-iso", ProxyName: "Bad ISO", ProxyConfig: "socks5://1.2.3.4:1080", LastIPHealthJSON: string(invalidISOBytes)},
+	}
+
+	staleCtx := app.buildFingerprintCheckContext("p-stale", nil, &BrowserProfile{ProfileId: "p-stale", ProxyId: "proxy-stale"}, proxies, fingerprintCheckRuntimeProxy{})
+	if staleCtx.Proxy.ExpectedCountry != "" || staleCtx.Proxy.ExpectedTimezone != "" {
+		t.Fatalf("expected stale health (>30min) to be ignored, got %+v", staleCtx.Proxy)
+	}
+
+	nonISOCtx := app.buildFingerprintCheckContext("p-bad", nil, &BrowserProfile{ProfileId: "p-bad", ProxyId: "proxy-non-iso"}, proxies, fingerprintCheckRuntimeProxy{})
+	if nonISOCtx.Proxy.ExpectedCountry != "" {
+		t.Fatalf("expected non-2-letter ISO country to be filtered out, got %q", nonISOCtx.Proxy.ExpectedCountry)
+	}
+	if nonISOCtx.Proxy.ExpectedTimezone != "America/New_York" {
+		t.Fatalf("expected fresh valid timezone to be kept, got %q", nonISOCtx.Proxy.ExpectedTimezone)
+	}
+}
+
+func TestFingerprintCheckContextHotOpenPrefersRunningBrowserBinary(t *testing.T) {
+	appRoot := t.TempDir()
+	aliasDir := filepath.Join(appRoot, "chrome", "aliasmode-160")
+	fpDir := filepath.Join(appRoot, "chrome", "fp-148")
+	if err := os.MkdirAll(aliasDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(fpDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	aliasBin := filepath.Join(aliasDir, "chrome.exe")
+	fpBin := filepath.Join(fpDir, "chrome.exe")
+	if err := os.WriteFile(aliasBin, []byte("alias"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fpBin, []byte("fp"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.DefaultConfig()
+	cfg.Browser.Cores = []config.BrowserCore{
+		{CoreId: "core-alias", CoreName: "Aliasmode 160", CorePath: aliasDir, EngineType: browser.CoreEngineAliasmodeChromium},
+		{CoreId: "core-fp", CoreName: "FP 148", CorePath: fpDir, EngineType: browser.CoreEngineFingerprintChromium, IsDefault: true},
+	}
+	app := NewApp(appRoot)
+	app.config = cfg
+	app.browserMgr = browser.NewManager(cfg, app.appRoot)
+	app.runningBrowserBinaries["prof-hot"] = aliasBin
+
+	// Profile config was edited to core-fp while the live process is still running core-alias.
+	profile := &BrowserProfile{
+		ProfileId: "prof-hot",
+		CoreId:    "core-fp",
+		Running:   true,
+	}
+	args := []string{
+		"--fingerprint=777",
+		"--fingerprint-brand=Chrome",
+		"--fingerprint-locale=en-US",
+		"--fingerprint-timezone=America/New_York",
+	}
+	ctx := app.buildFingerprintCheckContext(profile.ProfileId, args, profile, nil, fingerprintCheckRuntimeProxy{})
+	if ctx.EngineType != browser.CoreEngineAliasmodeChromium {
+		t.Fatalf("hot-open EngineType = %q, want %q from runningBrowserBinaries", ctx.EngineType, browser.CoreEngineAliasmodeChromium)
+	}
+	if ctx.Expected.Brand != "" {
+		t.Fatalf("aliasmode expected.Brand should be cleared, got %q", ctx.Expected.Brand)
+	}
+	if ctx.Expected.Language != "en-US" || ctx.Expected.Timezone != "America/New_York" {
+		t.Fatalf("unexpected aliasmode expected locale/tz: %+v", ctx.Expected)
+	}
+}
+
+func TestBuildBrowserFingerprintExpectedForEngineAndNonEmptyPrecedence(t *testing.T) {
+	args := []string{
+		"--fingerprint=4242",
+		"--fingerprint-brand=Chrome",
+		"--fingerprint-platform=windows",
+		"--fingerprint-hardware-concurrency=8",
+		"--lang=en-US",
+		"--fingerprint-locale=",
+		"--timezone=America/New_York",
+		"--fingerprint-timezone=",
+		"--disable-non-proxied-udp",
+		"--fingerprint-webrtc-udp=direct",
+		"--window-size=1280,720",
+	}
+
+	aliasExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineAliasmodeChromium)
+	if aliasExp.Language != "en-US" || aliasExp.Timezone != "America/New_York" {
+		t.Fatalf("aliasmode non-empty precedence failed: %+v", aliasExp)
+	}
+	if aliasExp.Brand != "" || aliasExp.Platform != "" || aliasExp.HardwareConcurrency != "" {
+		t.Fatalf("aliasmode should omit adryfish-only fields: %+v", aliasExp)
+	}
+	if aliasExp.WebRTCUDPMode != "direct" || aliasExp.WebRTCPolicy != "" {
+		t.Fatalf("aliasmode udp=direct should clear webrtcPolicy: %+v", aliasExp)
+	}
+
+	fpExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineFingerprintChromium)
+	if fpExp.Brand != "Chrome" || fpExp.Platform != "windows" || fpExp.HardwareConcurrency != "8" {
+		t.Fatalf("fp148 should keep adryfish fields: %+v", fpExp)
+	}
+	if fpExp.WebRTCUDPMode != "" || fpExp.WebRTCPolicy != "disable_non_proxied_udp" {
+		t.Fatalf("fp148 must ignore --fingerprint-webrtc-udp=direct and preserve disable_non_proxied_udp: %+v", fpExp)
+	}
+
+	vanillaExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineVanillaChromium)
+	if vanillaExp.Seed != "" || vanillaExp.Timezone != "" || vanillaExp.Brand != "" || vanillaExp.WebRTCUDPMode != "" {
+		t.Fatalf("vanilla should strip spoofing expected fields: %+v", vanillaExp)
+	}
+	if vanillaExp.Language != "en-US" || vanillaExp.WebRTCPolicy != "disable_non_proxied_udp" || vanillaExp.WindowSize != "1280,720" {
+		t.Fatalf("vanilla should preserve standard expected fields: %+v", vanillaExp)
+	}
+
+	// Aliasmode: --fingerprint-webrtc-udp=block overridden by a non-disable_non_proxied_udp policy clears WebRTCUDPMode.
+	aliasOverriddenBlock := buildBrowserFingerprintExpectedForEngine([]string{
+		"--fingerprint-webrtc-udp=block",
+		"--force-webrtc-ip-handling-policy=default_public_interface_only",
+	}, browser.CoreEngineAliasmodeChromium)
+	if aliasOverriddenBlock.WebRTCUDPMode != "" || aliasOverriddenBlock.WebRTCPolicy != "default_public_interface_only" {
+		t.Fatalf("expected WebRTCUDPMode cleared when policy overridden, got %+v", aliasOverriddenBlock)
 	}
 }

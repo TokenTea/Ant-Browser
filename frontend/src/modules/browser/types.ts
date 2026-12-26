@@ -229,6 +229,8 @@ export interface BrowserSettings {
   maxConcurrentInstances: number
   /** 全局自定义桥接 DNS；留空则使用节点/订阅 DNS。每行一个地址或整段 dns: YAML */
   bridgeCustomDns: string
+  /** 可选覆盖默认在线环境体检页地址（留空使用默认官方检测站 https://fingerprint.horizon2nd.com/，支持 HTTP 请求头回显） */
+  fingerprintCheckUrl?: string
 }
 
 export interface ProxyCheckTarget {

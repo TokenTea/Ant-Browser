@@ -270,11 +270,141 @@ func buildBrowserFingerprintLaunchPlanForHost(profileId string, rawArgs []string
 	disableSpoofingValues := make([]string, 0, 5)
 	convertedDisableGPU := false
 	latestNoiseArgIndexes := latestFingerprintNoiseArgIndexes(args)
+	winningLangIdx := latestNonEmptyArgIndexOfAny(args, browserLangArg, browserAliasmodeLocaleArg)
+	winningTzIdx := latestArgIndexOfAny(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
 
 	for index, arg := range args {
 		key := browserFingerprintArgKey(arg)
 		if key == "" {
 			plan.launchArgs = append(plan.launchArgs, arg)
+			continue
+		}
+		if key == "--fingerprint-webrtc-udp" || strings.HasPrefix(key, "--aliasmode-") {
+			label := "WebRTC UDP"
+			if strings.HasPrefix(key, "--aliasmode-") {
+				label = key
+			}
+			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+				Capability: label,
+				Status:     "unsupported_by_driver",
+				InputArg:   arg,
+				Action:     "驱动忽略",
+				Note:       "fingerprint-chromium 不识别 Aliasmode 专用参数，切核运行时自动清理",
+			})
+			continue
+		}
+		if key == browserLangArg || key == browserAliasmodeLocaleArg {
+			val := browserArgValue([]string{arg}, key)
+			if val == "" {
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "语言",
+					Status:     "disabled",
+					InputArg:   arg,
+					Action:     "运行时移除",
+					Note:       "空的语言参数不传递给 fingerprint-chromium",
+				})
+				continue
+			}
+			if index != winningLangIdx {
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "语言",
+					Status:     "overridden",
+					InputArg:   arg,
+					Action:     "被后续配置覆盖",
+					Note:       "存在后续非空语言配置，本项不进入运行参数",
+				})
+				continue
+			}
+			if key == browserAliasmodeLocaleArg {
+				runtimeArg := browserLangArg + "=" + val
+				plan.launchArgs = append(plan.launchArgs, runtimeArg)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "语言",
+					Status:     "converted",
+					InputArg:   arg,
+					RuntimeArg: runtimeArg,
+					Action:     "转换",
+					Note:       "切核兼容：将 Aliasmode --fingerprint-locale 转换为标准 --lang 参数",
+				})
+				continue
+			}
+			plan.launchArgs = append(plan.launchArgs, arg)
+			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+				Capability: "语言",
+				Status:     "kept",
+				InputArg:   arg,
+				RuntimeArg: arg,
+				Action:     "保留",
+				Note:       "当前版本策略下作为稳定参数传递给内核",
+			})
+			continue
+		}
+		if key == browserTimezoneArg || key == browserAliasmodeTimezoneArg {
+			val := browserArgValue([]string{arg}, key)
+			if index != winningTzIdx {
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "时区",
+					Status:     "overridden",
+					InputArg:   arg,
+					Action:     "被后续配置覆盖",
+					Note:       "存在后续时区配置，本项不进入运行参数",
+				})
+				continue
+			}
+			if val == "" || strings.EqualFold(val, "system") || strings.EqualFold(val, "local") {
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "时区",
+					Status:     "disabled",
+					InputArg:   arg,
+					Action:     "运行时移除",
+					Note:       "跟随系统时区或空值不传递给 fingerprint-chromium",
+				})
+				continue
+			}
+			if key == browserAliasmodeTimezoneArg {
+				runtimeArg := browserTimezoneArg + "=" + val
+				plan.launchArgs = append(plan.launchArgs, runtimeArg)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "时区",
+					Status:     "converted",
+					InputArg:   arg,
+					RuntimeArg: runtimeArg,
+					Action:     "转换",
+					Note:       "切核兼容：将 Aliasmode --fingerprint-timezone 转换为 --timezone 参数",
+				})
+				continue
+			}
+			plan.launchArgs = append(plan.launchArgs, arg)
+			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+				Capability: "时区",
+				Status:     "kept",
+				InputArg:   arg,
+				RuntimeArg: arg,
+				Action:     "保留",
+				Note:       "当前版本策略下作为稳定参数传递给内核",
+			})
+			continue
+		}
+		if key == "--fingerprint-gpu-host" {
+			if chrome144Plus {
+				convertedDisableGPU = true
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "GPU 透传",
+					Status:     "converted",
+					InputArg:   arg,
+					RuntimeArg: "--disable-spoofing=gpu",
+					Action:     "转换",
+					Note:       "切核兼容：将 Aliasmode --fingerprint-gpu-host 转换为 --disable-spoofing=gpu",
+				})
+				continue
+			}
+			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+				Capability: "GPU 透传",
+				Status:     "unsupported_by_driver",
+				InputArg:   arg,
+				Action:     "驱动忽略",
+				Note:       "旧版 fingerprint-chromium 不识别 Aliasmode 专用 --fingerprint-gpu-host 参数，已在运行时移除",
+			})
 			continue
 		}
 		if chrome144Plus {

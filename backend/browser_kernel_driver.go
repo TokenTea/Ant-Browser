@@ -211,7 +211,6 @@ func (aliasmodeChromiumDriver) BuildFingerprintPlan(input browserKernelDriverLau
 	}
 
 	winningTzIdx := latestArgIndexOfAny(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
-	explicitWebRTCUDP := strings.TrimSpace(browserArgValue(args, "--fingerprint-webrtc-udp")) != ""
 	for index, arg := range args {
 		key := browserFingerprintArgKey(arg)
 		if key == "" {
@@ -302,59 +301,103 @@ func (aliasmodeChromiumDriver) BuildFingerprintPlan(input browserKernelDriverLau
 			})
 			continue
 		case "--fingerprint-webrtc-udp":
-			val := browserArgValue([]string{arg}, key)
-			if val == "" {
+			val := strings.ToLower(strings.TrimSpace(browserArgValue([]string{arg}, key)))
+			switch val {
+			case "":
 				removeArgKey("--fingerprint-webrtc-udp")
 				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
 					Capability: "WebRTC UDP",
 					Status:     "disabled",
 					InputArg:   arg,
 					Action:     "运行时移除",
-					Note:       "空的 --fingerprint-webrtc-udp 参数不向 aliasmode-chromium 传递",
+					Note:       "省略 --fingerprint-webrtc-udp 即由内核自动经 SOCKS5 代理转发 UDP，不支持 UDP 时自动拦截",
 				})
-				continue
+			case "proxy":
+				removeArgKey("--fingerprint-webrtc-udp")
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "WebRTC UDP",
+					Status:     "converted",
+					InputArg:   arg,
+					RuntimeArg: "",
+					Action:     "运行时移除（兼容转换）",
+					Note:       "Aliasmode 内核不识别 proxy；省略开关即自动经 SOCKS5 代理转发 UDP，不支持 UDP 时自动拦截不泄漏",
+				})
+			case "allow":
+				// Allowing direct UDP conflicts with an earlier disable_non_proxied_udp policy; last flag wins.
+				removeArgKey("--force-webrtc-ip-handling-policy")
+				runtimeArg := "--fingerprint-webrtc-udp=direct"
+				upsertArg(runtimeArg)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "WebRTC UDP",
+					Status:     "converted",
+					InputArg:   arg,
+					RuntimeArg: runtimeArg,
+					Action:     "转换",
+					Note:       "Aliasmode 内核不识别 allow，已转换为 direct（允许宿主机直连 UDP）并移除冲突的非代理 UDP 阻断策略",
+				})
+			case "direct":
+				// Direct UDP conflicts with an earlier --force-webrtc-ip-handling-policy; last flag wins.
+				removeArgKey("--force-webrtc-ip-handling-policy")
+				runtimeArg := "--fingerprint-webrtc-udp=direct"
+				upsertArg(runtimeArg)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "WebRTC UDP",
+					Status:     "kept",
+					InputArg:   arg,
+					RuntimeArg: runtimeArg,
+					Action:     "保留",
+					Note:       "aliasmode-chromium 原生 WebRTC UDP 直连开关（已移除冲突的非代理 UDP 阻断策略）",
+				})
+			case "block":
+				runtimeArg := "--fingerprint-webrtc-udp=block"
+				upsertArg(runtimeArg)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "WebRTC UDP",
+					Status:     "kept",
+					InputArg:   arg,
+					RuntimeArg: runtimeArg,
+					Action:     "保留",
+					Note:       "aliasmode-chromium 原生 WebRTC UDP 策略开关",
+				})
+			default:
+				removeArgKey("--fingerprint-webrtc-udp")
+				warning := fmt.Sprintf("aliasmode-chromium 不识别 --fingerprint-webrtc-udp=%s（仅支持 direct / block 或省略自动走代理），已在运行时移除", val)
+				plan.warnings = append(plan.warnings, warning)
+				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
+					Capability: "WebRTC UDP",
+					Status:     "disabled",
+					InputArg:   arg,
+					Action:     "运行时移除（非法值）",
+					Note:       warning,
+				})
 			}
-			upsertArg(arg)
-			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
-				Capability: "WebRTC UDP",
-				Status:     "kept",
-				InputArg:   arg,
-				RuntimeArg: arg,
-				Action:     "保留",
-				Note:       "aliasmode-chromium 原生 WebRTC UDP 策略开关",
-			})
 			continue
 		case "--disable-non-proxied-udp":
-			fallbackPolicy := "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
-			upsertArg(fallbackPolicy)
-			runtimeArg := fallbackPolicy
-			note := "保留标准 WebRTC IP 策略兜底；显式 --fingerprint-webrtc-udp 优先不覆盖"
-			if !explicitWebRTCUDP {
-				runtimeArg = "--fingerprint-webrtc-udp=block"
-				upsertArg(runtimeArg)
-				note = "转换为 --fingerprint-webrtc-udp=block，并保留标准 WebRTC IP 策略兜底"
+			if idx, exists := emittedIndex["--fingerprint-webrtc-udp"]; exists && strings.EqualFold(plan.launchArgs[idx], "--fingerprint-webrtc-udp=direct") {
+				removeArgKey("--fingerprint-webrtc-udp")
 			}
+			runtimeArg := "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+			upsertArg(runtimeArg)
 			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
 				Capability: "WebRTC",
 				Status:     "converted",
 				InputArg:   arg,
 				RuntimeArg: runtimeArg,
 				Action:     "转换",
-				Note:       note,
+				Note:       "保留标准 WebRTC IP 策略；不强行注入 --fingerprint-webrtc-udp=block，交由内核在 SOCKS5 支持 UDP 时自动转发、不支持时自动拦截",
 			})
 			continue
 		case "--webrtc-ip-handling-policy":
 			val := browserArgValue([]string{arg}, key)
 			if val != "" {
-				runtimeArg := "--force-webrtc-ip-handling-policy=" + val
-				upsertArg(runtimeArg)
-				if !explicitWebRTCUDP {
-					if strings.EqualFold(val, "disable_non_proxied_udp") {
-						upsertArg("--fingerprint-webrtc-udp=block")
-					} else {
+				if idx, exists := emittedIndex["--fingerprint-webrtc-udp"]; exists {
+					existingUDP := strings.ToLower(strings.TrimSpace(plan.launchArgs[idx]))
+					if existingUDP == "--fingerprint-webrtc-udp=direct" || !strings.EqualFold(val, "disable_non_proxied_udp") {
 						removeArgKey("--fingerprint-webrtc-udp")
 					}
 				}
+				runtimeArg := "--force-webrtc-ip-handling-policy=" + val
+				upsertArg(runtimeArg)
 				plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
 					Capability: "WebRTC 策略",
 					Status:     "converted",
@@ -367,14 +410,15 @@ func (aliasmodeChromiumDriver) BuildFingerprintPlan(input browserKernelDriverLau
 			}
 		case "--force-webrtc-ip-handling-policy":
 			val := browserArgValue([]string{arg}, key)
-			upsertArg(arg)
-			if !explicitWebRTCUDP {
-				if strings.EqualFold(val, "disable_non_proxied_udp") {
-					upsertArg("--fingerprint-webrtc-udp=block")
-				} else if val != "" {
-					removeArgKey("--fingerprint-webrtc-udp")
+			if val != "" {
+				if idx, exists := emittedIndex["--fingerprint-webrtc-udp"]; exists {
+					existingUDP := strings.ToLower(strings.TrimSpace(plan.launchArgs[idx]))
+					if existingUDP == "--fingerprint-webrtc-udp=direct" || !strings.EqualFold(val, "disable_non_proxied_udp") {
+						removeArgKey("--fingerprint-webrtc-udp")
+					}
 				}
 			}
+			upsertArg(arg)
 			plan.rows = append(plan.rows, BrowserFingerprintCapabilityRow{
 				Capability: "WebRTC 策略",
 				Status:     "kept",
@@ -847,6 +891,18 @@ func latestArgIndexOfAny(args []string, keys ...string) int {
 		key := browserFingerprintArgKey(args[i])
 		for _, want := range keys {
 			if key == want {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func latestNonEmptyArgIndexOfAny(args []string, keys ...string) int {
+	for i := len(args) - 1; i >= 0; i-- {
+		key := browserFingerprintArgKey(args[i])
+		for _, want := range keys {
+			if key == want && browserArgValue([]string{args[i]}, key) != "" {
 				return i
 			}
 		}

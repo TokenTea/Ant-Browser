@@ -66,6 +66,12 @@ frontend/dist_stub/
 frontend/.vite/
 frontend/package.json.md5
 
+# Check app deps/online dist (offline singlefile is embedded in Go backend)
+check-app/node_modules/
+check-app/dist/
+.wrangler/
+check-app/.wrangler/
+
 # Python cache
 __pycache__/
 *.pyc

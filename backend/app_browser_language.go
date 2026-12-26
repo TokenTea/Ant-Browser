@@ -39,6 +39,13 @@ func normalizeBrowserLanguageArgs(args []string) []string {
 }
 
 func resolveBrowserWebRTCPolicyFromArgs(args []string) string {
+	return resolveBrowserWebRTCPolicyForEngine(args, "")
+}
+
+func resolveBrowserWebRTCPolicyForEngine(args []string, engineType string) string {
+	normalizedEngine := browser.NormalizeCoreEngineType(engineType)
+	allowAliasmodeUDPFlag := strings.TrimSpace(engineType) == "" || normalizedEngine == browser.CoreEngineAliasmodeChromium
+
 	policy := ""
 	for _, raw := range args {
 		trimmed := strings.TrimSpace(raw)
@@ -57,7 +64,7 @@ func resolveBrowserWebRTCPolicyFromArgs(args []string) string {
 			if val := strings.TrimSpace(trimmed[len("--force-webrtc-ip-handling-policy="):]); val != "" {
 				policy = val
 			}
-		case strings.HasPrefix(lower, "--fingerprint-webrtc-udp="):
+		case allowAliasmodeUDPFlag && strings.HasPrefix(lower, "--fingerprint-webrtc-udp="):
 			val := strings.ToLower(strings.TrimSpace(trimmed[len("--fingerprint-webrtc-udp="):]))
 			switch val {
 			case "block":
@@ -73,10 +80,14 @@ func resolveBrowserWebRTCPolicyFromArgs(args []string) string {
 }
 
 func writeBrowserLanguagePreferences(userDataDir string, args []string) error {
+	return writeBrowserLanguagePreferencesForEngine(userDataDir, args, "")
+}
+
+func writeBrowserLanguagePreferencesForEngine(userDataDir string, args []string, engineType string) error {
 	lang := browserLastNonEmptyArgValue(args, browserLangArg, browserAliasmodeLocaleArg)
 	acceptLang := browserLastNonEmptyArgValue(args, browserAcceptLangArg)
-	timezone := browserLastArgValue(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
-	webrtcPolicy := resolveBrowserWebRTCPolicyFromArgs(args)
+	timezone := browserLastNonEmptyArgValue(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
+	webrtcPolicy := resolveBrowserWebRTCPolicyForEngine(args, engineType)
 	if acceptLang == "" && lang != "" {
 		acceptLang = buildAcceptLanguage(lang)
 	}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ExternalLink, Globe, Play, RotateCcw, Square } from 'lucide-react'
+import { ExternalLink, Globe, Play, RotateCcw, Shield, ShieldCheck, Square } from 'lucide-react'
 import { Badge, Button, Card, Input, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger, toast } from '../../../shared/components'
 import { formatLocalDateTime } from '../../../shared/utils/format'
 import type { BrowserCore, BrowserProfile, BrowserProxy } from '../types'
@@ -10,6 +10,8 @@ import {
   fetchBrowserCores,
   fetchBrowserProfiles,
   fetchBrowserProxies,
+  openBrowserFingerprintCheck,
+  openBrowserFingerprintCheckOffline,
   openBrowserUrl,
   restartBrowserInstance,
   startBrowserInstance,
@@ -46,7 +48,7 @@ export function BrowserDetailPage() {
   const [loadError, setLoadError] = useState('')
   const [targetUrl, setTargetUrl] = useState('https://example.com')
   const [activeTab, setActiveTab] = useState<TabKey>('overview')
-  const [pendingAction, setPendingAction] = useState<'starting' | 'stopping' | 'restarting' | null>(null)
+  const [pendingAction, setPendingAction] = useState<'starting' | 'stopping' | 'restarting' | 'check-online' | 'check-offline' | null>(null)
 
   const loadProfile = async (initial = false) => {
     if (initial) {
@@ -239,9 +241,37 @@ export function BrowserDetailPage() {
     }
   }
 
+  const handleOpenCheck = async (mode: 'online' | 'offline') => {
+    setPendingAction(mode === 'offline' ? 'check-offline' : 'check-online')
+    try {
+      if (mode === 'online') {
+        await warmupProfileProxyBeforeStart(profile)
+      }
+      const nextProfile = mode === 'offline'
+        ? await openBrowserFingerprintCheckOffline(profile.profileId)
+        : await openBrowserFingerprintCheck(profile.profileId)
+      if (nextProfile) {
+        setProfile(nextProfile)
+      }
+      toast.success(mode === 'offline' ? '已在目标浏览器打开本地离线隐私体检' : '已在目标浏览器打开环境体检页')
+    } catch (error: unknown) {
+      const feedback = resolveActionFeedback(error, mode === 'offline' ? '打开离线隐私体检失败' : '打开环境体检失败')
+      if (feedback.tone === 'warning') {
+        toast.warning(feedback.message)
+      } else {
+        toast.error(feedback.message)
+      }
+    } finally {
+      refreshProfileInBackground()
+      setPendingAction(null)
+    }
+  }
+
   const isStarting = pendingAction === 'starting'
   const isStopping = pendingAction === 'stopping'
   const isRestarting = pendingAction === 'restarting'
+  const isCheckingOnline = pendingAction === 'check-online'
+  const isCheckingOffline = pendingAction === 'check-offline'
   const isBusy = pendingAction !== null
   const runtimeStatus = resolveRuntimeStatus(profile.running, profile.lastError)
 
@@ -353,6 +383,15 @@ export function BrowserDetailPage() {
                 <Button size="sm" variant="ghost" onClick={handleRestart} loading={isRestarting} disabled={isBusy && !isRestarting}>
                   {!isRestarting && <RotateCcw className="w-4 h-4" />}
                   {isRestarting ? '重启中' : '重启'}
+                </Button>
+                <span className="w-px h-4 bg-[var(--color-border-muted)] mx-0.5" />
+                <Button size="sm" variant="secondary" onClick={() => { void handleOpenCheck('online') }} loading={isCheckingOnline} disabled={isBusy && !isCheckingOnline}>
+                  {!isCheckingOnline && <ShieldCheck className="w-4 h-4" />}
+                  环境体检
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => { void handleOpenCheck('offline') }} loading={isCheckingOffline} disabled={isBusy && !isCheckingOffline}>
+                  {!isCheckingOffline && <Shield className="w-4 h-4" />}
+                  离线隐私体检
                 </Button>
               </div>
             </Card>

@@ -37,6 +37,28 @@ func TestReplaceBookmarkURLUpdatesExistingBookmark(t *testing.T) {
 	}
 }
 
+func TestReplaceBookmarkURLMatchingUpdatesLegacyLocalFileURL(t *testing.T) {
+	userDataDir := t.TempDir()
+	oldFile := "file:///D:/Tools/AntBrowser/data/fingerprint-check/p1/index.html?profileId=p1"
+	newURL := "https://tokentea.github.io/Ant-Browser/check/"
+	if err := EnsureDefaultBookmarks(userDataDir, []config.BrowserBookmark{{Name: "指纹检测", URL: oldFile}}); err != nil {
+		t.Fatalf("EnsureDefaultBookmarks error = %v", err)
+	}
+	changed, err := ReplaceBookmarkURLMatching(userDataDir, newURL, func(candidate string) bool {
+		return strings.Contains(candidate, "/fingerprint-check/")
+	})
+	if err != nil || !changed {
+		t.Fatalf("ReplaceBookmarkURLMatching = (%v, %v), want (true, nil)", changed, err)
+	}
+	data, err := os.ReadFile(filepath.Join(userDataDir, "Default", "Bookmarks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), oldFile) || !strings.Contains(string(data), newURL) {
+		t.Fatalf("unexpected bookmarks content: %s", string(data))
+	}
+}
+
 func TestResolveChromeProfileDirRejectsExistingNonDefaultProfile(t *testing.T) {
 	userDataDir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(userDataDir, "Profile 1"), 0755); err != nil {

@@ -55,6 +55,7 @@ export function createDefaultBrowserSettings(): BrowserSettings {
     autoSyncDisplayScale: true,
     maxConcurrentInstances: 0,
     bridgeCustomDns: '',
+    fingerprintCheckUrl: '',
   }
 }
 

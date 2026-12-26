@@ -36,8 +36,8 @@ func TestAliasmodeDriverTranslatesStableFlagsAndIgnoresAdryfishArgs(t *testing.T
 	assertArgsContain(t, plan.launchArgs, "--fingerprint=424242")
 	assertArgsContain(t, plan.launchArgs, "--fingerprint-locale=en-US")
 	assertArgsContain(t, plan.launchArgs, "--fingerprint-timezone=America/New_York")
-	assertArgsContain(t, plan.launchArgs, "--fingerprint-webrtc-udp=block")
 	assertArgsContain(t, plan.launchArgs, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+	assertArgsDoNotContainKey(t, plan.launchArgs, "--fingerprint-webrtc-udp")
 	assertArgsContain(t, plan.launchArgs, "--fingerprint-gpu-host")
 	assertArgsContain(t, plan.launchArgs, "--window-size=1280,720")
 	assertArgsContain(t, plan.launchArgs, "--fingerprint-noise")
@@ -588,7 +588,7 @@ func TestAliasmodeDriverHardening(t *testing.T) {
 		assertArgsDoNotContainKey(t, plan.launchArgs, "--fingerprint-timezone")
 	}
 
-	// 4. Preserve explicit --fingerprint-webrtc-udp=proxy even when fallback WebRTC flags exist.
+	// 4. Legacy proxy is removed (automatic SOCKS5 UDP); allow converts to direct; block/direct kept; invalid stripped with warning.
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -615,17 +615,44 @@ func TestAliasmodeDriverHardening(t *testing.T) {
 				ProfileID: "prof-webrtc-proxy",
 				RawArgs:   tc.args,
 			})
-			assertArgsContain(t, plan.launchArgs, "--fingerprint-webrtc-udp=proxy")
-			if countArgsWithKey(plan.launchArgs, "--fingerprint-webrtc-udp") != 1 {
-				t.Fatalf("expected single --fingerprint-webrtc-udp, got %#v", plan.launchArgs)
-			}
+			assertArgsDoNotContainKey(t, plan.launchArgs, "--fingerprint-webrtc-udp")
+			assertArgsContain(t, plan.launchArgs, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+			assertRowsContainStatus(t, plan.rows, "WebRTC UDP", "converted")
 		})
 	}
 
-	// 5. Trailing empty --fingerprint-webrtc-udp= clears an earlier --fingerprint-webrtc-udp=proxy.
+	allowPlan := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "prof-webrtc-allow",
+		RawArgs:   []string{"--fingerprint-webrtc-udp=allow"},
+	})
+	assertArgsContain(t, allowPlan.launchArgs, "--fingerprint-webrtc-udp=direct")
+	assertRowsContainStatus(t, allowPlan.rows, "WebRTC UDP", "converted")
+
+	blockPlan := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "prof-webrtc-block",
+		RawArgs:   []string{"--fingerprint-webrtc-udp=BLOCK"},
+	})
+	assertArgsContain(t, blockPlan.launchArgs, "--fingerprint-webrtc-udp=block")
+
+	directPlan := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "prof-webrtc-direct",
+		RawArgs:   []string{"--fingerprint-webrtc-udp=DiReCt"},
+	})
+	assertArgsContain(t, directPlan.launchArgs, "--fingerprint-webrtc-udp=direct")
+
+	invalidPlan := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "prof-webrtc-invalid",
+		RawArgs:   []string{"--fingerprint-webrtc-udp=bogus"},
+	})
+	assertArgsDoNotContainKey(t, invalidPlan.launchArgs, "--fingerprint-webrtc-udp")
+	if len(invalidPlan.warnings) == 0 {
+		t.Fatalf("expected warning for invalid --fingerprint-webrtc-udp value")
+	}
+
+	// 5. Trailing empty --fingerprint-webrtc-udp= clears an earlier --fingerprint-webrtc-udp=block.
 	clearedWebRTC := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
 		ProfileID: "prof-webrtc-clear",
-		RawArgs:   []string{"--fingerprint-webrtc-udp=proxy", "--fingerprint-webrtc-udp="},
+		RawArgs:   []string{"--fingerprint-webrtc-udp=block", "--fingerprint-webrtc-udp="},
 	})
 	assertArgsDoNotContainKey(t, clearedWebRTC.launchArgs, "--fingerprint-webrtc-udp")
 }
@@ -662,4 +689,108 @@ func TestNormalizeAndWriteBrowserLanguageArgsWithAliasmodeLocale(t *testing.T) {
 	if intl["accept_languages"] != "ja-JP,ja" {
 		t.Fatalf("accept_languages = %#v, want ja-JP,ja", intl["accept_languages"])
 	}
+}
+
+func TestAliasmodeWebRTCDirectConflictAndFP148KernelSwitchCleanup(t *testing.T) {
+	aliasDriver := resolveBrowserKernelDriver(browser.CoreEngineAliasmodeChromium)
+	fpDriver := resolveBrowserKernelDriver(browser.CoreEngineFingerprintChromium)
+
+	// 1. Aliasmode: --disable-non-proxied-udp followed by --fingerprint-webrtc-udp=direct must NOT emit both.
+	directAfterDisable := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "p-conflict-1",
+		RawArgs:   []string{"--disable-non-proxied-udp", "--fingerprint-webrtc-udp=direct"},
+	})
+	assertArgsContain(t, directAfterDisable.launchArgs, "--fingerprint-webrtc-udp=direct")
+	assertArgsDoNotContainKey(t, directAfterDisable.launchArgs, "--force-webrtc-ip-handling-policy")
+
+	// 2. Aliasmode: --fingerprint-webrtc-udp=direct followed by --disable-non-proxied-udp keeps only disable_non_proxied_udp.
+	disableAfterDirect := aliasDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID: "p-conflict-2",
+		RawArgs:   []string{"--fingerprint-webrtc-udp=direct", "--disable-non-proxied-udp"},
+	})
+	assertArgsContain(t, disableAfterDirect.launchArgs, "--force-webrtc-ip-handling-policy=disable_non_proxied_udp")
+	assertArgsDoNotContainKey(t, disableAfterDirect.launchArgs, "--fingerprint-webrtc-udp")
+
+	// 3. Switch from Aliasmode to FP148: residual aliasmode flags are stripped/converted cleanly.
+	fpSwitchPlan := fpDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID:     "p-switch-fp",
+		ChromeVersion: "148.0.7778.215",
+		HostPlatform:  "windows",
+		RawArgs: []string{
+			"--fingerprint=4242",
+			"--fingerprint-locale=en-US",
+			"--fingerprint-timezone=America/New_York",
+			"--fingerprint-gpu-host",
+			"--disable-non-proxied-udp",
+			"--fingerprint-webrtc-udp=direct",
+			"--aliasmode-closed-loopback-ports=17890",
+		},
+	})
+	assertArgsContain(t, fpSwitchPlan.launchArgs, "--lang=en-US")
+	assertArgsContain(t, fpSwitchPlan.launchArgs, "--timezone=America/New_York")
+	assertArgsContain(t, fpSwitchPlan.launchArgs, "--disable-spoofing=gpu")
+	assertArgsContain(t, fpSwitchPlan.launchArgs, "--disable-non-proxied-udp")
+	assertArgsDoNotContainKey(t, fpSwitchPlan.launchArgs, "--fingerprint-locale")
+	assertArgsDoNotContainKey(t, fpSwitchPlan.launchArgs, "--fingerprint-timezone")
+	assertArgsDoNotContainKey(t, fpSwitchPlan.launchArgs, "--fingerprint-gpu-host")
+	assertArgsDoNotContainKey(t, fpSwitchPlan.launchArgs, "--fingerprint-webrtc-udp")
+	assertArgsDoNotContainKey(t, fpSwitchPlan.launchArgs, "--aliasmode-closed-loopback-ports")
+
+	// 4. Switching to FP148 with residual --fingerprint-webrtc-udp=direct must NOT delete Preferences webrtc.ip_handling_policy.
+	userDataDir := t.TempDir()
+	prefsDir := filepath.Join(userDataDir, "Default")
+	if err := os.MkdirAll(prefsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(prefsDir, "Preferences"), []byte(`{"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	intentArgs := combineFingerprintExpectedArgs(
+		[]string{"--disable-non-proxied-udp", "--fingerprint-webrtc-udp=direct"},
+		fpSwitchPlan.launchArgs,
+	)
+	if err := writeBrowserLanguagePreferencesForEngine(userDataDir, intentArgs, browser.CoreEngineFingerprintChromium); err != nil {
+		t.Fatalf("writeBrowserLanguagePreferencesForEngine failed: %v", err)
+	}
+	prefs := readTestPreferencesMap(t, filepath.Join(prefsDir, "Preferences"))
+	webrtcMap, ok := prefs["webrtc"].(map[string]interface{})
+	if !ok || webrtcMap["ip_handling_policy"] != "disable_non_proxied_udp" {
+		t.Fatalf("FP148 Preferences webrtc.ip_handling_policy was unexpectedly cleared: %#v", prefs["webrtc"])
+	}
+
+	// 5. FP148 kernel-switch deduplicates mixed --lang/--fingerprint-locale and --timezone/--fingerprint-timezone,
+	//    preserves last non-empty locale when trailing --fingerprint-locale= is empty, and respects system timezone override.
+	fpMixed := fpDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID:     "p-switch-mixed",
+		ChromeVersion: "148.0.7778.215",
+		HostPlatform:  "windows",
+		RawArgs: []string{
+			"--fingerprint=4242",
+			"--lang=en-US",
+			"--fingerprint-locale=ja-JP",
+			"--fingerprint-locale=",
+			"--timezone=Asia/Tokyo",
+			"--fingerprint-timezone=America/New_York",
+		},
+	})
+	assertArgsContain(t, fpMixed.launchArgs, "--lang=ja-JP")
+	if countArgsWithKey(fpMixed.launchArgs, "--lang") != 1 {
+		t.Fatalf("expected single --lang after switch, got %#v", fpMixed.launchArgs)
+	}
+	assertArgsContain(t, fpMixed.launchArgs, "--timezone=America/New_York")
+	if countArgsWithKey(fpMixed.launchArgs, "--timezone") != 1 {
+		t.Fatalf("expected single --timezone after switch, got %#v", fpMixed.launchArgs)
+	}
+
+	fpSysTz := fpDriver.BuildFingerprintPlan(browserKernelDriverLaunchInput{
+		ProfileID:     "p-switch-sys-tz",
+		ChromeVersion: "148.0.7778.215",
+		HostPlatform:  "windows",
+		RawArgs: []string{
+			"--fingerprint=4242",
+			"--timezone=America/New_York",
+			"--fingerprint-timezone=system",
+		},
+	})
+	assertArgsDoNotContainKey(t, fpSysTz.launchArgs, "--timezone")
 }

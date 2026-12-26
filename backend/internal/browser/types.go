@@ -79,6 +79,8 @@ type Settings struct {
 	MaxConcurrentInstances int      `json:"maxConcurrentInstances"`
 	// BridgeCustomDNS 全局自定义桥接 DNS；留空则使用节点/订阅 DNS。
 	BridgeCustomDNS string `json:"bridgeCustomDns"`
+	// FingerprintCheckURL 可选覆盖默认在线环境体检页地址。
+	FingerprintCheckURL string `json:"fingerprintCheckUrl"`
 }
 
 // CoreInput 内核配置输入

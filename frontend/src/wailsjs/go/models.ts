@@ -1859,6 +1859,7 @@ export namespace browser {
 	    autoSyncDisplayScale: boolean;
 	    maxConcurrentInstances: number;
 	    bridgeCustomDns: string;
+	    fingerprintCheckUrl: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Settings(source);
@@ -1874,6 +1875,7 @@ export namespace browser {
 	        this.autoSyncDisplayScale = source["autoSyncDisplayScale"];
 	        this.maxConcurrentInstances = source["maxConcurrentInstances"];
 	        this.bridgeCustomDns = source["bridgeCustomDns"];
+	        this.fingerprintCheckUrl = source["fingerprintCheckUrl"];
 	    }
 	}
 

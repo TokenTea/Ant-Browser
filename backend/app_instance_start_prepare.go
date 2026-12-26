@@ -2,6 +2,7 @@ package backend
 
 import (
 	"ant-chrome/backend/internal/browser"
+	"ant-chrome/backend/internal/fingerprintcheck"
 	"ant-chrome/backend/internal/logger"
 	"errors"
 	"fmt"
@@ -89,10 +90,11 @@ func (a *App) resolveBrowserStartProfilePhase(input browserStartInput) (*Browser
 			}
 
 			snapshot := copyBrowserProfileSnapshot(profile)
+			trackedBinaryPath := a.runningBrowserBinaryPathLocked(profile.ProfileId)
 			a.browserMgr.Mutex.Unlock()
 
 			fingerprintExpectedArgs := a.fingerprintCheckExpectedArgsForRunningProfile(snapshot, input.ExtraLaunchArgs)
-			resolvedStartURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfile(snapshot.ProfileId, fingerprintExpectedArgs, snapshot, input.StartURLs)
+			resolvedStartURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfileWithRuntime(snapshot.ProfileId, fingerprintExpectedArgs, snapshot, input.StartURLs, nil, fingerprintCheckRuntimeProxy{RunningBinaryPath: trackedBinaryPath})
 			if err := a.openBrowserTabForRunningProfile(snapshot, input.ExtraLaunchArgs, resolvedStartURLs); err != nil {
 				if errors.Is(err, errProfileNotRunningForHandoff) {
 					log.Info("运行中实例在交接瞬间已退出，切换为完整冷启动", logger.F("profile_id", input.ProfileID))
@@ -216,8 +218,16 @@ func (a *App) prepareBrowserStartPlan(input browserStartInput, profile *BrowserP
 		)
 		profile.RuntimeWarning = joinBrowserStartWarnings(profile.RuntimeWarning, consistencyWarning)
 	}
-	defaultStartURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfileWithPool(profile.ProfileId, fingerprintExpectedArgs, profile, mergeStartURLs(configuredDefaultStartURLs, bookmarkStartURLs(bookmarks)), proxies)
-	startURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfileWithPool(profile.ProfileId, fingerprintExpectedArgs, profile, input.StartURLs, proxies)
+	runtimeProxy := fingerprintCheckRuntimeProxy{
+		EffectiveProxy:      effectiveProxy,
+		ResolvedProxyID:     resolvedProxyID,
+		ResolvedProxyConfig: resolvedProxyConfig,
+		ForceDirect:         input.ForceDirectProxy,
+		Temporary:           input.hasTemporaryProxy(),
+		RunningBinaryPath:   launchCtx.chromeBinaryPath,
+	}
+	defaultStartURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfileWithRuntime(profile.ProfileId, fingerprintExpectedArgs, profile, mergeStartURLs(configuredDefaultStartURLs, bookmarkStartURLs(bookmarks)), proxies, runtimeProxy)
+	startURLs := a.resolveFingerprintCheckStartURLsForExpectedArgsAndProfileWithRuntime(profile.ProfileId, fingerprintExpectedArgs, profile, input.StartURLs, proxies, runtimeProxy)
 	launchTargets := resolveConfiguredStartTargets(startURLs, defaultStartURLs, input.SkipDefaultStartURLs)
 
 	// 插件通过启动参数加载未打包目录：只对本次启动生效，不写注册表、
@@ -421,14 +431,14 @@ func (a *App) prepareBrowserLaunchContext(input browserStartInput, profile *Brow
 		runtimeBookmarks = bookmarks
 	}
 	if fingerprintBookmarkURL != "" {
-		if _, err := browser.ReplaceBookmarkURL(userDataDir, fingerprintCheckBookmarkURL, fingerprintBookmarkURL); err != nil {
-			log.Warn("旧指纹检测书签更新失败", logger.F("profile_id", input.ProfileID), logger.F("error", err.Error()))
+		if _, err := browser.ReplaceBookmarkURLMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkURL); err != nil {
+			log.Warn("旧指纹检测书签迁移失败", logger.F("profile_id", input.ProfileID), logger.F("error", err.Error()))
 		}
 	}
 	if err := browser.EnsureDefaultBookmarks(userDataDir, runtimeBookmarks); err != nil {
 		log.Error("默认书签写入失败", logger.F("error", err.Error()))
 	}
-	if err := writeBrowserLanguagePreferences(userDataDir, languageIntentArgs); err != nil {
+	if err := writeBrowserLanguagePreferencesForEngine(userDataDir, languageIntentArgs, capabilityReport.EngineType); err != nil {
 		log.Error("浏览器语言偏好写入失败", logger.F("profile_id", input.ProfileID), logger.F("error", err.Error()))
 	}
 

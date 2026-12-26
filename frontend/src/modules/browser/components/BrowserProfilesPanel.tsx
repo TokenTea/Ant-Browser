@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AppWindow, ArrowUpFromLine, Copy, FolderOpen, HeartPulse, Inbox, Key, Link2, Loader2, MoreHorizontal, Play, Plus, Puzzle, Repeat2, RotateCcw, Settings, Square, Trash2 } from 'lucide-react'
+import { AppWindow, ArrowUpFromLine, Copy, FolderOpen, HeartPulse, Inbox, Key, Link2, Loader2, MoreHorizontal, Play, Plus, Puzzle, Repeat2, RotateCcw, Settings, Shield, ShieldCheck, Square, Trash2 } from 'lucide-react'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { formatLocalDateTime } from '../../../shared/utils/format'
 
@@ -105,6 +105,7 @@ interface BrowserProfilesPanelProps {
   onExport: (profile: BrowserProfile) => void
   onOpenCopy: (profile: BrowserProfile) => void
   onOpenProxyPicker: (profile: BrowserProfile) => void
+  onOpenFingerprintCheck: (profileId: string, mode: 'online' | 'offline') => void
   onDelete: (profileId: string) => void
 }
 
@@ -382,6 +383,7 @@ function ConsistencyBadge({
 function ProfileMoreActions({
   disabled,
   onRestart,
+  onOpenFingerprintCheck,
   onOpenKeywords,
   onOpenExtensions,
   onOpenDataDir,
@@ -389,6 +391,7 @@ function ProfileMoreActions({
 }: {
   disabled: boolean
   onRestart: () => void
+  onOpenFingerprintCheck: (mode: 'online' | 'offline') => void
   onOpenKeywords: () => void
   onOpenExtensions: () => void
   onOpenDataDir: () => void
@@ -403,7 +406,16 @@ function ProfileMoreActions({
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="end" className="w-36">
+      <DropdownMenuContent align="end" className="min-w-[168px]">
+        <DropdownMenuItem onSelect={() => onOpenFingerprintCheck('online')}>
+          <ShieldCheck className="w-4 h-4 text-[var(--color-text-muted)]" />
+          <span>环境体检</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => onOpenFingerprintCheck('offline')}>
+          <Shield className="w-4 h-4 text-[var(--color-text-muted)]" />
+          <span>离线隐私体检</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onRestart}>
           <RotateCcw className="w-4 h-4 text-[var(--color-text-muted)]" />
           <span>重启</span>
@@ -451,6 +463,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   onOpenExtensions,
   onOpenCopy,
   onOpenProxyPicker,
+  onOpenFingerprintCheck,
   onDelete,
   now,
   speedResultMaxAgeMs,
@@ -475,6 +488,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   onOpenExtensions: (profile: BrowserProfile) => void
   onOpenCopy: (profile: BrowserProfile) => void
   onOpenProxyPicker: (profile: BrowserProfile) => void
+  onOpenFingerprintCheck: (profileId: string, mode: 'online' | 'offline') => void
   onDelete: (profileId: string) => void
   now: number
   speedResultMaxAgeMs: number
@@ -549,6 +563,8 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
           )}
           <span className="w-px h-4 bg-[var(--color-border-muted)] mx-0.5" />
           <Button size="sm" variant="ghost" onClick={() => onRestart(profile.profileId)} title="重启" disabled={isBusy}><RotateCcw className="w-4 h-4" />重启</Button>
+          <Button size="sm" variant="ghost" onClick={() => onOpenFingerprintCheck(profile.profileId, 'online')} title="环境体检" disabled={isBusy}><ShieldCheck className="w-4 h-4" />体检</Button>
+          <Button size="sm" variant="ghost" onClick={() => onOpenFingerprintCheck(profile.profileId, 'offline')} title="离线隐私体检" disabled={isBusy}><Shield className="w-4 h-4" />离线</Button>
           <Button size="sm" variant="ghost" onClick={() => onOpenKeywords(profile)} title="关键字管理" disabled={isBusy}><Key className="w-4 h-4" />关键字</Button>
           <Button size="sm" variant="ghost" onClick={() => onOpenExtensions(profile)} title="插件配置" disabled={isBusy}><Puzzle className="w-4 h-4" />插件</Button>
           <Link to={`/browser/edit/${profile.profileId}`}><Button size="sm" variant="ghost" title="配置" disabled={isBusy}><Settings className="w-4 h-4" />配置</Button></Link>
@@ -628,6 +644,7 @@ export function BrowserProfilesPanel({
   onExport,
   onOpenCopy,
   onOpenProxyPicker,
+  onOpenFingerprintCheck,
   onDelete,
 }: BrowserProfilesPanelProps) {
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness()
@@ -918,6 +935,7 @@ export function BrowserProfilesPanel({
             <ProfileMoreActions
               disabled={isBusy}
               onRestart={() => onRestart(record.profileId)}
+              onOpenFingerprintCheck={(mode) => onOpenFingerprintCheck(record.profileId, mode)}
               onOpenKeywords={() => onOpenKeywords(record)}
               onOpenExtensions={() => onOpenExtensions(record)}
               onOpenDataDir={() => onOpenDataDir(record)}
@@ -946,6 +964,7 @@ export function BrowserProfilesPanel({
     onOpenCopy,
     onOpenDataDir,
     onOpenExtensions,
+    onOpenFingerprintCheck,
     onOpenKeywords,
     onOpenProxyPicker,
     onRestart,
@@ -992,6 +1011,7 @@ export function BrowserProfilesPanel({
                 onOpenExtensions={onOpenExtensions}
                 onOpenCopy={onOpenCopy}
                 onOpenProxyPicker={onOpenProxyPicker}
+                onOpenFingerprintCheck={onOpenFingerprintCheck}
                 onDelete={onDelete}
                 now={now}
                 speedResultMaxAgeMs={speedResultMaxAgeMs}

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw, Loader2 } from 'lucide-react'
+import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw, Loader2, ShieldCheck } from 'lucide-react'
 import { Button, Card, Checkbox, ConfirmModal, Input, PageHeader, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { BrowserBookmark } from '../types'
-import { fetchBookmarks, resetBookmarks, saveBookmarks, syncBookmarksToProfiles } from '../api'
+import { fetchBookmarks, fetchBrowserSettings, resetBookmarks, saveBookmarks, syncBookmarksToProfiles } from '../api'
+
+const DEFAULT_FINGERPRINT_CHECK_URL = 'https://fingerprint.horizon2nd.com/'
 
 interface BookmarkRow {
   rowKey: string
@@ -59,6 +61,26 @@ export function BookmarkSettingsPage() {
 
   const handleAdd = () => {
     setRows(prev => [...prev, { rowKey: nextRowKey(), bookmark: { name: '', url: '', openOnStart: false } }])
+  }
+
+  const handleAddCheckBookmark = async () => {
+    let targetUrl = DEFAULT_FINGERPRINT_CHECK_URL
+    try {
+      const settings = await fetchBrowserSettings()
+      if (settings.fingerprintCheckUrl?.trim()) {
+        targetUrl = settings.fingerprintCheckUrl.trim()
+      }
+    } catch (error: unknown) {
+      console.warn('读取自定义体检地址失败，使用默认地址:', error)
+    }
+    const normalizedTarget = targetUrl.toLowerCase().replace(/\/+$/, '')
+    const exists = rows.some(r => r.bookmark.url.trim().toLowerCase().replace(/\/+$/, '') === normalizedTarget)
+    if (exists) {
+      toast.info('体检书签已存在，无需重复添加')
+      return
+    }
+    setRows(prev => [...prev, { rowKey: nextRowKey(), bookmark: { name: '环境体检', url: targetUrl, openOnStart: false } }])
+    toast.success('已加入「环境体检」书签，请点击右上角保存并同步')
   }
 
   const handleDelete = (index: number) => {
@@ -232,16 +254,27 @@ export function BookmarkSettingsPage() {
           </div>
         )}
 
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={handleAdd}
-          disabled={loading}
-          className="mt-3 w-full"
-        >
-          <Plus className="w-4 h-4" />
-          添加书签
-        </Button>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleAdd}
+            disabled={loading}
+            className="flex-1 min-w-[160px]"
+          >
+            <Plus className="w-4 h-4" />
+            添加书签
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => { void handleAddCheckBookmark() }}
+            disabled={loading}
+          >
+            <ShieldCheck className="w-4 h-4" />
+            添加体检书签
+          </Button>
+        </div>
       </Card>
 
       <ConfirmModal

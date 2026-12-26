@@ -201,12 +201,25 @@ export function GlobalBrowserSettingsModal({
             placeholder="--disable-sync"
           />
         </FormItem>
-        <FormItem label="默认启动页面" hint="每行一个 URL，留空则启动时不再自动打开页面">
+        <FormItem
+          label="默认启动页面"
+          hint="每行一个 URL，留空则启动时不再自动打开页面"
+        >
           <Textarea
             value={startUrlsText}
             onChange={(event) => onStartUrlsTextChange(event.target.value)}
             rows={4}
             placeholder="启动 URL"
+          />
+        </FormItem>
+        <FormItem
+          label="环境体检页地址（可选）"
+          hint="留空使用默认官方检测站（https://fingerprint.horizon2nd.com/，支持 HTTP 请求头回显）；也可填写自建地址覆盖"
+        >
+          <Input
+            value={settings.fingerprintCheckUrl ?? ''}
+            onChange={(event) => onSettingsChange({ fingerprintCheckUrl: event.target.value })}
+            placeholder="https://fingerprint.horizon2nd.com/"
           />
         </FormItem>
         <FormItem

@@ -41,6 +41,15 @@ export async function openBrowserFingerprintCheck(profileId: string): Promise<Br
   return startBrowserInstance(profileId)
 }
 
+export async function openBrowserFingerprintCheckOffline(profileId: string): Promise<BrowserProfile | null> {
+  const bindings = await getBindings()
+  if (bindings?.BrowserInstanceOpenFingerprintCheckOffline) {
+    return (await bindings.BrowserInstanceOpenFingerprintCheckOffline(profileId)) || null
+  }
+  ensureMockFallbackAllowed()
+  return startBrowserInstance(profileId)
+}
+
 export async function stopBrowserInstance(profileId: string): Promise<BrowserProfile | null> {
   const bindings: any = await getBindings()
   if (bindings?.BrowserInstanceStop) {

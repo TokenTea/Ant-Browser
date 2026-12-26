@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers, RotateCcw, Save } from 'lucide-react'
+import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers, RotateCcw, Save, Shield, ShieldCheck } from 'lucide-react'
 import { Button, Card, ConfirmModal, FormItem, Input, Modal, PageHeader, Select, Textarea, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { useLayoutStore } from '../../../store/layoutStore'
 import type { BrowserCore, BrowserCoreExtended, BrowserFingerprintCapabilityReport, BrowserFingerprintCapabilityRow, BrowserFingerprintCapabilityTable, BrowserGroup, BrowserProfile, BrowserProfileInput, BrowserProxy, ProxyIPHealthResult, ProxyLocationResolveResult } from '../types'
-import { browserProxyResolveLocation, createBrowserProfile, fetchAllTags, fetchBrowserCores, fetchBrowserFingerprintCapabilityTable, fetchBrowserProfileFingerprintMatrix, fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserSettings, fetchCoreExtendedInfo, fetchGroups, openBrowserFingerprintCheck, openUserDataDir, updateBrowserProfile, validateProxyConfig } from '../api'
+import { browserProxyResolveLocation, createBrowserProfile, fetchAllTags, fetchBrowserCores, fetchBrowserFingerprintCapabilityTable, fetchBrowserProfileFingerprintMatrix, fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserSettings, fetchCoreExtendedInfo, fetchGroups, openBrowserFingerprintCheck, openBrowserFingerprintCheckOffline, openUserDataDir, updateBrowserProfile, validateProxyConfig } from '../api'
 import { FingerprintPanel } from '../components/FingerprintPanel'
 import { applyLocaleToFingerprintArgs, deserialize, validateFingerprintArgs, withAdaptiveDefaultWindowSize } from '../utils/fingerprintSerializer'
 import { TagInput } from '../components/TagInput'
@@ -784,7 +784,8 @@ export function BrowserEditPage() {
   const pendingFocusIdRef = useRef<string | null>(null)
   const [locationResolving, setLocationResolving] = useState(false)
   const [locationResult, setLocationResult] = useState<ProxyLocationResolveResult | null>(null)
-  const [fingerprintPageOpening, setFingerprintPageOpening] = useState(false)
+  const [fingerprintPageOpening, setFingerprintPageOpening] = useState<'online' | 'offline' | null>(null)
+  const [saveAndCheckMode, setSaveAndCheckMode] = useState<'online' | 'offline' | null>(null)
   const [fingerprintMatrix, setFingerprintMatrix] = useState<BrowserFingerprintCapabilityReport | null>(null)
   const [fingerprintMatrixOpen, setFingerprintMatrixOpen] = useState(false)
   const [capabilityTable, setCapabilityTable] = useState<BrowserFingerprintCapabilityTable | null>(null)
@@ -996,11 +997,11 @@ export function BrowserEditPage() {
     }
   }
 
-  const handleSave = async () => {
+  const saveProfileCore = async (options: { navigateAfterSave: boolean }): Promise<boolean> => {
     if (!formData.profileName.trim()) {
       setNameError('请输入实例名称')
       focusAndScrollField('profile-name-input')
-      return
+      return false
     }
     setNameError('')
     setLocalProxyError('')
@@ -1011,7 +1012,7 @@ export function BrowserEditPage() {
       pendingFocusIdRef.current = 'local-proxy-input'
       document.getElementById('local-proxy-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       setSaveError('请输入本地代理地址')
-      return
+      return false
     }
 
     const payload: BrowserProfileInput = {
@@ -1034,13 +1035,13 @@ export function BrowserEditPage() {
     if (!fingerprintValidation.valid) {
       document.getElementById('fingerprint-section-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       setSaveError(fingerprintValidation.issues.filter(issue => issue.level === 'error').map(issue => issue.message).join('\n'))
-      return
+      return false
     }
     if (proxyMode === 'fixed' && !resolvedProxyId) {
       // 不允许静默兜底直连：显式提示用户选择代理（直连需用户主动选择"直连"选项）
       document.getElementById('proxy-section-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       setSaveError('请选择一个代理（或显式选择直连）后再保存')
-      return
+      return false
     }
 
     setSaving(true)
@@ -1054,7 +1055,7 @@ export function BrowserEditPage() {
             document.getElementById('local-proxy-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
           }
           setSaveError(validation.errorMsg || '代理配置无效')
-          return
+          return false
         }
       }
       const nextSnapshot = buildEditDirtySnapshot(payload, proxyMode, payload.launchArgs.join('\n'))
@@ -1067,14 +1068,30 @@ export function BrowserEditPage() {
         const needsRestart = stillRunning && initialSnapshot !== null && hasRestartRequiredChanges(initialSnapshot, nextSnapshot)
         toast.success(needsRestart ? '实例已更新，部分启动配置将在下次重启实例后生效' : '实例已更新')
       }
+      const nextLaunchArgsText = payload.launchArgs.join('\n')
+      const nextSavedFormData: BrowserProfileEditForm = {
+        ...payload,
+        lastLaunchArgs: [...(formData.lastLaunchArgs || [])],
+      }
+      setFormData(nextSavedFormData)
+      setLaunchArgsText(nextLaunchArgsText)
+      setSavedInitialState({ formData: nextSavedFormData, proxyMode, launchArgsText: nextLaunchArgsText })
       setInitialSnapshot(nextSnapshot)
       setDirtyNavigationActive(false)
-      navigate(returnPath)
+      if (options.navigateAfterSave) {
+        navigate(returnPath)
+      }
+      return true
     } catch (error: unknown) {
       setSaveError(extractErrorMessage(error, '保存失败'))
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleSave = async () => {
+    await saveProfileCore({ navigateAfterSave: true })
   }
 
   const handleSaveRef = useRef(handleSave)
@@ -1112,7 +1129,7 @@ export function BrowserEditPage() {
 
   const handleDiscardChanges = () => {
     if (!savedInitialState) return
-    setFormData(savedInitialState.formData)
+    setFormData(prev => ({ ...savedInitialState.formData, lastLaunchArgs: prev.lastLaunchArgs }))
     setProxyMode(savedInitialState.proxyMode)
     setLaunchArgsText(savedInitialState.launchArgsText)
     setNameError('')
@@ -1164,26 +1181,43 @@ export function BrowserEditPage() {
     }
   }
 
-  const handleOpenFingerprintPage = async () => {
-    if (isCreate || !id) {
-      toast.warning('请先保存实例，再打开检测页')
-      return
-    }
-    if (isDirty) {
-      toast.warning('当前有未保存修改，请先保存后再检测')
-      return
-    }
-    setFingerprintPageOpening(true)
+  const launchFingerprintCheck = async (mode: 'online' | 'offline') => {
+    if (!id) return
+    setFingerprintPageOpening(mode)
     try {
-      const profile = await openBrowserFingerprintCheck(id)
+      const profile = mode === 'offline'
+        ? await openBrowserFingerprintCheckOffline(id)
+        : await openBrowserFingerprintCheck(id)
       if (profile?.lastLaunchArgs) {
         setFormData(prev => ({ ...prev, lastLaunchArgs: [...(profile.lastLaunchArgs || [])] }))
       }
-      toast.success('已在目标浏览器打开指纹检测页')
+      toast.success(mode === 'offline' ? '已在目标浏览器打开本地离线隐私体检' : '已在目标浏览器打开环境体检页')
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, '打开指纹检测页失败'))
+      toast.error(extractErrorMessage(error, mode === 'offline' ? '打开离线隐私体检失败' : '打开环境体检页失败'))
     } finally {
-      setFingerprintPageOpening(false)
+      setFingerprintPageOpening(null)
+    }
+  }
+
+  const handleOpenFingerprintPage = (mode: 'online' | 'offline' = 'online') => {
+    if (isCreate || !id) {
+      toast.warning('请先保存实例，再打开环境体检')
+      return
+    }
+    if (isDirty) {
+      setSaveAndCheckMode(mode)
+      return
+    }
+    void launchFingerprintCheck(mode)
+  }
+
+  const handleConfirmSaveAndCheck = async () => {
+    const mode = saveAndCheckMode
+    if (!mode) return
+    const saved = await saveProfileCore({ navigateAfterSave: false })
+    setSaveAndCheckMode(null)
+    if (saved) {
+      await launchFingerprintCheck(mode)
     }
   }
 
@@ -1510,11 +1544,22 @@ export function BrowserEditPage() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={handleOpenFingerprintPage}
-              loading={fingerprintPageOpening}
-              disabled={isCreate}
+              onClick={() => handleOpenFingerprintPage('online')}
+              loading={fingerprintPageOpening === 'online'}
+              disabled={isCreate || fingerprintPageOpening === 'offline'}
             >
-              浏览器内检测
+              {fingerprintPageOpening !== 'online' && <ShieldCheck className="w-3.5 h-3.5" />}
+              环境体检
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleOpenFingerprintPage('offline')}
+              loading={fingerprintPageOpening === 'offline'}
+              disabled={isCreate || fingerprintPageOpening === 'online'}
+            >
+              {fingerprintPageOpening !== 'offline' && <Shield className="w-3.5 h-3.5" />}
+              离线体检
             </Button>
           </>
         )}
@@ -1672,6 +1717,22 @@ export function BrowserEditPage() {
         <FingerprintCapabilityTableReport table={capabilityTable} hideTitle />
         <FingerprintMatrixReport report={fingerprintMatrix} />
       </Modal>
+
+      <ConfirmModal
+        open={saveAndCheckMode !== null}
+        onClose={() => {
+          if (!saving && !fingerprintPageOpening) {
+            setSaveAndCheckMode(null)
+          }
+        }}
+        onConfirm={() => { void handleConfirmSaveAndCheck() }}
+        loading={saving || fingerprintPageOpening !== null}
+        preventAutoClose
+        title="保存并打开环境体检"
+        content="当前有未保存的修改，是否先保存配置再打开环境体检？（若实例已在运行，部分启动参数需重启实例后生效）"
+        confirmText={saveAndCheckMode === 'offline' ? '保存并离线体检' : '保存并体检'}
+        cancelText="取消"
+      />
 
       <Modal
         open={!!saveError}

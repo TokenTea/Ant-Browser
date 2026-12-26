@@ -175,11 +175,18 @@ func buildAliasmodeCapabilityTable(major int, found bool) BrowserFingerprintCapa
 					},
 					{
 						Arg:        "--disable-non-proxied-udp",
-						Label:      "WebRTC UDP 防泄漏",
+						Label:      "WebRTC 防泄漏",
 						Sample:     "--disable-non-proxied-udp",
-						RuntimeArg: "--fingerprint-webrtc-udp=block",
+						RuntimeArg: "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
 						Support:    map[string]string{"aliasmode": fingerprintSupportConverted},
-						Note:       "转换为 --fingerprint-webrtc-udp=block，并保留标准 WebRTC IP 策略兜底",
+						Note:       "转换为标准 --force-webrtc-ip-handling-policy=disable_non_proxied_udp；默认不注入 --fingerprint-webrtc-udp=block，由内核自动经 SOCKS5 代理转发 UDP 并在不支持时拦截",
+					},
+					{
+						Arg:     "--fingerprint-webrtc-udp",
+						Label:   "WebRTC UDP 策略",
+						Sample:  "--fingerprint-webrtc-udp=block",
+						Support: map[string]string{"aliasmode": fingerprintSupportSupportedMeasured},
+						Note:    "仅接受 block / direct，或省略（推荐，自动经单 SOCKS5 代理转发 UDP）；旧值 proxy 运行时自动移除转为自动模式，allow 转为 direct",
 					},
 					{
 						Arg:        "--disable-spoofing=gpu",

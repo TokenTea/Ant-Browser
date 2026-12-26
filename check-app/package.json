@@ -1,0 +1,19 @@
+{
+  "name": "ant-browser-check-app",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build",
+    "build:offline": "node ./scripts/build-offline.mjs",
+    "build:all": "npm run typecheck && npm run build && npm run build:offline",
+    "test": "node --experimental-strip-types --test src/probes/evaluator.test.ts src/context.test.ts src/ui.test.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vite-plugin-singlefile": "^2.1.0"
+  }
+}

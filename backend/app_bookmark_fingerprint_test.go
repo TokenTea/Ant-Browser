@@ -3,8 +3,6 @@ package backend
 import (
 	"ant-chrome/backend/internal/browser"
 	"ant-chrome/backend/internal/config"
-	"net/url"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -102,8 +100,8 @@ func TestResolveFingerprintCheckStartURLs(t *testing.T) {
 	if urls[0] != "https://example.com" {
 		t.Fatalf("first url = %q", urls[0])
 	}
-	if !strings.HasPrefix(urls[1], "file://") || !strings.Contains(urls[1], "profileId=profile-123") {
-		t.Fatalf("fingerprint url = %q", urls[1])
+	if !strings.HasPrefix(urls[1], "https://") || !strings.Contains(urls[1], "#ctx=") {
+		t.Fatalf("fingerprint url = %q, want https URL with #ctx=", urls[1])
 	}
 }
 
@@ -128,8 +126,8 @@ func TestResolveFingerprintCheckStartURLsWithProfileDoesNotRelockManager(t *test
 	select {
 	case urls := <-done:
 		app.browserMgr.Mutex.Unlock()
-		if len(urls) != 1 || !strings.HasPrefix(urls[0], "file://") {
-			t.Fatalf("urls = %#v, want fingerprint file URL", urls)
+		if len(urls) != 1 || !strings.HasPrefix(urls[0], "https://") || !strings.Contains(urls[0], "#ctx=") {
+			t.Fatalf("urls = %#v, want fingerprint https URL with #ctx=", urls)
 		}
 	case <-time.After(time.Second):
 		app.browserMgr.Mutex.Unlock()
@@ -137,7 +135,7 @@ func TestResolveFingerprintCheckStartURLsWithProfileDoesNotRelockManager(t *test
 	}
 }
 
-func TestRuntimeBookmarksForProfileUsesFileURLWhenExplicitlyRequested(t *testing.T) {
+func TestRuntimeBookmarksForProfileMapsLegacyToHTTPSURL(t *testing.T) {
 	app := NewApp(t.TempDir())
 	app.config = &config.Config{}
 	app.browserMgr = browser.NewManager(app.config, app.appRoot)
@@ -150,56 +148,30 @@ func TestRuntimeBookmarksForProfileUsesFileURLWhenExplicitlyRequested(t *testing
 	if err != nil {
 		t.Fatalf("runtimeBookmarksForProfile error = %v", err)
 	}
-	if !strings.HasPrefix(fingerprintURL, "file://") || strings.Contains(fingerprintURL, "ts=") {
-		t.Fatalf("fingerprintURL = %q, want stable file URL", fingerprintURL)
+	if !strings.HasPrefix(fingerprintURL, "https://") || strings.Contains(fingerprintURL, "#ctx=") {
+		t.Fatalf("fingerprintURL = %q, want stable https URL without fragment", fingerprintURL)
 	}
 	if len(bookmarks) != 2 || bookmarks[0].URL != fingerprintURL || bookmarks[1].URL != "https://ping0.cc/" {
 		t.Fatalf("bookmarks = %#v, fingerprintURL = %q", bookmarks, fingerprintURL)
 	}
 }
 
-func TestRuntimeBookmarksForProfileIncludesProxyContext(t *testing.T) {
+func TestRuntimeBookmarksForProfileMigratesLegacyLocalFileBookmark(t *testing.T) {
 	app := NewApp(t.TempDir())
 	app.config = &config.Config{}
 	app.browserMgr = browser.NewManager(app.config, app.appRoot)
-	app.config.Browser.Proxies = []browser.Proxy{
-		{
-			ProxyId:     "proxy-auth",
-			ProxyName:   "Auth Proxy",
-			ProxyConfig: "http://ant:secret-pass@127.0.0.1:18080",
-			GroupName:   "Auth Group",
-		},
-	}
-	app.browserMgr.Profiles["profile-proxy-bookmark"] = &browser.Profile{
-		ProfileId:   "profile-proxy-bookmark",
-		ProxyId:     "proxy-auth",
-		ProxyConfig: "http://ant:secret-pass@127.0.0.1:18080",
-	}
 
-	_, fingerprintURL, err := app.runtimeBookmarksForProfile("profile-proxy-bookmark", []BrowserBookmark{{Name: "指纹检测", URL: fingerprintCheckBookmarkURL}})
+	legacyFile := "file:///D:/Tools/AntBrowser/data/fingerprint-check/p1/index.html?profileId=p1"
+	bookmarks, targetURL, err := app.runtimeBookmarksForProfile("p1", []BrowserBookmark{
+		{Name: "指纹检测", URL: legacyFile},
+	})
 	if err != nil {
 		t.Fatalf("runtimeBookmarksForProfile error = %v", err)
 	}
-	parsed, err := url.Parse(fingerprintURL)
-	if err != nil {
-		t.Fatalf("parse fingerprint URL error = %v", err)
+	if len(bookmarks) != 1 || bookmarks[0].URL != targetURL || !strings.HasPrefix(targetURL, "https://") {
+		t.Fatalf("bookmarks = %#v, targetURL = %q", bookmarks, targetURL)
 	}
-	pagePath, err := url.PathUnescape(parsed.Path)
-	if err != nil {
-		t.Fatalf("decode fingerprint page path error = %v", err)
-	}
-	if len(pagePath) >= 3 && pagePath[0] == '/' && pagePath[2] == ':' {
-		pagePath = pagePath[1:]
-	}
-	content, err := os.ReadFile(pagePath)
-	if err != nil {
-		t.Fatalf("read fingerprint page error = %v", err)
-	}
-	text := string(content)
-	if !strings.Contains(text, `"proxyName": "Auth Proxy"`) || !strings.Contains(text, `"hasAuth": true`) {
-		t.Fatalf("fingerprint page missing proxy context: %s", text)
-	}
-	if strings.Contains(text, "secret-pass") {
-		t.Fatalf("fingerprint page leaked proxy password: %s", text)
+	if !isBackupSkippedAppDataTopDir("fingerprint-check") {
+		t.Fatalf("expected fingerprint-check directory to be skipped in backups")
 	}
 }

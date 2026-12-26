@@ -78,9 +78,10 @@ func (a *App) BrowserInstanceOpenUrl(profileId string, targetUrl string) (bool, 
 	}
 
 	snapshot := copyBrowserProfileSnapshot(profile)
+	trackedBinaryPath := a.runningBrowserBinaryPathLocked(profile.ProfileId)
 	a.browserMgr.Mutex.Unlock()
 	fingerprintExpectedArgs := a.fingerprintCheckExpectedArgsFromProfile(snapshot)
-	normalizedTargetURL = a.resolveFingerprintCheckStartURLForExpectedArgsAndProfile(snapshot.ProfileId, fingerprintExpectedArgs, snapshot, normalizedTargetURL)
+	normalizedTargetURL = a.resolveFingerprintCheckStartURLForExpectedArgsAndProfileWithRuntime(snapshot.ProfileId, fingerprintExpectedArgs, snapshot, normalizedTargetURL, nil, fingerprintCheckRuntimeProxy{RunningBinaryPath: trackedBinaryPath})
 
 	if err := a.openBrowserWindowForRunningProfile(snapshot, nil, []string{normalizedTargetURL}); err != nil {
 		openErr := fmt.Errorf("打开地址失败：实例运行中，但复用现有会话打开页面失败：%w", err)

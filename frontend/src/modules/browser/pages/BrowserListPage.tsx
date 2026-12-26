@@ -233,6 +233,7 @@ export function BrowserListPage() {
     handleStartDirect,
     handleStop,
     handleRestart,
+    handleOpenFingerprintCheck,
   } = useBrowserProfileActions({
     profiles,
     setProxyErrorModal,
@@ -932,6 +933,7 @@ export function BrowserListPage() {
         onExport={(profile) => { void handleExportProfile(profile) }}
         onOpenCopy={openCopyModal}
         onOpenProxyPicker={setProxyPickerProfile}
+        onOpenFingerprintCheck={(profileId, mode) => { void handleOpenFingerprintCheck(profileId, mode) }}
         onDelete={openDeleteConfirm}
       />
 

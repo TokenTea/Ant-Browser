@@ -75,12 +75,20 @@ test('validateFingerprintArgs validates language, timezone, webrtc-udp, and disa
     '--timezone=America/New_York',
     '--fingerprint-locale=en-US',
     '--fingerprint-timezone=America/New_York',
-    '--fingerprint-webrtc-udp=proxy',
+    '--fingerprint-webrtc-udp=block',
     '--fingerprint-gpu-host',
     '--disable-spoofing=gpu,audio',
   ])
   assert.equal(validResult.valid, true)
   assert.equal(validResult.issues.length, 0)
+
+  const legacyProxyResult = validateFingerprintArgs(['--fingerprint-webrtc-udp=proxy'])
+  assert.equal(legacyProxyResult.valid, true)
+  assert.ok(legacyProxyResult.issues.some(issue => issue.level === 'info' && issue.message.includes('proxy')))
+
+  const legacyAllowResult = validateFingerprintArgs(['--fingerprint-webrtc-udp=allow'])
+  assert.equal(legacyAllowResult.valid, true)
+  assert.ok(legacyAllowResult.issues.some(issue => issue.level === 'info' && issue.message.includes('allow')))
 
   const invalidLocale = validateFingerprintArgs([
     '--fingerprint-locale=bad_locale_$$$',
