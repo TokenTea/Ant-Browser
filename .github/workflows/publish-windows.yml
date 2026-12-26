@@ -61,14 +61,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ env.GO_BIN_DIR }}/wails.exe
-          key: ${{ runner.os }}-wails-v2.12.0-${{ steps.setup-go.outputs.go-version }}
+          key: ${{ runner.os }}-wails-v2.17.4-${{ steps.setup-go.outputs.go-version }}
 
       - name: Install Wails CLI
         if: steps.cache-wails.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           if (-not (Test-Path (Join-Path $env:GO_BIN_DIR "wails.exe"))) {
-            go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+            go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
