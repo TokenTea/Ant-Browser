@@ -86,7 +86,7 @@ func writeBrowserLanguagePreferences(userDataDir string, args []string) error {
 func writeBrowserLanguagePreferencesForEngine(userDataDir string, args []string, engineType string) error {
 	lang := browserLastNonEmptyArgValue(args, browserLangArg, browserAliasmodeLocaleArg)
 	acceptLang := browserLastNonEmptyArgValue(args, browserAcceptLangArg)
-	timezone := browserLastNonEmptyArgValue(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
+	timezone := browserLastArgValue(args, browserTimezoneArg, browserAliasmodeTimezoneArg)
 	webrtcPolicy := resolveBrowserWebRTCPolicyForEngine(args, engineType)
 	if acceptLang == "" && lang != "" {
 		acceptLang = buildAcceptLanguage(lang)

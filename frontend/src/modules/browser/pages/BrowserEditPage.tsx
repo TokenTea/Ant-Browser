@@ -1546,7 +1546,7 @@ export function BrowserEditPage() {
               size="sm"
               onClick={() => handleOpenFingerprintPage('online')}
               loading={fingerprintPageOpening === 'online'}
-              disabled={isCreate || fingerprintPageOpening === 'offline'}
+              disabled={isCreate || saving || fingerprintPageOpening === 'offline'}
             >
               {fingerprintPageOpening !== 'online' && <ShieldCheck className="w-3.5 h-3.5" />}
               环境体检
@@ -1556,7 +1556,7 @@ export function BrowserEditPage() {
               size="sm"
               onClick={() => handleOpenFingerprintPage('offline')}
               loading={fingerprintPageOpening === 'offline'}
-              disabled={isCreate || fingerprintPageOpening === 'online'}
+              disabled={isCreate || saving || fingerprintPageOpening === 'online'}
             >
               {fingerprintPageOpening !== 'offline' && <Shield className="w-3.5 h-3.5" />}
               离线体检

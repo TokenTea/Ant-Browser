@@ -148,12 +148,16 @@ func writeOfflineCheckFileInDir(tempDir string, ctx CheckContext, now time.Time)
 
 	const offlineContextTag = `<script id="ant-check-ctx" type="application/json">` + offlineContextPlaceholder + `</script>`
 
+	rawHTML := string(OfflineHTML())
+	if !strings.Contains(rawHTML, offlineContextTag) {
+		return "", fmt.Errorf("内嵌离线体检模板缺少上下文占位标签")
+	}
 	safeJSON, err := MarshalSafeInlineJSON(ctx)
 	if err != nil {
 		return "", err
 	}
 	safeTag := `<script id="ant-check-ctx" type="application/json">` + safeJSON + `</script>`
-	pageHTML := strings.Replace(string(OfflineHTML()), offlineContextTag, safeTag, 1)
+	pageHTML := strings.Replace(rawHTML, offlineContextTag, safeTag, 1)
 	fileName := fmt.Sprintf("check-%s-%d.html", safeFileSegment(ctx.ProfileID), now.UnixNano())
 	pagePath := filepath.Join(tempDir, fileName)
 	if err := os.WriteFile(pagePath, []byte(pageHTML), 0o600); err != nil {

@@ -113,7 +113,6 @@ export interface HostIsolationProbeResult {
   ttsTotalCount: number
   ttsLocalVoices: TTSVoiceInfo[]
   ttsCloudCount: number
-  ttsLeakedLocalVoices?: TTSVoiceInfo[]
   fodDetectedFonts: string[]
   fodCheckedFonts: string[]
   fodDetectedByCanvas?: string[]

@@ -1289,4 +1289,25 @@ test('regression guards: SwiftShader+jitter monotonicity, dead-proxy stalled Web
   assertTransparentScore(resUsInd)
   assert.equal(findItem(resUsInd, 'iso-tz')?.severity, 'P2')
   assert.equal(resUsInd.score, 92)
+
+  // 6) Yellow-tier P0 (automationGlobals alone: -26 => 74, yellow) must report high-risk signal, never "0 moderate warning".
+  const autoGlobalsOnly = baseInput()
+  autoGlobalsOnly.rendering.automation = {
+    webdriver: false,
+    headlessUA: false,
+    automationGlobals: ['window.__playwright__binding__'],
+    zeroOuterDimensions: false,
+    hasChromeObject: true,
+    hasChromeRuntime: true,
+    pluginsLength: 5,
+    pdfViewerEnabled: true,
+  }
+  const resAutoGlobals = evaluateReport(autoGlobalsOnly)
+  assertTransparentScore(resAutoGlobals)
+  assert.equal(resAutoGlobals.score, 74)
+  assert.equal(resAutoGlobals.scoreTier, 'yellow')
+  assert.match(resAutoGlobals.verdictZh, /1 项高危风控信号/)
+  assert.match(resAutoGlobals.verdictEn, /1 high-risk automation\/leak signal/)
+  assert.equal(resAutoGlobals.verdictZh.includes('0 项中度警告'), false)
+  assert.equal(resAutoGlobals.verdictEn.includes('0 moderate warning'), false)
 })

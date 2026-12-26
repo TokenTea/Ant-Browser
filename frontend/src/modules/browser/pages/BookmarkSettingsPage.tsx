@@ -22,7 +22,10 @@ export function BookmarkSettingsPage() {
     list.map((bookmark) => ({ rowKey: nextRowKey(), bookmark }))
 
   const [rows, setRows] = useState<BookmarkRow[]>([])
+  const rowsRef = useRef<BookmarkRow[]>(rows)
+  rowsRef.current = rows
   const [loading, setLoading] = useState(true)
+  const [addingCheckBookmark, setAddingCheckBookmark] = useState(false)
   const [saving, setSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
@@ -64,23 +67,34 @@ export function BookmarkSettingsPage() {
   }
 
   const handleAddCheckBookmark = async () => {
-    let targetUrl = DEFAULT_FINGERPRINT_CHECK_URL
+    if (addingCheckBookmark) return
+    setAddingCheckBookmark(true)
     try {
-      const settings = await fetchBrowserSettings()
-      if (settings.fingerprintCheckUrl?.trim()) {
-        targetUrl = settings.fingerprintCheckUrl.trim()
+      let targetUrl = DEFAULT_FINGERPRINT_CHECK_URL
+      try {
+        const settings = await fetchBrowserSettings()
+        if (settings.fingerprintCheckUrl?.trim()) {
+          targetUrl = settings.fingerprintCheckUrl.trim()
+        }
+      } catch (error: unknown) {
+        console.warn('读取自定义体检地址失败，使用默认地址:', error)
       }
-    } catch (error: unknown) {
-      console.warn('读取自定义体检地址失败，使用默认地址:', error)
+      const normalizedTarget = targetUrl.toLowerCase().replace(/\/+$/, '')
+      const exists = rowsRef.current.some(r => r.bookmark.url.trim().toLowerCase().replace(/\/+$/, '') === normalizedTarget)
+      if (exists) {
+        toast.info('体检书签已存在，无需重复添加')
+        return
+      }
+      setRows((prev) => {
+        if (prev.some(r => r.bookmark.url.trim().toLowerCase().replace(/\/+$/, '') === normalizedTarget)) {
+          return prev
+        }
+        return [...prev, { rowKey: nextRowKey(), bookmark: { name: '环境体检', url: targetUrl, openOnStart: false } }]
+      })
+      toast.success('已加入「环境体检」书签，请点击右上角保存并同步')
+    } finally {
+      setAddingCheckBookmark(false)
     }
-    const normalizedTarget = targetUrl.toLowerCase().replace(/\/+$/, '')
-    const exists = rows.some(r => r.bookmark.url.trim().toLowerCase().replace(/\/+$/, '') === normalizedTarget)
-    if (exists) {
-      toast.info('体检书签已存在，无需重复添加')
-      return
-    }
-    setRows(prev => [...prev, { rowKey: nextRowKey(), bookmark: { name: '环境体检', url: targetUrl, openOnStart: false } }])
-    toast.success('已加入「环境体检」书签，请点击右上角保存并同步')
   }
 
   const handleDelete = (index: number) => {
@@ -269,9 +283,10 @@ export function BookmarkSettingsPage() {
             type="button"
             variant="secondary"
             onClick={() => { void handleAddCheckBookmark() }}
-            disabled={loading}
+            disabled={loading || addingCheckBookmark}
+            loading={addingCheckBookmark}
           >
-            <ShieldCheck className="w-4 h-4" />
+            {!addingCheckBookmark && <ShieldCheck className="w-4 h-4" />}
             添加体检书签
           </Button>
         </div>

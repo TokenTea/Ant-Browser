@@ -89,21 +89,19 @@ function animateNumber(el: HTMLElement, from: number, to: number, durationMs = 4
 }
 
 function makeBadge(
-  status: CheckStatus | 'neutral' | 'orange',
+  status: CheckStatus,
   label: string,
   withIcon = false,
-  specQuiet = false,
 ): HTMLSpanElement {
-  if (specQuiet && (status === 'pass' || status === 'info' || status === 'skip')) {
+  if (status === 'pass' || status === 'info' || status === 'skip') {
     const span = h('span', `badge badge-spec badge-spec-${status}`)
     span.append(h('span', `status-dot dot-${status}`))
     span.append(document.createTextNode(label))
     return span
   }
   const span = h('span', `badge badge-${status}`)
-  if (withIcon && status !== 'neutral') {
-    const iconName: IconName = status === 'orange' ? 'warn' : status
-    span.append(createIcon(iconName, 12))
+  if (withIcon) {
+    span.append(createIcon(status, 12))
   }
   span.append(document.createTextNode(label))
   return span
@@ -1143,7 +1141,7 @@ export function renderReport(
     left.append(h('span', 'layer-count', String(visibleItems.length)))
 
     const right = h('div', 'layer-right')
-    right.append(makeBadge(layer.summaryStatus, t.statusLabels[layer.summaryStatus], layer.summaryStatus === 'fail' || layer.summaryStatus === 'warn', true))
+    right.append(makeBadge(layer.summaryStatus, t.statusLabels[layer.summaryStatus], layer.summaryStatus === 'fail' || layer.summaryStatus === 'warn'))
     const chev = createIcon('chevron', 15, `layer-chevron${collapsed ? ' collapsed' : ''}`)
     right.append(chev)
     lh.append(left, right)
@@ -1195,7 +1193,7 @@ export function renderReport(
 
       const stTd = h('td', 'cell-status')
       stTd.setAttribute('data-label', t.colStatus)
-      stTd.append(makeBadge(item.status, t.statusLabels[item.status], item.status === 'fail' || item.status === 'warn', true))
+      stTd.append(makeBadge(item.status, t.statusLabels[item.status], item.status === 'fail' || item.status === 'warn'))
       tr.append(stTd)
 
       if (showExpectedCol) {

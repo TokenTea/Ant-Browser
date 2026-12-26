@@ -3,8 +3,6 @@
   --bg-canvas: #F3F6FC;
   --bg-surface: #FFFFFF;
   --bg-sub: #F8FAFC;
-  --bg-header: #EFF4FA;
-  --bg-subtle: #EEF3FA;
   --bg-hover: rgba(36, 73, 240, 0.032);
   --bg-control-hover: rgba(36, 73, 240, 0.075);
 
@@ -14,7 +12,6 @@
   --ink-secondary: #334155;
   --ink-muted: #64748B;
   --cobalt: #2449F0;
-  --cobalt-hover: #1C3FE0;
   --cobalt-deep: #1B3AD4;
   --cobalt-divider: #4766F2;
   --blueprint-deep: #1B3AD4;
@@ -22,10 +19,8 @@
   --blueprint-tint-0: #F8FAFF;
   --blueprint-tint-1: #EFF4FF;
   --blueprint-tint-2: #E2ECFF;
-  --blueprint-tint-3: #D5E4FF;
   --blueprint-soft: #EFF4FF;
   --blueprint-line: #C7D7FE;
-  --blueprint-line-strong: #93B4FD;
   --blueprint-border: rgba(36, 73, 240, 0.30);
 
   /* Architectural 1px grid rules */
@@ -34,10 +29,6 @@
   --grid-strong: #94A3B8;
 
   /* Strictly reserved semantic tier & probe diagnostic colors */
-  --tier-green: #059669;
-  --tier-yellow: #D97706;
-  --tier-orange: #EA580C;
-  --tier-red: #DC2626;
   --tier-green-on-cobalt: #34D399;
   --tier-yellow-on-cobalt: #FBBF24;
   --tier-orange-on-cobalt: #FB923C;
@@ -388,46 +379,16 @@ html, body {
   background: var(--bg-sub);
 }
 
-.badge-pass {
-  color: var(--success);
-  background: var(--success-bg);
-  border-color: var(--success-border);
-}
-
 .badge-warn {
   color: var(--warning-text);
   background: var(--warning-bg);
   border-color: var(--warning-border);
 }
 
-.badge-orange {
-  color: var(--orange-text);
-  background: var(--orange-bg);
-  border-color: var(--orange-border);
-}
-
 .badge-fail {
   color: var(--error);
   background: var(--error-bg);
   border-color: var(--error-border);
-}
-
-.badge-info {
-  color: var(--blueprint);
-  background: var(--blueprint-soft);
-  border-color: var(--blueprint-border);
-}
-
-.badge-skip {
-  color: var(--ink-muted);
-  background: var(--bg-sub);
-  border-color: var(--grid-faint);
-}
-
-.badge-neutral {
-  color: var(--ink-secondary);
-  background: var(--bg-sub);
-  border-color: var(--grid-line);
 }
 
 .status-dot {
@@ -443,7 +404,6 @@ html, body {
 .dot-fail { background: var(--error); }
 .dot-info { background: var(--blueprint); }
 .dot-skip { background: var(--grid-strong); }
-.dot-carbon { background: var(--ink); }
 
 /* ==========================================================================
    Air-Gapped Offline Notice Strip (.notice > .notice-inner)
@@ -1182,31 +1142,26 @@ button.telemetry-index:focus-visible {
   outline-offset: 1px;
 }
 
-.chain-node-pass,
 .chain-node.chain-pass {
   border-color: var(--grid-line);
   background: var(--bg-surface);
 }
 
-.chain-node-pass:hover,
 .chain-node.chain-pass:hover {
   border-color: var(--cobalt);
   background: var(--blueprint-tint-0);
 }
 
-.chain-node-fail,
 .chain-node.chain-fail {
   border-color: var(--error-border);
   background: var(--error-bg);
 }
 
-.chain-node-warn,
 .chain-node.chain-warn {
   border-color: var(--warning-border);
   background: var(--warning-bg);
 }
 
-.chain-node-skip,
 .chain-node.chain-skip {
   border-style: dashed;
   border-color: var(--grid-strong);
@@ -2272,6 +2227,7 @@ tbody tr:hover .row-copy-btn,
   .row-copy-btn,
   .collapse-all-btn,
   .deduction-inspect,
+  .deduction-more,
   .layer-chevron {
     display: none !important;
   }
@@ -2365,9 +2321,15 @@ tbody tr:hover .row-copy-btn,
     fill: #0F172A !important;
     stroke: none !important;
   }
+  .deduction-row {
+    display: grid !important;
+  }
   .deduction-row,
   .nominal-confirm {
     background: #FFFFFF !important;
+    border-color: var(--grid-line) !important;
+  }
+  .score-tier-badge {
     border-color: var(--grid-line) !important;
   }
   .score-instrument-foot,

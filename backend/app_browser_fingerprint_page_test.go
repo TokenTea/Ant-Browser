@@ -369,7 +369,7 @@ func TestFingerprintCheckContextHotOpenPrefersRunningBrowserBinary(t *testing.T)
 	}
 }
 
-func TestBuildBrowserFingerprintExpectedForEngineAndNonEmptyPrecedence(t *testing.T) {
+func TestBuildBrowserFingerprintExpectedForEngineAndPrecedence(t *testing.T) {
 	args := []string{
 		"--fingerprint=4242",
 		"--fingerprint-brand=Chrome",
@@ -384,9 +384,11 @@ func TestBuildBrowserFingerprintExpectedForEngineAndNonEmptyPrecedence(t *testin
 		"--window-size=1280,720",
 	}
 
+	// Trailing empty --fingerprint-locale= preserves --lang=en-US, while trailing empty --fingerprint-timezone=
+	// clears timezone to follow system (matching aliasmodeChromiumDriver's latestArgIndexOfAny semantics).
 	aliasExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineAliasmodeChromium)
-	if aliasExp.Language != "en-US" || aliasExp.Timezone != "America/New_York" {
-		t.Fatalf("aliasmode non-empty precedence failed: %+v", aliasExp)
+	if aliasExp.Language != "en-US" || aliasExp.Timezone != "" {
+		t.Fatalf("aliasmode locale/timezone precedence mismatch: %+v", aliasExp)
 	}
 	if aliasExp.Brand != "" || aliasExp.Platform != "" || aliasExp.HardwareConcurrency != "" {
 		t.Fatalf("aliasmode should omit adryfish-only fields: %+v", aliasExp)
@@ -395,12 +397,44 @@ func TestBuildBrowserFingerprintExpectedForEngineAndNonEmptyPrecedence(t *testin
 		t.Fatalf("aliasmode udp=direct should clear webrtcPolicy: %+v", aliasExp)
 	}
 
+	// Explicit non-empty timezone stays active for Aliasmode.
+	aliasWithTz := buildBrowserFingerprintExpectedForEngine([]string{
+		"--timezone=Asia/Tokyo",
+		"--fingerprint-timezone=America/New_York",
+	}, browser.CoreEngineAliasmodeChromium)
+	if aliasWithTz.Timezone != "America/New_York" {
+		t.Fatalf("aliasmode explicit timezone = %q, want America/New_York", aliasWithTz.Timezone)
+	}
+
+	// writeBrowserLanguagePreferencesForEngine agrees with drivers: trailing empty --fingerprint-timezone=
+	// does NOT infer variations_country from the cleared earlier timezone.
+	prefsRoot := t.TempDir()
+	if err := writeBrowserLanguagePreferencesForEngine(prefsRoot, []string{"--timezone=America/New_York", "--fingerprint-timezone="}, browser.CoreEngineAliasmodeChromium); err != nil {
+		t.Fatalf("writeBrowserLanguagePreferencesForEngine error = %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(prefsRoot, "Local State")); !os.IsNotExist(err) {
+		t.Fatalf("expected Local State not to be written when trailing --fingerprint-timezone= clears timezone")
+	}
+
 	fpExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineFingerprintChromium)
-	if fpExp.Brand != "Chrome" || fpExp.Platform != "windows" || fpExp.HardwareConcurrency != "8" {
+	if fpExp.Brand != "Chrome" || fpExp.Platform != "windows" || fpExp.HardwareConcurrency != "8" || fpExp.Timezone != "America/New_York" {
 		t.Fatalf("fp148 should keep adryfish fields: %+v", fpExp)
 	}
 	if fpExp.WebRTCUDPMode != "" || fpExp.WebRTCPolicy != "disable_non_proxied_udp" {
 		t.Fatalf("fp148 must ignore --fingerprint-webrtc-udp=direct and preserve disable_non_proxied_udp: %+v", fpExp)
+	}
+
+	// GroupName containing URL/credentials must be sanitized out of CheckContext.Proxy.
+	app := NewApp(t.TempDir())
+	app.config = &config.Config{}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	sanitizedCtx := app.buildFingerprintCheckContext("p-grp", nil, &BrowserProfile{
+		ProfileId:      "p-grp",
+		ProxyMode:      "dynamic",
+		ProxyGroupName: "https://user:pass@sub.example.com/list",
+	}, nil, fingerprintCheckRuntimeProxy{})
+	if sanitizedCtx.Proxy.GroupName != "" {
+		t.Fatalf("expected URL-like groupName to be sanitized, got %q", sanitizedCtx.Proxy.GroupName)
 	}
 
 	vanillaExp := buildBrowserFingerprintExpectedForEngine(args, browser.CoreEngineVanillaChromium)

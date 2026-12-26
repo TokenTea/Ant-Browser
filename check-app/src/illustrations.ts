@@ -38,13 +38,13 @@ function mergeChainStatus(statuses: CheckStatus[]): CheckStatus {
   return 'info'
 }
 
-export type BusConnectorKind = 'solid' | 'pass' | 'warn' | 'fail' | 'open-switch' | 'broken'
+type BusConnectorKind = 'solid' | 'pass' | 'warn' | 'fail' | 'open-switch' | 'broken'
 
 /**
  * Precision 0px topology bus connector; semantic colors (#059669 / #D97706 / #DC2626)
  * are strictly reserved for pass/warn/fail/broken states.
  */
-export function createBusConnector(
+function createBusConnector(
   kind: BusConnectorKind,
   titleText: string,
 ): SVGSVGElement {

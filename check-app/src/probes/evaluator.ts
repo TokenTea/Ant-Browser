@@ -2716,7 +2716,10 @@ export function evaluateReport(input: EvaluationInput): EvaluationOutput {
       verdictEn = `${p2Count} moderate warnings accumulated; low consistency`
     }
   } else if (scoreTier === 'yellow') {
-    if (p1Count > 0 && p2Count > 0) {
+    if (p0Count > 0) {
+      verdictZh = `发现 ${p0Count} 项高危风控信号`
+      verdictEn = `${p0Count} high-risk automation/leak signal${p0Count > 1 ? 's' : ''} found`
+    } else if (p1Count > 0 && p2Count > 0) {
       verdictZh = `发现 ${p1Count} 项一致性风险与 ${p2Count} 项警告`
       verdictEn = `${p1Count} consistency risk${p1Count > 1 ? 's' : ''} and ${p2Count} warning${p2Count > 1 ? 's' : ''} found`
     } else if (p1Count > 0) {

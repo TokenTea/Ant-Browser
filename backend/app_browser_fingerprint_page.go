@@ -333,9 +333,12 @@ func (a *App) buildFingerprintCheckProxySummary(
 		}
 	}
 
-	// Double-check displayName never accidentally holds raw proxy URI/credentials.
+	// Double-check displayName/groupName never accidentally hold raw proxy URI/credentials.
 	if strings.Contains(summary.DisplayName, "://") || strings.Contains(summary.DisplayName, "@") {
 		summary.DisplayName = ""
+	}
+	if strings.Contains(summary.GroupName, "://") || strings.Contains(summary.GroupName, "@") {
+		summary.GroupName = ""
 	}
 	return summary
 }
@@ -481,9 +484,6 @@ type BrowserFingerprintExpectedInfo struct {
 	AcceptLanguage      string `json:"acceptLanguage"`
 	Timezone            string `json:"timezone"`
 	HardwareConcurrency string `json:"hardwareConcurrency"`
-	DeviceMemory        string `json:"deviceMemory"`
-	ColorDepth          string `json:"colorDepth"`
-	TouchPoints         string `json:"touchPoints"`
 	WindowSize          string `json:"windowSize"`
 	DeviceScaleFactor   string `json:"deviceScaleFactor,omitempty"`
 	Brand               string `json:"brand"`
@@ -495,14 +495,8 @@ type BrowserFingerprintExpectedInfo struct {
 	GPUHost             bool   `json:"gpuHost,omitempty"`
 	WebRTCPolicy        string `json:"webrtcPolicy"`
 	WebRTCUDPMode       string `json:"webrtcUdpMode,omitempty"`
-	DoNotTrack          string `json:"doNotTrack"`
-	MediaDevices        string `json:"mediaDevices"`
 	CanvasNoise         string `json:"canvasNoise"`
-	AudioNoise          string `json:"audioNoise"`
 	ClientRectsNoise    string `json:"clientRectsNoise"`
-	FontList            string `json:"fontList"`
-	WebGLVendor         string `json:"webglVendor"`
-	WebGLRenderer       string `json:"webglRenderer"`
 }
 
 func buildBrowserFingerprintExpected(args []string) BrowserFingerprintExpectedInfo {
@@ -533,9 +527,9 @@ func buildBrowserFingerprintExpectedForEngine(args []string, engineType string) 
 	if hasExplicitEngine && normalizedEngine == browser.CoreEngineVanillaChromium {
 		timezone = ""
 	} else if hasExplicitEngine && normalizedEngine == browser.CoreEngineFingerprintChromium {
-		timezone = browserLastNonEmptyArgValue(normalizedArgs, browserTimezoneArg)
+		timezone = browserLastArgValue(normalizedArgs, browserTimezoneArg)
 	} else {
-		timezone = browserLastNonEmptyArgValue(normalizedArgs, browserTimezoneArg, browserAliasmodeTimezoneArg)
+		timezone = browserLastArgValue(normalizedArgs, browserTimezoneArg, browserAliasmodeTimezoneArg)
 	}
 	if strings.EqualFold(timezone, "system") || strings.EqualFold(timezone, "local") {
 		timezone = ""

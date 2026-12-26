@@ -1093,4 +1093,10 @@ test('styles.css uses widened 1240px separated bands, clean section headers with
     /\.layer-header\s*\{[^}]*border-bottom:\s*1px\s+solid\s+var\(--grid-faint\)\s*!important;/.test(printBlock),
     '@media print must give all forced-open layer headers a bottom divider',
   )
+  assert.ok(printBlock.includes('.deduction-more'), '@media print must hide .deduction-more button')
+  assert.ok(
+    /\.deduction-row\s*\{[^}]*display:\s*grid\s*!important;/.test(printBlock),
+    '@media print must force-display collapsed .deduction-row entries',
+  )
+  assert.ok(printBlock.includes('.score-tier-badge'), '@media print must keep .score-tier-badge border visible on white paper')
 })
