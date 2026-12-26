@@ -1,10 +1,10 @@
 ﻿; Ant Browser NSIS Installer Script
-; Usage: makensis /DVERSION=2.2.1 /DSTAGINGDIR=C:\path\to\staging installer.nsi
+; Usage: makensis /DVERSION=2.2.2 /DSTAGINGDIR=C:\path\to\staging installer.nsi
 
 Unicode True
 
 !ifndef VERSION
-  !define VERSION "2.2.1"
+  !define VERSION "2.2.2"
 !endif
 !ifndef STAGINGDIR
   !define STAGINGDIR "..\packaging\staging"

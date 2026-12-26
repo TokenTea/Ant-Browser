@@ -5,6 +5,35 @@
 
 > 新版本更新日志请新增到 `docs/changelogs/<版本号>.md`（文件名即版本号，如 `2.0.1.md`），发布工作流会直接读取该文件；本文件由脚本聚合生成。
 
+## 2.2.2 - 2026-12-26
+<!-- release-title: v2.2.2 — 修复 Chromium 159+ 加密书签回滚、Mihomo 冷启动与端口分配稳健性及备份上传竞态 -->
+
+`Ant Browser v2.2.2` 替代未完成发布的 `v2.2.1` 标签，汇总书签同步、Mihomo 代理启动稳健性与远程备份上传可靠性的完整修复，彻底解决 Chromium 159+ 加密书签覆盖明文修改、默认书签重复追加、Windows 独立 TCP/UDP 排除端口段分配耗尽、Mihomo 冷启动节点就绪竞态以及 Go 1.26 Windows 明文 HTTP 文件上传数据竞态。
+
+### 🐛 问题修复
+
+- **同步清理 Chromium 159+ 本地加密书签缓存、统一检测书签名称并修复同步并发竞态**：写入明文 `Default\Bookmarks` 后同步移除本地 `EncryptedBookmarks` / `EncryptedBookmarks2`（及 `.bak`）缓存，避免 Chromium 159/160 启动时用旧加密副本静默覆盖修改（严禁触碰 `AccountBookmarks` / `EncryptedAccountBookmarks2`）；旧版与内置环境体检书签统一迁移为 `TokenT Fingerprint`（指向 `https://fingerprint.horizon2nd.com/`）且保留用户自定义书签名称；`BookmarkSyncToProfiles` 在 `browserMgr.Mutex` 锁内快照实例元数据，消除并发更新实例时的潜在数据竞态。
+- **延续并巩固根路径 `/` 规范化判重、去重与 `toChromiumTime` 溢出修复**：对 `http` / `https` 空路径统一补齐根路径 `/`，清理历史重复项并保证整树 `guid` 唯一与清空失效 `checksum`，消除 290 年 `time.Duration` 溢出。
+- **修复 Windows 独立 TCP/UDP 排除端口段分配耗尽与端口碰撞**：新增 `nextAvailablePortExcluding` / `nextAvailablePortWithRetryExcluding`，结合 TCP 优先、UDP 优先与 `[20000, 60000]` 随机端口回退策略，并经 `reservedPortsLocked` 显式排除 `ctrlAddr` 与待绑定/已分配槽位端口，避开 Hyper-V / WSL2 / WinNAT 连续仅 UDP 排除端口段导致的重试耗尽与同批次端口冲突。
+- **修复 Mihomo 冷启动 `/version` 与 `/proxies` 就绪竞态、中止清理与回滚稳健性**：`waitExpectedProxiesLoaded` 改为带超时边界、`ctx.Err()` 与进程早退感知的轮询校验；新增 `ready` 就绪门闩防止冷启动早退误触发后台自愈；`startProcessLocked` 在重启前先清理并等待旧进程退出再重建日志与启动；热重载遇调用方取消或停机不再误杀健康主进程；回滚与批次失败重载仅在主进程运行时执行，避免冷启动中止后拉起空进程。
+- **修复 Go 1.26 Windows 明文 HTTP 上传 `poll.SendFile` 数据竞态并隔离测试桩**：新增 `channels.PlainReader` 并在 OpenList 与 S3（单分片及多分片）上传路径屏蔽 `*os.File` / `syscall.Conn` 触发 Windows `TransmitFile` / `FD.Read` 竞态；将 OpenList 测试桩 `test_server.go` 重命名为 `test_server_test.go`，避免生产构建链接 `testing` / `net/http/httptest`；同步清理未使用的 `nextAvailablePort` 与 `methodMOVE` / `move` / `resourceURL`。
+
+> **提示**：如在使用中遇到问题或有功能建议，欢迎前往 [Issues](https://github.com/TokenTea/Ant-Browser/issues) 反馈。
+
+### ✅ 兼容性与验证
+
+- **运行环境**：Windows 10 / 11（64 位）；发行包默认不内置 Chromium 浏览器内核。
+- **验证覆盖**：
+  - `backend`：在 Go `1.26.0`（精确匹配 CI 工具链）与 Go `1.27.4` 双工具链下通过 `go vet ./backend/... ./internal/... .` 与全量 `go test -race -count=1`，并完成 `channels/...` 与 `proxy` 10× `-race` 压力回归及并发/端口 5× 回归验证（含 Windows 排除端口段与保留端口模拟、Mihomo 冷启动延迟/早退/回滚/重载取消、OpenList/S3 `PlainReader` 与 HTTP 413 早返竞态回归、加密书签缓存清理与并发同步无竞态测试）。
+  - **真实 Chromium 160 双轮防回滚验证**：完整复制带 `Local State` / `Preferences` / `Secure Preferences` / `EncryptedBookmarks2` / `AccountBookmarks` 的临时档案后，16 条重复书签收敛为 12 条（首条为 `TokenT Fingerprint`），第 1 轮重建 `EncryptedBookmarks2` 后第 2 轮重启仍保持 12 条零回滚且账号书签完整保留。
+  - `frontend`、`check-app` 与文档：`frontend` 单测（56/56）与 `tsc --noEmit`、`check-app` 单测（30/30）与 `vite build`、`scripts/ops` 单测（9/9）与 `python scripts/ops/check-docs.py`（`BLOCK 0 / WARN 0`）全部通过。
+
+### 🚀 下载与安装
+
+- **标准安装版（推荐）**：`AntBrowser-Setup-2.2.2.exe`（默认安装至当前用户目录，免管理员权限）。
+- **便携免安装版**：`AntBrowser-2.2.2-windows-amd64-portable.zip`（解压后直接运行 `ant-chrome.exe`）。
+- **校验清单**：同页附带 `update-manifest.json`，包含发行包 SHA-256 摘要用于完整性核验。
+
 ## 2.2.1 - 2026-12-26
 <!-- release-title: v2.2.1 — 修复默认书签重复追加、旧体检书签迁移回滚与时间戳溢出 -->
 
