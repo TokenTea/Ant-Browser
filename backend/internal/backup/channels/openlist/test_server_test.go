@@ -85,7 +85,7 @@ func (store *memoryWebDAV) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
-	case methodMOVE:
+	case `MOVE`:
 		if store.rejectMoves {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return

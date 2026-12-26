@@ -326,7 +326,7 @@ func (client *Client) uploadFile(ctx context.Context, localPath, fileName, artif
 	if err != nil {
 		return File{}, err
 	}
-	body := channels.NewUploadProgressReader(file, info.Size(), progress)
+	body := channels.PlainReader(channels.NewUploadProgressReader(file, info.Size(), progress))
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), body)
 	if err != nil {
 		return File{}, fmt.Errorf("create S3 upload request failed: %w", err)
@@ -558,6 +558,7 @@ func (client *Client) uploadPart(ctx context.Context, file *os.File, offset, par
 		})
 	}
 
+	body = channels.PlainReader(body)
 	request, err := http.NewRequestWithContext(ctx, http.MethodPut, target.String(), body)
 	if err != nil {
 		return "", fmt.Errorf("create S3 upload part request failed: %w", err)

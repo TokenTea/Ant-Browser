@@ -13,10 +13,11 @@ import (
 )
 
 const (
-	SchemaVersion           = 2
-	DefaultOnlineCheckURL   = "https://fingerprint.horizon2nd.com/"
-	LegacyCheckBookmarkURL  = "ant://fingerprint-check"
-	OfflineCheckSentinelURL = "ant://fingerprint-check-offline"
+	SchemaVersion            = 2
+	DefaultOnlineCheckURL    = "https://fingerprint.horizon2nd.com/"
+	DefaultCheckBookmarkName = "TokenT Fingerprint"
+	LegacyCheckBookmarkURL   = "ant://fingerprint-check"
+	OfflineCheckSentinelURL  = "ant://fingerprint-check-offline"
 
 	offlineContextPlaceholder = "__ANT_CHECK_OFFLINE_CONTEXT__"
 	tempDirName               = "ant-browser-check"
@@ -233,4 +234,15 @@ func IsLegacyCheckBookmarkURL(rawURL string) bool {
 	}
 	p := strings.ToLower(filepath.ToSlash(parsed.Path))
 	return strings.Contains(p, "/fingerprint-check/") && strings.HasSuffix(p, "/index.html")
+}
+
+// IsLegacyCheckBookmarkName returns true for empty or built-in legacy fingerprint-check bookmark names
+// so migrations can standardize them to DefaultCheckBookmarkName without overwriting custom user names.
+func IsLegacyCheckBookmarkName(rawName string) bool {
+	switch strings.ToLower(strings.TrimSpace(rawName)) {
+	case "", "指纹检测", "环境体检", "fingerprint", "fingerprint check", "tokent fingerprint":
+		return true
+	default:
+		return false
+	}
 }

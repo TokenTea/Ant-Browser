@@ -8,12 +8,15 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,10 +24,12 @@ import (
 )
 
 const (
-	mihomoIdleSlotTTL            = 45 * time.Second
-	mihomoIdleCleanupInterval    = 15 * time.Second
-	mihomoAutoRestartMaxAttempts = 3
-	mihomoAutoRestartWindow      = 60 * time.Second
+	mihomoIdleSlotTTL                 = 45 * time.Second
+	mihomoIdleCleanupInterval         = 15 * time.Second
+	mihomoAutoRestartMaxAttempts      = 3
+	mihomoAutoRestartWindow           = 60 * time.Second
+	mihomoExpectedProxiesReadyTimeout = 3 * time.Second
+	mihomoExpectedProxiesPollInterval = 40 * time.Millisecond
 )
 
 var mihomoAutoRestartBackoffs = []time.Duration{
@@ -71,9 +76,10 @@ type MihomoListenerSlot struct {
 }
 
 type mihomoProcess struct {
-	cmd  *exec.Cmd
-	pid  int
-	done chan struct{}
+	cmd   *exec.Cmd
+	pid   int
+	done  chan struct{}
+	ready bool
 }
 
 // MihomoManager manages one shared background mihomo.exe process for all listeners and delay checks.
@@ -244,7 +250,10 @@ func (m *MihomoManager) ensureBridgeContextWithScheme(
 		}
 	}
 	if port <= 0 {
-		port, err = nextAvailablePort()
+		m.mu.Lock()
+		reserved := m.reservedPortsLocked()
+		m.mu.Unlock()
+		port, err = nextAvailablePortExcluding(reserved)
 		if err != nil {
 			return "", "", err
 		}
@@ -280,7 +289,10 @@ func (m *MihomoManager) ensureBridgeContextWithScheme(
 
 	if err := waitTCPPortReadyContext(ctx, "127.0.0.1", port, 3*time.Second); err != nil {
 		// Retry once on a fresh port in case the chosen port had an OS bind conflict.
-		freshPort, portErr := nextAvailablePort()
+		m.mu.Lock()
+		reserved := m.reservedPortsLocked(port)
+		m.mu.Unlock()
+		freshPort, portErr := nextAvailablePortExcluding(reserved)
 		if portErr == nil {
 			m.mu.Lock()
 			if s := m.slots[key]; s != nil {
@@ -324,8 +336,34 @@ func (m *MihomoManager) rollbackNewOrFailedSlot(key string, previous *MihomoList
 	} else {
 		m.slots[key] = previous
 	}
+	running := m.isRunningLocked()
 	m.mu.Unlock()
+	if !running {
+		return
+	}
 	m.reloadAfterSlotChange("rollback_slot")
+}
+
+func (m *MihomoManager) reservedPortsLocked(extra ...int) map[int]struct{} {
+	reserved := make(map[int]struct{}, len(m.slots)+len(extra)+1)
+	if m.ctrlAddr != "" {
+		if _, portStr, err := net.SplitHostPort(m.ctrlAddr); err == nil {
+			if p, convErr := strconv.Atoi(portStr); convErr == nil && p > 0 {
+				reserved[p] = struct{}{}
+			}
+		}
+	}
+	for _, slot := range m.slots {
+		if slot != nil && slot.Port > 0 {
+			reserved[slot.Port] = struct{}{}
+		}
+	}
+	for _, p := range extra {
+		if p > 0 {
+			reserved[p] = struct{}{}
+		}
+	}
+	return reserved
 }
 
 // ComputeTargetBridgeKey hashes normalized target config, resolved chain hops (if chain://), and DNS.
@@ -411,6 +449,7 @@ func (m *MihomoManager) EnsureBatchBridgesContext(
 
 	m.mu.Lock()
 	running := m.isRunningLocked()
+	reservedPorts := m.reservedPortsLocked()
 	m.mu.Unlock()
 
 	for _, rawID := range proxyIDs {
@@ -467,11 +506,12 @@ func (m *MihomoManager) EnsureBatchBridgesContext(
 			results[id] = BatchBridgeSlotResult{Err: err}
 			continue
 		}
-		port, portErr := nextAvailablePort()
+		port, portErr := nextAvailablePortExcluding(reservedPorts)
 		if portErr != nil {
 			results[id] = BatchBridgeSlotResult{Err: portErr}
 			continue
 		}
+		reservedPorts[port] = struct{}{}
 		newSlotsByKey[key] = &pendingTarget{
 			proxyID:    id,
 			key:        key,
@@ -522,7 +562,11 @@ func (m *MihomoManager) EnsureBatchBridgesContext(
 				m.slots[key] = item.previous
 			}
 		}
+		runningAfterErr := m.isRunningLocked()
 		m.mu.Unlock()
+		if runningAfterErr {
+			m.reloadAfterSlotChange("rollback_batch_slots")
+		}
 		for id := range idToKey {
 			results[id] = BatchBridgeSlotResult{Err: err}
 		}
@@ -794,9 +838,42 @@ func (m *MihomoManager) BatchTestDelay(
 	return results
 }
 
+func (m *MihomoManager) isStopSignaled() bool {
+	if m == nil || m.stopCh == nil {
+		return false
+	}
+	select {
+	case <-m.stopCh:
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *MihomoManager) withStopCancel(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if m == nil || m.stopCh == nil {
+		return context.WithCancel(ctx)
+	}
+	opCtx, cancel := context.WithCancel(ctx)
+	go func() {
+		select {
+		case <-m.stopCh:
+			cancel()
+		case <-opCtx.Done():
+		}
+	}()
+	return opCtx, cancel
+}
+
 func (m *MihomoManager) syncAndReloadLocked(ctx context.Context, expectedProxies []string) error {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if m.isStopSignaled() {
+		return fmt.Errorf("mihomo 管理器已停止")
 	}
 	binaryPath, err := m.ResolveBinaryPath()
 	if err != nil {
@@ -813,7 +890,7 @@ func (m *MihomoManager) syncAndReloadLocked(ctx context.Context, expectedProxies
 		return fmt.Errorf("mihomo 管理器已停止")
 	}
 	if m.ctrlAddr == "" {
-		ctrlPort, portErr := nextAvailablePort()
+		ctrlPort, portErr := nextAvailablePortExcluding(m.reservedPortsLocked())
 		if portErr != nil {
 			m.mu.Unlock()
 			return portErr
@@ -838,31 +915,163 @@ func (m *MihomoManager) syncAndReloadLocked(ctx context.Context, expectedProxies
 		return fmt.Errorf("写入 mihomo 配置失败: %w", err)
 	}
 
+	opCtx, cancelOp := m.withStopCancel(ctx)
+	defer cancelOp()
+
 	if !running {
-		if err := m.startProcessLocked(ctx, binaryPath, cfgPath, workDir, ctrlAddr, client); err != nil {
+		if err := m.startProcessLocked(opCtx, binaryPath, cfgPath, workDir, ctrlAddr, client); err != nil {
+			if m.isStopSignaled() {
+				return fmt.Errorf("mihomo 管理器已停止")
+			}
 			return err
 		}
 	} else {
-		if err := client.ReloadConfig(ctx, cfgPath); err != nil {
+		if err := client.ReloadConfig(opCtx, cfgPath); err != nil {
+			if m.isStopSignaled() {
+				return fmt.Errorf("mihomo 管理器已停止")
+			}
+			// Never kill a healthy shared Mihomo process merely because one caller canceled its own context.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			// Process may have died between check and reload; restart once.
-			if startErr := m.startProcessLocked(ctx, binaryPath, cfgPath, workDir, ctrlAddr, client); startErr != nil {
-				return fmt.Errorf("mihomo 热重载失败: %w", err)
+			if startErr := m.startProcessLocked(opCtx, binaryPath, cfgPath, workDir, ctrlAddr, client); startErr != nil {
+				if m.isStopSignaled() {
+					return fmt.Errorf("mihomo 管理器已停止")
+				}
+				return fmt.Errorf("mihomo 热重载失败: %w (重启失败: %v)", err, startErr)
 			}
 		}
 	}
 
 	if len(expectedProxies) > 0 {
-		loadedProxies, err := client.Proxies(ctx)
-		if err != nil {
-			return fmt.Errorf("校验 mihomo 加载代理列表失败: %w", err)
+		m.mu.Lock()
+		var procDone <-chan struct{}
+		if m.proc != nil {
+			procDone = m.proc.done
 		}
-		for _, name := range expectedProxies {
-			if _, ok := loadedProxies[name]; !ok {
-				return fmt.Errorf("mihomo 未加载目标节点 (%s)，请检查节点字段与配置合法性；日志: %s", name, filepath.Join(workDir, "mihomo.log"))
+		m.mu.Unlock()
+		if err := waitExpectedProxiesLoaded(
+			opCtx,
+			client.Proxies,
+			expectedProxies,
+			procDone,
+			workDir,
+			mihomoExpectedProxiesReadyTimeout,
+			mihomoExpectedProxiesPollInterval,
+		); err != nil {
+			if m.isStopSignaled() {
+				return fmt.Errorf("mihomo 管理器已停止")
 			}
+			return err
 		}
 	}
 	return nil
+}
+
+// waitExpectedProxiesLoaded polls Mihomo /proxies until all expected proxy names are loaded.
+// Mihomo's hub.ApplyConfig starts the external controller (/version) before executor.ApplyConfig
+// finishes registering proxies, so cold starts can briefly observe an incomplete proxy list.
+func waitExpectedProxiesLoaded(
+	ctx context.Context,
+	fetchProxies func(context.Context) (map[string]json.RawMessage, error),
+	expectedProxies []string,
+	procDone <-chan struct{},
+	workDir string,
+	timeout time.Duration,
+	pollInterval time.Duration,
+) error {
+	if len(expectedProxies) == 0 {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if timeout <= 0 {
+		timeout = mihomoExpectedProxiesReadyTimeout
+	}
+	if pollInterval <= 0 {
+		pollInterval = mihomoExpectedProxiesPollInterval
+	}
+
+	logPath := filepath.Join(workDir, "mihomo.log")
+	deadline := time.Now().Add(timeout)
+	pollCtx, cancelPoll := context.WithDeadline(ctx, deadline)
+	defer cancelPoll()
+
+	var lastErr error
+	gotProxyList := false
+	missingName := expectedProxies[0]
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		select {
+		case <-procDone:
+			return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
+		default:
+		}
+
+		loadedProxies, err := fetchProxies(pollCtx)
+		if err == nil {
+			gotProxyList = true
+			missingName = ""
+			for _, name := range expectedProxies {
+				if _, ok := loadedProxies[name]; !ok {
+					missingName = name
+					break
+				}
+			}
+			if missingName == "" {
+				return nil
+			}
+		} else {
+			lastErr = err
+		}
+
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		select {
+		case <-procDone:
+			return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
+		default:
+		}
+
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			if !gotProxyList && lastErr != nil {
+				return fmt.Errorf("校验 mihomo 加载代理列表失败: %w", lastErr)
+			}
+			return fmt.Errorf("mihomo 未加载目标节点 (%s)，请检查节点字段与配置合法性；日志: %s", missingName, logPath)
+		}
+
+		pause := pollInterval
+		if remaining < pause {
+			pause = remaining
+		}
+		timer := time.NewTimer(pause)
+		select {
+		case <-ctx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return ctx.Err()
+		case <-procDone:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
+		case <-timer.C:
+		}
+	}
 }
 
 func (m *MihomoManager) startProcessLocked(
@@ -873,6 +1082,35 @@ func (m *MihomoManager) startProcessLocked(
 	ctrlAddr string,
 	client *mihomoControllerClient,
 ) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if m.isStopSignaled() {
+		return fmt.Errorf("mihomo 管理器已停止")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// Stop and reap any previous process before creating a fresh log file and rebinding ctrlAddr/slots.
+	m.mu.Lock()
+	if m.stopping {
+		m.mu.Unlock()
+		return fmt.Errorf("mihomo 管理器已停止")
+	}
+	oldProc := m.proc
+	m.proc = nil
+	m.mu.Unlock()
+	if oldProc != nil && oldProc.cmd != nil && oldProc.cmd.Process != nil {
+		_ = oldProc.cmd.Process.Kill()
+		if oldProc.done != nil {
+			select {
+			case <-oldProc.done:
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
+
 	logPath := filepath.Join(workDir, "mihomo.log")
 	logFile, err := os.Create(logPath)
 	if err != nil {
@@ -897,17 +1135,34 @@ func (m *MihomoManager) startProcessLocked(
 		done: make(chan struct{}),
 	}
 	m.mu.Lock()
-	if m.proc != nil && m.proc.cmd != nil && m.proc.cmd.Process != nil {
-		_ = m.proc.cmd.Process.Kill()
-	}
 	m.proc = p
 	m.mu.Unlock()
 
 	go m.watchProcess(p)
 
+	abortStart := func() {
+		m.mu.Lock()
+		if m.proc == p {
+			m.proc = nil
+		}
+		m.mu.Unlock()
+		_ = cmd.Process.Kill()
+		<-p.done
+	}
+
 	deadline := time.Now().Add(8 * time.Second)
+	stopCtx, cancelStop := m.withStopCancel(ctx)
+	defer cancelStop()
+	startCtx, cancelStart := context.WithDeadline(stopCtx, deadline)
+	defer cancelStart()
+
 	for time.Now().Before(deadline) {
+		if m.isStopSignaled() {
+			abortStart()
+			return fmt.Errorf("mihomo 管理器已停止")
+		}
 		if err := ctx.Err(); err != nil {
+			abortStart()
 			return err
 		}
 		select {
@@ -915,7 +1170,26 @@ func (m *MihomoManager) startProcessLocked(
 			return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
 		default:
 		}
-		if _, err := client.Version(ctx); err == nil {
+		if _, err := client.Version(startCtx); err == nil {
+			m.mu.Lock()
+			if m.stopping {
+				m.mu.Unlock()
+				abortStart()
+				return fmt.Errorf("mihomo 管理器已停止")
+			}
+			if m.proc != p {
+				m.mu.Unlock()
+				return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
+			}
+			select {
+			case <-p.done:
+				m.proc = nil
+				m.mu.Unlock()
+				return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
+			default:
+			}
+			p.ready = true
+			m.mu.Unlock()
 			logger.New("Mihomo").Info("mihomo 主进程已启动",
 				logger.F("pid", p.pid),
 				logger.F("controller", ctrlAddr),
@@ -924,13 +1198,30 @@ func (m *MihomoManager) startProcessLocked(
 		}
 		timer := time.NewTimer(80 * time.Millisecond)
 		select {
-		case <-ctx.Done():
-			timer.Stop()
+		case <-stopCtx.Done():
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			abortStart()
+			if m.isStopSignaled() {
+				return fmt.Errorf("mihomo 管理器已停止")
+			}
 			return ctx.Err()
+		case <-p.done:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			return fmt.Errorf("mihomo 进程提前退出: %s", readLogTail(logPath, 500))
 		case <-timer.C:
 		}
 	}
-	_ = cmd.Process.Kill()
+	abortStart()
 	return fmt.Errorf("mihomo 控制器超时未就绪 (%s): %s", ctrlAddr, readLogTail(logPath, 500))
 }
 
@@ -939,11 +1230,16 @@ func (m *MihomoManager) watchProcess(p *mihomoProcess) {
 	close(p.done)
 
 	m.mu.Lock()
-	unexpected := !m.stopping && m.proc == p
+	wasCurrent := m.proc == p
+	if wasCurrent {
+		m.proc = nil
+	}
+	// Only processes that passed startup readiness may trigger background auto-recovery;
+	// cold-start crashes/aborts are handled synchronously by startProcessLocked and its caller.
+	unexpected := !m.stopping && wasCurrent && p.ready
 	startRecovery := false
 	var affectedKeys []string
 	if unexpected {
-		m.proc = nil
 		for key, slot := range m.slots {
 			if slot != nil && slot.RefCount > 0 {
 				affectedKeys = append(affectedKeys, key)

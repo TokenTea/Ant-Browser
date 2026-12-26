@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	methodMOVE     = `MOVE`
 	methodPROPFIND = `PROPFIND`
 	propfindBody   = `<?xml version='1.0' encoding='utf-8'?><d:propfind xmlns:d='DAV:'><d:prop><d:displayname/><d:getcontentlength/><d:getlastmodified/><d:resourcetype/></d:prop></d:propfind>`
 	authModeBasic  = `basic`
@@ -488,26 +487,8 @@ func (c *Client) put(ctx context.Context, remotePath string, body io.Reader, siz
 		body = channels.NewRateLimitedReader(ctx, body, bytesPerSecond)
 	}
 	body = channels.NewUploadProgressReader(body, size, progress)
+	body = channels.PlainReader(body)
 	response, err := c.request(ctx, http.MethodPut, remotePath, body, size, nil)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if !isSuccess(response.StatusCode) {
-		return responseError(response)
-	}
-	return nil
-}
-
-func (c *Client) move(ctx context.Context, sourcePath, targetPath string) error {
-	targetURL, err := c.resourceURL(targetPath)
-	if err != nil {
-		return err
-	}
-	response, err := c.request(ctx, methodMOVE, sourcePath, nil, -1, map[string]string{
-		`Destination`: targetURL.String(),
-		`Overwrite`:   `T`,
-	})
 	if err != nil {
 		return err
 	}
@@ -722,10 +703,6 @@ func (c *Client) requestAtPath(ctx context.Context, method, remotePath string, b
 		return nil, fmt.Errorf(`remote request failed: %w`, err)
 	}
 	return response, nil
-}
-
-func (c *Client) resourceURL(remotePath string) (*url.URL, error) {
-	return c.resourceURLAtPath(remotePath, true)
 }
 
 func (c *Client) resourceURLAtPath(remotePath string, includeRoot bool) (*url.URL, error) {

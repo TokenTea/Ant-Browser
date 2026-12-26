@@ -24,6 +24,8 @@
 | 10 | Wails 事件非空上下文守卫 | 禁止向 `runtime.EventsEmit` 传入 `context.Background()`，须经 `emitRuntimeEvent` 在无 Wails 上下文时安全空返回 |
 | 11 | 备份快照与目录去重 | 默认 `data/app.db` 路径下须显式补回 `VACUUM INTO` 快照条目并跳过活库文件 |
 | 12 | Wails WebView2 外链路由 | 禁止 `window.open` 与 `target="_blank"`，外链须统一经 `openExternalURL` 打开 |
+| 13 | Chromium 加密书签覆盖明文修改 | Chromium 159+ 启动优先解密 `Default\EncryptedBookmarks2`，写入明文 `Bookmarks` 后须同步清理本地旧加密缓存 |
+| 14 | Windows 端口排除段、Mihomo 冷启动与 Go 1.26 SendFile 竞态 | 端口分配须避开独立 TCP/UDP 排除段；Mihomo 冷启动 `/version` 先于 `/proxies` 就绪须轮询；向 `net/http` 传 `*os.File` 须用 `PlainReader` 规避 Go 1.26 Windows `poll.SendFile` 竞态 |
 
 ---
 
@@ -109,4 +111,18 @@
 - 原因：在 Wails WebView2 中直接调用 `window.open()` 或使用 `<a target="_blank">` 会拉起嵌入式 WebView 子窗口而非系统默认浏览器；除 `main.tsx` 垫片外，所有外链必须统一经 `openExternalURL`（封装 `BrowserOpenURL`）打开，并由前端 `R5` AST 回归测试持续拦截。
 - 证据：`frontend/src/shared/utils/externalUrl.ts`、`frontend/src/modules/browser/utils/uiContractRegression.test.ts`。
 - Seen：2026-12-18
+- 状态：active
+
+### 13. Chromium 159+ 本地加密书签会覆盖外部明文 `Bookmarks` 修改
+
+- 原因：Chromium 159/160 启用 `os_crypt` 加密书签（`Default\EncryptedBookmarks` / `EncryptedBookmarks2` 及 `.bak`）。只要旧加密缓存仍存在，启动时会直接解密旧副本并覆盖刚写入的明文 `Default\Bookmarks`（导致默认书签去重与旧体检书签迁移静默回滚）。写入明文 `Bookmarks` 后必须清理上述本地加密缓存文件，但严禁删除 `AccountBookmarks` 与 `EncryptedAccountBookmarks2`。
+- 证据：`backend/internal/browser/bookmarks.go`、`backend/internal/browser/bookmarks_test.go`。
+- Seen：2026-12-26
+- 状态：active
+
+### 14. Windows 独立 TCP/UDP 排除端口段、Mihomo 冷启动时序与 Go 1.26 `SendFile` 竞态
+
+- 原因：① Windows（Hyper-V/WSL2/WinNAT）的 TCP 与 UDP 排除端口段彼此独立且常连续达数百个端口，仅靠顺序 `tcp :0` 再校验同端口 UDP 会在跨进 UDP 排除段时连续失败，须结合 UDP 优先分配与非顺序随机端口回退；② Mihomo `hub.ApplyConfig` 先启动 `external-controller`（`/version` 立即可达）再执行 `executor.ApplyConfig` 注册 `proxies`，冷启动校验目标节点必须带短时轮询与进程早退感知；③ Go 1.26 Windows 标准库 `internal/poll.SendFile` 与 `net/http` 并发 `FD.Read` 在明文 TCP 上对 `FD.offset` 存在数据竞态，文件上传请求体须经 `channels.PlainReader` 屏蔽 `*os.File` 类型断言。
+- 证据：`backend/internal/proxy/runtime_bridge_helpers.go`、`backend/internal/proxy/mihomo_manager.go`、`backend/internal/backup/channels/progress.go`。
+- Seen：2026-12-26
 - 状态：active

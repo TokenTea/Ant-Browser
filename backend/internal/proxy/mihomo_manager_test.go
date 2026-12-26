@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -642,4 +644,325 @@ func TestNextAvailablePortBindsBothTCPAndUDP(t *testing.T) {
 		t.Fatalf("expected UDP bind on %s to succeed: %v", addr, err)
 	}
 	defer udpConn.Close()
+}
+
+func TestWaitExpectedProxiesLoadedHandlesColdStartDelayAndFastExit(t *testing.T) {
+	workDir := t.TempDir()
+
+	// 1. Cold start: /version ready before executor.ApplyConfig finishes updateProxies.
+	var calls atomic.Int32
+	err := waitExpectedProxiesLoaded(
+		context.Background(),
+		func(context.Context) (map[string]json.RawMessage, error) {
+			switch calls.Add(1) {
+			case 1:
+				return map[string]json.RawMessage{}, nil
+			case 2:
+				return nil, errors.New("temporary startup error")
+			case 3:
+				return map[string]json.RawMessage{"DIRECT": json.RawMessage(`{}`)}, nil
+			default:
+				return map[string]json.RawMessage{
+					"DIRECT":  json.RawMessage(`{}`),
+					"px_test": json.RawMessage(`{}`),
+				}, nil
+			}
+		},
+		[]string{"px_test"},
+		make(chan struct{}),
+		workDir,
+		500*time.Millisecond,
+		10*time.Millisecond,
+	)
+	if err != nil {
+		t.Fatalf("expected delayed proxy load to succeed, got: %v", err)
+	}
+	if calls.Load() != 4 {
+		t.Fatalf("poll calls = %d, want 4", calls.Load())
+	}
+
+	// 2. Early process exit fails fast instead of waiting for timeout.
+	procDone := make(chan struct{})
+	close(procDone)
+	started := time.Now()
+	err = waitExpectedProxiesLoaded(
+		context.Background(),
+		func(context.Context) (map[string]json.RawMessage, error) {
+			return map[string]json.RawMessage{}, nil
+		},
+		[]string{"px_never"},
+		procDone,
+		workDir,
+		2*time.Second,
+		50*time.Millisecond,
+	)
+	if err == nil || !strings.Contains(err.Error(), "mihomo 进程提前退出") {
+		t.Fatalf("early exit error = %v, want process exited error", err)
+	}
+	if time.Since(started) > 300*time.Millisecond {
+		t.Fatalf("early exit waited too long: %s", time.Since(started))
+	}
+
+	// 3. Missing proxy eventually reports missing target node with log path.
+	err = waitExpectedProxiesLoaded(
+		context.Background(),
+		func(context.Context) (map[string]json.RawMessage, error) {
+			return map[string]json.RawMessage{"DIRECT": json.RawMessage(`{}`)}, nil
+		},
+		[]string{"px_missing"},
+		nil,
+		workDir,
+		60*time.Millisecond,
+		15*time.Millisecond,
+	)
+	if err == nil || !strings.Contains(err.Error(), "mihomo 未加载目标节点 (px_missing)") {
+		t.Fatalf("timeout error = %v, want missing node error", err)
+	}
+
+	// 4. Context cancellation aborts immediately.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err = waitExpectedProxiesLoaded(
+		ctx,
+		func(context.Context) (map[string]json.RawMessage, error) {
+			return map[string]json.RawMessage{}, nil
+		},
+		[]string{"px_cancel"},
+		nil,
+		workDir,
+		time.Second,
+		20*time.Millisecond,
+	)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled error = %v, want context.Canceled", err)
+	}
+
+	// 5. Context cancellation occurring during final fetch at deadline must return ctx.Err(), not missing node.
+	ctx5, cancel5 := context.WithCancel(context.Background())
+	var calls5 atomic.Int32
+	err = waitExpectedProxiesLoaded(
+		ctx5,
+		func(callCtx context.Context) (map[string]json.RawMessage, error) {
+			if calls5.Add(1) == 1 {
+				return map[string]json.RawMessage{"DIRECT": json.RawMessage(`{}`)}, nil
+			}
+			time.Sleep(45 * time.Millisecond)
+			cancel5()
+			return nil, callCtx.Err()
+		},
+		[]string{"px_cancel_at_deadline"},
+		nil,
+		workDir,
+		30*time.Millisecond,
+		5*time.Millisecond,
+	)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancel-at-deadline error = %v, want context.Canceled", err)
+	}
+
+	// 6. Early process exit occurring during final fetch at deadline reports process exit, not missing node.
+	procDone6 := make(chan struct{})
+	var calls6 atomic.Int32
+	err = waitExpectedProxiesLoaded(
+		context.Background(),
+		func(context.Context) (map[string]json.RawMessage, error) {
+			if calls6.Add(1) == 1 {
+				return map[string]json.RawMessage{"DIRECT": json.RawMessage(`{}`)}, nil
+			}
+			time.Sleep(45 * time.Millisecond)
+			close(procDone6)
+			return nil, errors.New("connection refused")
+		},
+		[]string{"px_exit_at_deadline"},
+		procDone6,
+		workDir,
+		30*time.Millisecond,
+		5*time.Millisecond,
+	)
+	if err == nil || !strings.Contains(err.Error(), "mihomo 进程提前退出") {
+		t.Fatalf("exit-at-deadline error = %v, want process exited error", err)
+	}
+}
+
+func TestMihomoReservedPortsExcludeControllerAndSlots(t *testing.T) {
+	mgr := &MihomoManager{
+		ctrlAddr: "127.0.0.1:54100",
+		slots: map[string]*MihomoListenerSlot{
+			"a": {Key: "a", Port: 54101},
+			"b": {Key: "b", Port: 54102},
+		},
+	}
+	reserved := mgr.reservedPortsLocked(54103)
+	for _, want := range []int{54100, 54101, 54102, 54103} {
+		if _, ok := reserved[want]; !ok {
+			t.Fatalf("reservedPortsLocked missing port %d: %+v", want, reserved)
+		}
+	}
+}
+
+func TestRollbackNewOrFailedSlotDoesNotSpawnProcessWhenStopped(t *testing.T) {
+	mihomoPath := resolveTestMihomoBinary(t)
+	root := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Browser.UserDataRoot = filepath.Join(root, "data")
+	cfg.Browser.MihomoBinaryPath = mihomoPath
+
+	mgr := NewMihomoManager(cfg, root)
+	t.Cleanup(mgr.StopAll)
+
+	mgr.mu.Lock()
+	mgr.slots["k1"] = &MihomoListenerSlot{Key: "k1", ListenerName: "ln_k1", Port: 54321, EntryProxyName: "px_k1", RefCount: 1}
+	mgr.mu.Unlock()
+
+	mgr.opMu.Lock()
+	mgr.rollbackNewOrFailedSlot("k1", nil)
+	mgr.opMu.Unlock()
+
+	mgr.mu.Lock()
+	running := mgr.isRunningLocked()
+	proc := mgr.proc
+	_, exists := mgr.slots["k1"]
+	mgr.mu.Unlock()
+	if exists {
+		t.Fatal("expected rolled-back slot k1 to be removed")
+	}
+	if running || proc != nil {
+		t.Fatalf("rollbackNewOrFailedSlot spawned a ghost mihomo process while stopped: running=%v proc=%+v", running, proc)
+	}
+}
+
+func TestSyncAndReloadLockedCtxCancelDuringReloadDoesNotKillRunningProcess(t *testing.T) {
+	mihomoPath := resolveTestMihomoBinary(t)
+	var hits atomic.Int32
+	upstream := startMockHTTPProxy(t, "", "", &hits)
+
+	root := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Browser.UserDataRoot = filepath.Join(root, "data")
+	cfg.Browser.MihomoBinaryPath = mihomoPath
+
+	mgr := NewMihomoManager(cfg, root)
+	t.Cleanup(mgr.StopAll)
+
+	proxies := []config.BrowserProxy{{ProxyId: "n1", ProxyName: "Node 1", ProxyConfig: upstream}}
+	_, key, err := mgr.AcquireBridge("", proxies, "n1")
+	if err != nil {
+		t.Fatalf("AcquireBridge error: %v", err)
+	}
+	t.Cleanup(func() { mgr.ReleaseBridge(key) })
+
+	mgr.mu.Lock()
+	origProc := mgr.proc
+	origClient := mgr.ctrlClient
+	mgr.mu.Unlock()
+	if origProc == nil {
+		t.Fatal("expected running mihomo process")
+	}
+
+	// Simulate a slow controller /configs reload while the caller context is canceled.
+	releaseBlocker := make(chan struct{})
+	blocker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-releaseBlocker:
+		case <-r.Context().Done():
+		}
+	}))
+	defer func() {
+		close(releaseBlocker)
+		blocker.Close()
+	}()
+
+	mgr.mu.Lock()
+	mgr.ctrlClient = newMihomoControllerClient(strings.TrimPrefix(blocker.URL, "http://"), "")
+	mgr.mu.Unlock()
+	defer func() {
+		mgr.mu.Lock()
+		mgr.ctrlClient = origClient
+		mgr.mu.Unlock()
+	}()
+
+	cancelCtx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	mgr.opMu.Lock()
+	reloadErr := mgr.syncAndReloadLocked(cancelCtx, nil)
+	mgr.opMu.Unlock()
+
+	if !errors.Is(reloadErr, context.DeadlineExceeded) {
+		t.Fatalf("syncAndReloadLocked error = %v, want context.DeadlineExceeded", reloadErr)
+	}
+
+	mgr.mu.Lock()
+	stillRunning := mgr.isRunningLocked()
+	curProc := mgr.proc
+	mgr.mu.Unlock()
+	if !stillRunning || curProc != origProc {
+		t.Fatalf("caller ctx timeout during ReloadConfig killed the healthy running mihomo process (stillRunning=%v, sameProc=%v)", stillRunning, curProc == origProc)
+	}
+}
+
+func TestStartProcessLockedEarlyCrashDoesNotTriggerBackgroundRecovery(t *testing.T) {
+	mihomoPath := resolveTestMihomoBinary(t)
+	root := t.TempDir()
+	cfg := config.DefaultConfig()
+	cfg.Browser.UserDataRoot = filepath.Join(root, "data")
+	cfg.Browser.MihomoBinaryPath = mihomoPath
+
+	mgr := NewMihomoManager(cfg, root)
+	t.Cleanup(mgr.StopAll)
+
+	var diedCalled atomic.Bool
+	mgr.OnBridgeDied = func(string, error) {
+		diedCalled.Store(true)
+	}
+
+	workDir := mgr.resolveWorkdir()
+	if err := os.MkdirAll(workDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Invalid YAML causes mihomo to exit immediately during cold startup.
+	badCfgPath := filepath.Join(workDir, "config.yaml")
+	if err := os.WriteFile(badCfgPath, []byte("invalid: [yaml: broken"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	port, err := nextAvailablePort()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctrlAddr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	client := newMihomoControllerClient(ctrlAddr, "sec")
+
+	mgr.mu.Lock()
+	mgr.ctrlAddr = ctrlAddr
+	mgr.ctrlSecret = "sec"
+	mgr.ctrlClient = client
+	mgr.slots["active-slot"] = &MihomoListenerSlot{
+		Key:            "active-slot",
+		ListenerName:   "ln_active",
+		Port:           port + 1,
+		EntryProxyName: "px_active",
+		RefCount:       1,
+	}
+	mgr.mu.Unlock()
+
+	mgr.opMu.Lock()
+	startErr := mgr.startProcessLocked(context.Background(), mihomoPath, badCfgPath, workDir, ctrlAddr, client)
+	mgr.opMu.Unlock()
+	if startErr == nil {
+		t.Fatal("expected startProcessLocked to fail on invalid YAML")
+	}
+
+	// Wait briefly to confirm watchProcess did not kick off recoverProcessAfterUnexpectedExit.
+	time.Sleep(120 * time.Millisecond)
+	mgr.mu.Lock()
+	recovering := mgr.recovering
+	proc := mgr.proc
+	mgr.mu.Unlock()
+	if recovering || diedCalled.Load() {
+		t.Fatalf("early startup crash spuriously triggered background recovery (recovering=%v, diedCalled=%v)", recovering, diedCalled.Load())
+	}
+	if proc != nil {
+		t.Fatalf("expected mgr.proc to be nil after early crash, got %+v", proc)
+	}
 }

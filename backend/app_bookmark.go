@@ -160,8 +160,12 @@ func (a *App) BookmarkSyncToProfiles() BookmarkSyncResult {
 		if profile == nil {
 			continue
 		}
+		snapshot := *profile
+		snapshot.FingerprintArgs = append([]string{}, profile.FingerprintArgs...)
+		snapshot.LaunchArgs = append([]string{}, profile.LaunchArgs...)
+		snapshot.LastLaunchArgs = append([]string{}, profile.LastLaunchArgs...)
 		targets = append(targets, bookmarkSyncTarget{
-			profile: profile,
+			profile: &snapshot,
 			live:    isBrowserProfileLive(profile, a.browserMgr.BrowserProcesses[profile.ProfileId]),
 		})
 	}
@@ -177,8 +181,7 @@ func (a *App) BookmarkSyncToProfiles() BookmarkSyncResult {
 		}
 
 		userDataDir := a.browserMgr.ResolveUserDataDir(profile)
-		expectedArgs := a.fingerprintCheckExpectedArgsFromProfile(profile)
-		runtimeBookmarks, fingerprintBookmarkURL, err := a.runtimeBookmarksForProfileExpectedArgsAndProfile(profile.ProfileId, expectedArgs, profile, bookmarks)
+		runtimeBookmarks, fingerprintBookmarkURL, err := a.runtimeBookmarksForProfile(profile.ProfileId, bookmarks)
 		if err != nil {
 			result.Failed++
 			name := profile.ProfileName
@@ -190,7 +193,7 @@ func (a *App) BookmarkSyncToProfiles() BookmarkSyncResult {
 			continue
 		}
 		if fingerprintBookmarkURL != "" {
-			if _, err := browser.ReplaceBookmarkURLMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkURL); err != nil {
+			if _, err := browser.ReplaceBookmarkMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.DefaultCheckBookmarkName, fingerprintcheck.IsLegacyCheckBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkName); err != nil {
 				result.Failed++
 				name := profile.ProfileName
 				if name == "" {

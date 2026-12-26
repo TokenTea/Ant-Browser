@@ -89,9 +89,9 @@ export function BookmarkSettingsPage() {
         if (prev.some(r => r.bookmark.url.trim().toLowerCase().replace(/\/+$/, '') === normalizedTarget)) {
           return prev
         }
-        return [...prev, { rowKey: nextRowKey(), bookmark: { name: '环境体检', url: targetUrl, openOnStart: false } }]
+        return [...prev, { rowKey: nextRowKey(), bookmark: { name: 'TokenT Fingerprint', url: targetUrl, openOnStart: false } }]
       })
-      toast.success('已加入「环境体检」书签，请点击右上角保存并同步')
+      toast.success('已加入「TokenT Fingerprint」书签，请点击右上角保存并同步')
     } finally {
       setAddingCheckBookmark(false)
     }

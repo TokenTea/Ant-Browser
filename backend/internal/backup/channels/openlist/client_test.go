@@ -544,6 +544,32 @@ func TestClientUploadExplainsRequestEntityTooLarge(t *testing.T) {
 	}
 }
 
+func TestClientUploadEarly413WithLargeBodyHasNoRace(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPut {
+			response.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = response.Write([]byte(`<html><center>openresty</center></html>`))
+			return
+		}
+		response.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	client, err := NewClient(Config{BaseURL: server.URL + `/dav`, Token: `secret`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	localPath := t.TempDir() + `/large.zip`
+	if err := os.WriteFile(localPath, bytes.Repeat([]byte("a"), 512*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		_, err = client.Upload(context.Background(), localPath, `ant-chrome-413-large.zip`)
+		if err == nil {
+			t.Fatalf(`iteration %d: expected HTTP 413 upload error`, i)
+		}
+	}
+}
+
 func TestClientDeleteRemovesZipAndMetadata(t *testing.T) {
 	store := newMemoryWebDAV()
 	store.dirs[`backups`] = true

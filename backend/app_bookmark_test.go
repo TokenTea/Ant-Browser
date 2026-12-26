@@ -5,6 +5,7 @@ import (
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/database"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -114,4 +115,57 @@ func containsStringValue(values []string, expected string) bool {
 		}
 	}
 	return false
+}
+
+func TestBookmarkSyncToProfilesConcurrentProfileMutationHasNoRace(t *testing.T) {
+	root := t.TempDir()
+	app := NewApp(root)
+	app.config = config.DefaultConfig()
+	app.config.Browser.UserDataRoot = filepath.Join(root, "data")
+	app.config.Browser.DefaultBookmarks = []BrowserBookmark{
+		{Name: "Google", URL: "https://www.google.com/"},
+	}
+	app.browserMgr = browser.NewManager(app.config, app.appRoot)
+	profile := &browser.Profile{
+		ProfileId:       "p-race",
+		ProfileName:     "Race Profile",
+		UserDataDir:     "p-race",
+		FingerprintArgs: []string{"--fingerprint=12345"},
+		LaunchArgs:      []string{"--lang=en-US"},
+	}
+	app.browserMgr.Profiles[profile.ProfileId] = profile
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			app.browserMgr.Mutex.Lock()
+			if i%2 == 0 {
+				profile.ProfileName = "Updated A"
+				profile.LaunchArgs = []string{"--lang=en-US", "--window-size=1280,800"}
+			} else {
+				profile.ProfileName = "Updated B"
+				profile.LaunchArgs = []string{"--lang=ja-JP"}
+			}
+			app.browserMgr.Mutex.Unlock()
+		}
+	}()
+
+	for i := 0; i < 15; i++ {
+		res := app.BookmarkSyncToProfiles()
+		if res.Failed > 0 {
+			close(stop)
+			wg.Wait()
+			t.Fatalf("BookmarkSyncToProfiles failed: %+v", res)
+		}
+	}
+	close(stop)
+	wg.Wait()
 }

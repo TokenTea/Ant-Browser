@@ -167,7 +167,28 @@ func EnsureDefaultBookmarks(userDataDir string, bookmarks []config.BrowserBookma
 	if err != nil {
 		return fmt.Errorf("序列化书签失败: %w", err)
 	}
-	return os.WriteFile(bookmarksPath, out, 0644)
+	if err := os.WriteFile(bookmarksPath, out, 0644); err != nil {
+		return err
+	}
+	return clearEncryptedBookmarkCaches(profileDir)
+}
+
+var localEncryptedBookmarkCacheFiles = []string{
+	"EncryptedBookmarks",
+	"EncryptedBookmarks.bak",
+	"EncryptedBookmarks2",
+	"EncryptedBookmarks2.bak",
+}
+
+// clearEncryptedBookmarkCaches 删除 Chromium 159+ 的本地加密书签副本（不触碰 AccountBookmarks / EncryptedAccountBookmarks2），
+// 避免启动时旧加密副本覆盖刚写入的明文 Bookmarks。
+func clearEncryptedBookmarkCaches(profileDir string) error {
+	for _, name := range localEncryptedBookmarkCacheFiles {
+		if err := os.Remove(filepath.Join(profileDir, name)); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("清理旧加密书签缓存 %s 失败: %w", name, err)
+		}
+	}
+	return nil
 }
 
 // ReplaceBookmarkURL 将已有书签中的 oldURL 更新为 newURL，用于修复运行时动态书签地址。
@@ -185,22 +206,42 @@ func ReplaceBookmarkURL(userDataDir string, oldURL string, newURL string) (bool,
 // ReplaceBookmarkURLMatching 将满足 match(url) 且不同于 newURL 的已有书签平滑替换为 newURL。
 // 若整棵书签树中已存在 newURL，则删除所有匹配到的旧条目；否则仅原位更新第一条（保留原 GUID）并删除其余重复项。
 func ReplaceBookmarkURLMatching(userDataDir string, newURL string, match func(string) bool) (bool, error) {
+	return ReplaceBookmarkMatching(userDataDir, newURL, "", match, nil)
+}
+
+// ReplaceBookmarkMatching 将满足 match(url) 的旧书签平滑迁移至 newURL（并可选改名为 newName）；
+// 若整棵树中已存在 newURL，则删除多余旧条目并在 shouldRenameTarget 命中时更新目标条目名称。
+func ReplaceBookmarkMatching(
+	userDataDir string,
+	newURL string,
+	newName string,
+	match func(string) bool,
+	shouldRenameTarget func(string) bool,
+) (bool, error) {
 	newURL = strings.TrimSpace(newURL)
+	newName = strings.TrimSpace(newName)
 	if newURL == "" || match == nil {
 		return false, nil
 	}
 	normNewURL := NormalizeBookmarkURL(newURL)
-	return replaceBookmarkURL(userDataDir, newURL, normNewURL, func(node map[string]interface{}) bool {
+	return replaceBookmarkURL(userDataDir, newURL, normNewURL, newName, func(node map[string]interface{}) bool {
 		urlValue, _ := node["url"].(string)
 		trimmed := strings.TrimSpace(urlValue)
 		if trimmed == "" || NormalizeBookmarkURL(trimmed) == normNewURL {
 			return false
 		}
 		return match(trimmed)
-	})
+	}, shouldRenameTarget)
 }
 
-func replaceBookmarkURL(userDataDir string, newURL string, normNewURL string, match func(map[string]interface{}) bool) (bool, error) {
+func replaceBookmarkURL(
+	userDataDir string,
+	newURL string,
+	normNewURL string,
+	newName string,
+	match func(map[string]interface{}) bool,
+	shouldRenameTarget func(string) bool,
+) (bool, error) {
 	profileDir, err := ResolveChromeProfileDir(userDataDir)
 	if err != nil {
 		return false, err
@@ -231,7 +272,7 @@ func replaceBookmarkURL(userDataDir string, newURL string, normNewURL string, ma
 			continue
 		}
 		if children, ok := folder["children"].([]interface{}); ok {
-			updatedChildren, folderChanged := replaceBookmarkURLInNodes(children, newURL, match, &keptTarget, now)
+			updatedChildren, folderChanged := replaceBookmarkURLInNodes(children, newURL, normNewURL, newName, match, shouldRenameTarget, &keptTarget, now)
 			if folderChanged {
 				folder["children"] = updatedChildren
 				folder["date_modified"] = now
@@ -248,10 +289,25 @@ func replaceBookmarkURL(userDataDir string, newURL string, normNewURL string, ma
 	if err != nil {
 		return false, fmt.Errorf("序列化书签失败: %w", err)
 	}
-	return true, os.WriteFile(bookmarksPath, out, 0644)
+	if err := os.WriteFile(bookmarksPath, out, 0644); err != nil {
+		return false, err
+	}
+	if err := clearEncryptedBookmarkCaches(profileDir); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-func replaceBookmarkURLInNodes(nodes []interface{}, newURL string, match func(map[string]interface{}) bool, keptTarget *bool, now string) ([]interface{}, bool) {
+func replaceBookmarkURLInNodes(
+	nodes []interface{},
+	newURL string,
+	normNewURL string,
+	newName string,
+	match func(map[string]interface{}) bool,
+	shouldRenameTarget func(string) bool,
+	keptTarget *bool,
+	now string,
+) ([]interface{}, bool) {
 	changed := false
 	filtered := make([]interface{}, 0, len(nodes))
 	for _, item := range nodes {
@@ -261,12 +317,26 @@ func replaceBookmarkURLInNodes(nodes []interface{}, newURL string, match func(ma
 			continue
 		}
 		if node["type"] == "url" {
+			urlValue, _ := node["url"].(string)
+			if NormalizeBookmarkURL(urlValue) == normNewURL {
+				curName, _ := node["name"].(string)
+				if newName != "" && shouldRenameTarget != nil && shouldRenameTarget(curName) && curName != newName {
+					node["name"] = newName
+					changed = true
+				}
+				filtered = append(filtered, node)
+				continue
+			}
 			if match(node) {
 				changed = true
 				if *keptTarget {
 					continue
 				}
 				node["url"] = newURL
+				curName, _ := node["name"].(string)
+				if newName != "" && (shouldRenameTarget == nil || shouldRenameTarget(curName)) {
+					node["name"] = newName
+				}
 				*keptTarget = true
 			}
 			filtered = append(filtered, node)
@@ -274,7 +344,7 @@ func replaceBookmarkURLInNodes(nodes []interface{}, newURL string, match func(ma
 		}
 		if node["type"] == "folder" {
 			if children, ok := node["children"].([]interface{}); ok {
-				updatedChildren, childChanged := replaceBookmarkURLInNodes(children, newURL, match, keptTarget, now)
+				updatedChildren, childChanged := replaceBookmarkURLInNodes(children, newURL, normNewURL, newName, match, shouldRenameTarget, keptTarget, now)
 				if childChanged {
 					node["children"] = updatedChildren
 					node["date_modified"] = now

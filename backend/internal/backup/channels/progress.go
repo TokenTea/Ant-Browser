@@ -17,6 +17,24 @@ type uploadProgressReader struct {
 	callback          UploadProgressFunc
 }
 
+type plainReader struct {
+	io.Reader
+}
+
+// PlainReader returns an io.Reader that exposes only Read.
+// Wrapping *os.File before handing it to net/http prevents TCPConn.ReadFrom from
+// invoking internal/poll.SendFile on Windows, which in Go 1.26 races on FD.offset
+// with net/http persistConn.readLoop's concurrent FD.Read over plain TCP.
+func PlainReader(reader io.Reader) io.Reader {
+	if reader == nil {
+		return nil
+	}
+	if _, ok := reader.(plainReader); ok {
+		return reader
+	}
+	return plainReader{Reader: reader}
+}
+
 func NewUploadProgressReader(reader io.Reader, totalBytes int64, callback UploadProgressFunc) io.Reader {
 	if reader == nil || callback == nil {
 		return reader

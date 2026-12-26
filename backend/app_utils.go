@@ -6,7 +6,6 @@ import (
 	"ant-chrome/backend/internal/config"
 	"ant-chrome/backend/internal/logger"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,26 +25,6 @@ func (a *App) resolveAppPath(p string) string {
 
 func generateUUID() string {
 	return uuid.NewString()
-}
-
-func nextAvailablePort() (int, error) {
-	// 二次验证策略：分配端口后立即再次绑定确认未被抢占，最多重试 10 次
-	for i := 0; i < 10; i++ {
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			continue
-		}
-		port := l.Addr().(*net.TCPAddr).Port
-		l.Close()
-		// 二次验证端口未被其他进程抢占
-		v, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		if err != nil {
-			continue
-		}
-		v.Close()
-		return port, nil
-	}
-	return 0, fmt.Errorf("无法分配可用端口")
 }
 
 // ============================================================================

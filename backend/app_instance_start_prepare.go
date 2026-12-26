@@ -431,7 +431,7 @@ func (a *App) prepareBrowserLaunchContext(input browserStartInput, profile *Brow
 		runtimeBookmarks = bookmarks
 	}
 	if fingerprintBookmarkURL != "" {
-		if _, err := browser.ReplaceBookmarkURLMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkURL); err != nil {
+		if _, err := browser.ReplaceBookmarkMatching(userDataDir, fingerprintBookmarkURL, fingerprintcheck.DefaultCheckBookmarkName, fingerprintcheck.IsLegacyCheckBookmarkURL, fingerprintcheck.IsLegacyCheckBookmarkName); err != nil {
 			log.Warn("旧指纹检测书签迁移失败", logger.F("profile_id", input.ProfileID), logger.F("error", err.Error()))
 		}
 	}

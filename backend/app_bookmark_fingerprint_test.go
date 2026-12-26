@@ -164,14 +164,25 @@ func TestRuntimeBookmarksForProfileMigratesLegacyLocalFileBookmark(t *testing.T)
 	legacyFile := "file:///D:/Tools/AntBrowser/data/fingerprint-check/p1/index.html?profileId=p1"
 	bookmarks, targetURL, err := app.runtimeBookmarksForProfile("p1", []BrowserBookmark{
 		{Name: "指纹检测", URL: legacyFile},
+		{Name: "My Audit", URL: targetURLPlaceholder(app)},
 	})
 	if err != nil {
 		t.Fatalf("runtimeBookmarksForProfile error = %v", err)
 	}
-	if len(bookmarks) != 1 || bookmarks[0].URL != targetURL || !strings.HasPrefix(targetURL, "https://") {
+	if len(bookmarks) != 2 || bookmarks[0].URL != targetURL || !strings.HasPrefix(targetURL, "https://") {
 		t.Fatalf("bookmarks = %#v, targetURL = %q", bookmarks, targetURL)
+	}
+	if bookmarks[0].Name != "TokenT Fingerprint" {
+		t.Fatalf("migrated bookmark name = %q, want TokenT Fingerprint", bookmarks[0].Name)
+	}
+	if bookmarks[1].Name != "My Audit" {
+		t.Fatalf("custom bookmark name overwritten: %q", bookmarks[1].Name)
 	}
 	if !isBackupSkippedAppDataTopDir("fingerprint-check") {
 		t.Fatalf("expected fingerprint-check directory to be skipped in backups")
 	}
+}
+
+func targetURLPlaceholder(app *App) string {
+	return app.resolvedFingerprintCheckURL()
 }

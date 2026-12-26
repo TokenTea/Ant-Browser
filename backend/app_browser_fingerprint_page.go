@@ -139,10 +139,16 @@ func (a *App) runtimeBookmarksForProfileExpectedArgsAndProfileWithPool(_ string,
 	if len(bookmarks) == 0 {
 		return bookmarks, targetURL, nil
 	}
+	normTargetURL := browser.NormalizeBookmarkURL(targetURL)
 	out := append([]BrowserBookmark{}, bookmarks...)
 	for index := range out {
-		if fingerprintcheck.IsLegacyCheckBookmarkURL(out[index].URL) {
+		isLegacyURL := fingerprintcheck.IsLegacyCheckBookmarkURL(out[index].URL)
+		isTargetURL := browser.NormalizeBookmarkURL(out[index].URL) == normTargetURL
+		if isLegacyURL {
 			out[index].URL = targetURL
+		}
+		if (isLegacyURL || isTargetURL) && fingerprintcheck.IsLegacyCheckBookmarkName(out[index].Name) {
+			out[index].Name = fingerprintcheck.DefaultCheckBookmarkName
 		}
 	}
 	return out, targetURL, nil
