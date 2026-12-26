@@ -64,6 +64,18 @@ func TestNormalizeBookmarkURLPreservesPathQueryAndFragmentCase(t *testing.T) {
 	if NormalizeBookmarkURL("https://example.com/Path?Query=Mixed") == NormalizeBookmarkURL("https://example.com/Path?query=Mixed") {
 		t.Fatal("URLs with different query case were treated as identical")
 	}
+	if NormalizeBookmarkURL("https://www.google.com") != "https://www.google.com/" {
+		t.Fatalf("NormalizeBookmarkURL root path = %q, want https://www.google.com/", NormalizeBookmarkURL("https://www.google.com"))
+	}
+	if NormalizeBookmarkURL("http://Example.com?a=1") != "http://example.com/?a=1" {
+		t.Fatalf("NormalizeBookmarkURL http root query = %q, want http://example.com/?a=1", NormalizeBookmarkURL("http://Example.com?a=1"))
+	}
+	if NormalizeBookmarkURL("https://example.com/foo") == NormalizeBookmarkURL("https://example.com/foo/") {
+		t.Fatal("non-root trailing slash must remain distinct")
+	}
+	if NormalizeBookmarkURL("ant://fingerprint-check") != "ant://fingerprint-check" {
+		t.Fatalf("non-http scheme altered: %q", NormalizeBookmarkURL("ant://fingerprint-check"))
+	}
 }
 
 func TestSQLiteBookmarkDAOUsesSchemeAndHostCaseOnlyForMatching(t *testing.T) {

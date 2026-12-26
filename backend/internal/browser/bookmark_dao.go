@@ -179,6 +179,9 @@ func NormalizeBookmarkURL(rawURL string) string {
 	parsedURL.Scheme = strings.ToLower(parsedURL.Scheme)
 	if parsedURL.Host != "" {
 		parsedURL.Host = strings.ToLower(parsedURL.Host)
+		if (parsedURL.Scheme == "http" || parsedURL.Scheme == "https") && parsedURL.Path == "" {
+			parsedURL.Path = "/"
+		}
 	}
 	return parsedURL.String()
 }

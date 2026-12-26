@@ -6,15 +6,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
-// chromiumEpoch 是 Chrome FILETIME 的起始时间（1601-01-01 UTC）
-var chromiumEpoch = time.Date(1601, 1, 1, 0, 0, 0, 0, time.UTC)
+// chromiumEpochOffsetMicros 是 Unix epoch（1970-01-01）相对 Chrome FILETIME epoch（1601-01-01）的微秒偏移，
+// 避免 time.Duration（上限约 290 年）在计算 2026 - 1601 时溢出。
+const chromiumEpochOffsetMicros int64 = 11644473600000000
 
 func toChromiumTime(t time.Time) string {
-	return fmt.Sprintf("%d", t.Sub(chromiumEpoch).Microseconds())
+	return fmt.Sprintf("%d", t.UnixMicro()+chromiumEpochOffsetMicros)
 }
 
 // ResolveChromeProfileDir returns the profile directory managed by this app.
@@ -81,48 +85,83 @@ func EnsureDefaultBookmarks(userDataDir string, bookmarks []config.BrowserBookma
 		root = newEmptyBookmarkRoot(now)
 	}
 
-	// 取出 bookmark_bar children，按整个书签树收集已有 URL 集合
+	// 取出 bookmark_bar children，并按规范化 URL 清理默认书签命中的历史重复项。
 	barChildren := extractBarChildren(root)
-	existingURLs := collectRootURLs(root)
+	defaultURLKeys := make(map[string]bool, len(bookmarks))
+	for _, b := range bookmarks {
+		if strings.TrimSpace(b.Name) == "" {
+			continue
+		}
+		if normURL := NormalizeBookmarkURL(b.URL); normURL != "" {
+			defaultURLKeys[normURL] = true
+		}
+	}
+
+	changed := false
+	seenDefaultInBar := make(map[string]bool, len(defaultURLKeys))
+	dedupedBar := make([]interface{}, 0, len(barChildren))
+	for _, rawNode := range barChildren {
+		node, ok := rawNode.(map[string]interface{})
+		if ok && node["type"] == "url" {
+			if rawURL, ok := node["url"].(string); ok {
+				normURL := NormalizeBookmarkURL(rawURL)
+				if defaultURLKeys[normURL] {
+					if seenDefaultInBar[normURL] {
+						changed = true
+						continue
+					}
+					seenDefaultInBar[normURL] = true
+				}
+			}
+		}
+		dedupedBar = append(dedupedBar, rawNode)
+	}
+	barChildren = dedupedBar
+
+	// 按规范化 URL 收集整棵书签树已有集合（包含 dedupe 后的书签栏与其他目录）。
+	existingURLs := collectURLsFromBarAndOtherRoots(root, barChildren)
 
 	// 计算当前最大 id，用于分配新 id
 	maxID := findMaxID(root)
 
 	// 把不存在的默认书签追加进去
-	added := false
 	for _, b := range bookmarks {
-		if b.Name == "" || b.URL == "" {
+		name := strings.TrimSpace(b.Name)
+		normURL := NormalizeBookmarkURL(b.URL)
+		if name == "" || normURL == "" {
 			continue
 		}
-		if existingURLs[b.URL] {
+		if existingURLs[normURL] {
 			continue
 		}
 		maxID++
 		barChildren = append(barChildren, map[string]interface{}{
 			"date_added":     now,
 			"date_last_used": "0",
-			"guid":           bookmarkGUID(b.URL),
+			"guid":           uuid.NewString(),
 			"id":             fmt.Sprintf("%d", maxID),
 			"meta_info":      map[string]string{"power_bookmark_meta": ""},
-			"name":           b.Name,
+			"name":           name,
 			"type":           "url",
-			"url":            b.URL,
+			"url":            normURL,
 		})
-		existingURLs[b.URL] = true
-		added = true
+		existingURLs[normURL] = true
+		changed = true
 	}
 
-	if !added {
+	if !changed {
 		return nil
 	}
 
-	// 写回
+	// 写回前确保整树 GUID 唯一并清空失效旧 checksum，防止 Chromium 判定损坏后从 Bookmarks.bak 回滚。
 	roots := root["roots"].(map[string]interface{})
 	bar := roots["bookmark_bar"].(map[string]interface{})
 	bar["children"] = barChildren
 	bar["date_modified"] = now
 	roots["bookmark_bar"] = bar
 	root["roots"] = roots
+	ensureUniqueBookmarkGUIDs(root)
+	root["checksum"] = ""
 
 	out, err := json.MarshalIndent(root, "", "   ")
 	if err != nil {
@@ -144,22 +183,24 @@ func ReplaceBookmarkURL(userDataDir string, oldURL string, newURL string) (bool,
 }
 
 // ReplaceBookmarkURLMatching 将满足 match(url) 且不同于 newURL 的已有书签平滑替换为 newURL。
+// 若整棵书签树中已存在 newURL，则删除所有匹配到的旧条目；否则仅原位更新第一条（保留原 GUID）并删除其余重复项。
 func ReplaceBookmarkURLMatching(userDataDir string, newURL string, match func(string) bool) (bool, error) {
 	newURL = strings.TrimSpace(newURL)
 	if newURL == "" || match == nil {
 		return false, nil
 	}
-	return replaceBookmarkURL(userDataDir, newURL, func(node map[string]interface{}) bool {
+	normNewURL := NormalizeBookmarkURL(newURL)
+	return replaceBookmarkURL(userDataDir, newURL, normNewURL, func(node map[string]interface{}) bool {
 		urlValue, _ := node["url"].(string)
 		trimmed := strings.TrimSpace(urlValue)
-		if trimmed == "" || strings.EqualFold(trimmed, newURL) {
+		if trimmed == "" || NormalizeBookmarkURL(trimmed) == normNewURL {
 			return false
 		}
 		return match(trimmed)
 	})
 }
 
-func replaceBookmarkURL(userDataDir string, newURL string, match func(map[string]interface{}) bool) (bool, error) {
+func replaceBookmarkURL(userDataDir string, newURL string, normNewURL string, match func(map[string]interface{}) bool) (bool, error) {
 	profileDir, err := ResolveChromeProfileDir(userDataDir)
 	if err != nil {
 		return false, err
@@ -180,15 +221,20 @@ func replaceBookmarkURL(userDataDir string, newURL string, match func(map[string
 	if !ok {
 		return false, nil
 	}
+	existingURLs := collectRootURLs(root)
+	keptTarget := existingURLs[normNewURL]
+	now := toChromiumTime(time.Now())
 	changed := false
-	for _, item := range roots {
-		folder, ok := item.(map[string]interface{})
+	for _, key := range orderedRootKeys(roots) {
+		folder, ok := roots[key].(map[string]interface{})
 		if !ok {
 			continue
 		}
 		if children, ok := folder["children"].([]interface{}); ok {
-			if replaceBookmarkURLInNodes(children, newURL, match) {
-				folder["date_modified"] = toChromiumTime(time.Now())
+			updatedChildren, folderChanged := replaceBookmarkURLInNodes(children, newURL, match, &keptTarget, now)
+			if folderChanged {
+				folder["children"] = updatedChildren
+				folder["date_modified"] = now
 				changed = true
 			}
 		}
@@ -196,6 +242,8 @@ func replaceBookmarkURL(userDataDir string, newURL string, match func(map[string
 	if !changed {
 		return false, nil
 	}
+	ensureUniqueBookmarkGUIDs(root)
+	root["checksum"] = ""
 	out, err := json.MarshalIndent(root, "", "   ")
 	if err != nil {
 		return false, fmt.Errorf("序列化书签失败: %w", err)
@@ -203,31 +251,82 @@ func replaceBookmarkURL(userDataDir string, newURL string, match func(map[string
 	return true, os.WriteFile(bookmarksPath, out, 0644)
 }
 
-func replaceBookmarkURLInNodes(nodes []interface{}, newURL string, match func(map[string]interface{}) bool) bool {
+func replaceBookmarkURLInNodes(nodes []interface{}, newURL string, match func(map[string]interface{}) bool, keptTarget *bool, now string) ([]interface{}, bool) {
 	changed := false
+	filtered := make([]interface{}, 0, len(nodes))
 	for _, item := range nodes {
 		node, ok := item.(map[string]interface{})
 		if !ok {
+			filtered = append(filtered, item)
 			continue
 		}
 		if node["type"] == "url" {
 			if match(node) {
-				node["url"] = newURL
-				node["guid"] = bookmarkGUID(newURL)
 				changed = true
+				if *keptTarget {
+					continue
+				}
+				node["url"] = newURL
+				*keptTarget = true
 			}
+			filtered = append(filtered, node)
 			continue
 		}
 		if node["type"] == "folder" {
 			if children, ok := node["children"].([]interface{}); ok {
-				if replaceBookmarkURLInNodes(children, newURL, match) {
-					node["date_modified"] = toChromiumTime(time.Now())
+				updatedChildren, childChanged := replaceBookmarkURLInNodes(children, newURL, match, keptTarget, now)
+				if childChanged {
+					node["children"] = updatedChildren
+					node["date_modified"] = now
 					changed = true
 				}
 			}
 		}
+		filtered = append(filtered, node)
 	}
-	return changed
+	return filtered, changed
+}
+
+func orderedRootKeys(roots map[string]interface{}) []string {
+	preferred := []string{"bookmark_bar", "other", "synced"}
+	seen := make(map[string]bool, len(preferred))
+	keys := make([]string, 0, len(roots))
+	for _, k := range preferred {
+		if _, ok := roots[k]; ok {
+			keys = append(keys, k)
+			seen[k] = true
+		}
+	}
+	extras := make([]string, 0)
+	for k := range roots {
+		if !seen[k] {
+			extras = append(extras, k)
+		}
+	}
+	sort.Strings(extras)
+	return append(keys, extras...)
+}
+
+func collectURLsFromBarAndOtherRoots(root map[string]interface{}, barChildren []interface{}) map[string]bool {
+	existing := map[string]bool{}
+	collectURLs(barChildren, existing)
+	roots, ok := root["roots"].(map[string]interface{})
+	if !ok {
+		return existing
+	}
+	for key, item := range roots {
+		if key == "bookmark_bar" {
+			continue
+		}
+		folder, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if children, ok := folder["children"].([]interface{}); ok {
+			collectURLs(children, existing)
+		}
+	}
+	return existing
 }
 
 // newEmptyBookmarkRoot 构建一个空的书签根结构
@@ -330,7 +429,9 @@ func collectURLs(nodes []interface{}, out map[string]bool) {
 		}
 		if node["type"] == "url" {
 			if u, ok := node["url"].(string); ok {
-				out[u] = true
+				if norm := NormalizeBookmarkURL(u); norm != "" {
+					out[norm] = true
+				}
 			}
 		} else if node["type"] == "folder" {
 			if sub, ok := node["children"].([]interface{}); ok {
@@ -372,17 +473,49 @@ func scanMaxID(node map[string]interface{}, max *int) {
 	}
 }
 
-// bookmarkGUID 根据 URL 生成稳定伪 GUID
-func bookmarkGUID(url string) string {
-	h := uint64(14695981039346656037)
-	for _, c := range url {
-		h ^= uint64(c)
-		h *= 1099511628211
+// ensureUniqueBookmarkGUIDs 确保整棵书签树中每个节点都拥有非空且唯一的 GUID。
+func ensureUniqueBookmarkGUIDs(root map[string]interface{}) bool {
+	roots, ok := root["roots"].(map[string]interface{})
+	if !ok {
+		return false
 	}
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		h&0xffffffff, (h>>32)&0xffff,
-		(h>>48)&0x0fff|0x4000,
-		(h>>16)&0x3fff|0x8000,
-		h&0xffffffffffff,
-	)
+	seen := make(map[string]bool)
+	changed := false
+	for _, key := range orderedRootKeys(roots) {
+		folder, ok := roots[key].(map[string]interface{})
+		if !ok {
+			continue
+		}
+		if ensureUniqueGUIDsInNode(folder, seen) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+func ensureUniqueGUIDsInNode(node map[string]interface{}, seen map[string]bool) bool {
+	changed := false
+	guid, _ := node["guid"].(string)
+	guid = strings.TrimSpace(guid)
+	if guid == "" || seen[guid] {
+		next := uuid.NewString()
+		for seen[next] {
+			next = uuid.NewString()
+		}
+		node["guid"] = next
+		seen[next] = true
+		changed = true
+	} else {
+		seen[guid] = true
+	}
+	if children, ok := node["children"].([]interface{}); ok {
+		for _, child := range children {
+			if childMap, ok := child.(map[string]interface{}); ok {
+				if ensureUniqueGUIDsInNode(childMap, seen) {
+					changed = true
+				}
+			}
+		}
+	}
+	return changed
 }
