@@ -14,7 +14,9 @@ import {
   createBackupPackage,
   fetchLocalBackupSettings,
   importSystemConfig,
+  selectLocalBackupDirectory,
 } from './api'
+import type { ScheduledBackupDraftSnapshot } from './components/ScheduledBackupModal'
 import { BackupTypeModal } from './components/BackupTypeModal'
 import type { BackupTypeSelection } from './components/BackupTypeModal'
 import { BackupScopeModal, type BackupScopeConfirmOptions } from './components/BackupScopeModal'
@@ -73,6 +75,9 @@ export function BackupPage() {
   const [scheduledBackupModalOpen, setScheduledBackupModalOpen] = useState(false)
   const [scheduledBackupRefreshToken, setScheduledBackupRefreshToken] = useState(0)
   const [scheduledBackupBusy, setScheduledBackupBusy] = useState(false)
+  const [preservedScheduledDraft, setPreservedScheduledDraft] = useState<ScheduledBackupDraftSnapshot | null>(null)
+  const [reopenScheduledAfterOpenList, setReopenScheduledAfterOpenList] = useState(false)
+  const [scheduledLocalConfiguring, setScheduledLocalConfiguring] = useState(false)
   const [actionLoading, setActionLoading] = useState<BackupActionLoading>('none')
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
   const [profileImportBusy, setProfileImportBusy] = useState(false)
@@ -421,6 +426,26 @@ export function BackupPage() {
     }
   }
 
+  const handleScheduledLocalConfig = async () => {
+    if (scheduledLocalConfiguring) return
+    setScheduledLocalConfiguring(true)
+    try {
+      const result = await selectLocalBackupDirectory()
+      if (result.cancelled) return
+      if (!result.localDirectory) {
+        throw new Error('未返回本地备份目录')
+      }
+      setLocalBackupDirectory(result.localDirectory)
+      setHistoryRefreshToken(previous => previous + 1)
+      setScheduledBackupRefreshToken(previous => previous + 1)
+      toast.success('本地备份目录已保存')
+    } catch (localError) {
+      toast.error(extractErrorMessage(localError, '选择本地备份目录失败'))
+    } finally {
+      setScheduledLocalConfiguring(false)
+    }
+  }
+
   return (
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <PageHeader
@@ -537,6 +562,8 @@ export function BackupPage() {
       <BackupHistoryTable
         configuredConnection={openListConnection}
         configuredS3Connection={s3Connection}
+        configuredLocalDirectory={localBackupDirectory}
+        localSettingsLoading={connectionsLoading}
         refreshToken={historyRefreshToken}
         onBusyChange={setHistoryBusy}
         onLocalDirectoryChange={setLocalBackupDirectory}
@@ -637,18 +664,24 @@ export function BackupPage() {
 
       <ScheduledBackupModal
         open={scheduledBackupModalOpen}
-        onClose={() => setScheduledBackupModalOpen(false)}
-        refreshToken={scheduledBackupRefreshToken}
-        onRequestLocalConfig={() => {
+        onClose={() => {
           setScheduledBackupModalOpen(false)
-          setChannelConfigModalOpen(true)
+          setPreservedScheduledDraft(null)
         }}
-        onRequestOpenListConfig={() => {
+        refreshToken={scheduledBackupRefreshToken}
+        preservedDraft={preservedScheduledDraft}
+        localConfiguring={scheduledLocalConfiguring}
+        onRequestLocalConfig={() => { void handleScheduledLocalConfig() }}
+        onRequestOpenListConfig={(draftSnapshot) => {
+          setPreservedScheduledDraft(draftSnapshot)
+          setReopenScheduledAfterOpenList(true)
+          setScheduledBackupModalOpen(false)
           openListConfigurationCompletedRef.current = false
           openListConfiguredConnectionRef.current = null
           setOpenListConfigModalOpen(true)
         }}
         onRequestS3Config={() => {
+          setPreservedScheduledDraft(null)
           setScheduledBackupModalOpen(false)
           navigate('/system/backup/s3')
         }}
@@ -667,6 +700,11 @@ export function BackupPage() {
             openListConfiguredConnectionRef.current = null
           }
           openListConfigurationCompletedRef.current = false
+          if (reopenScheduledAfterOpenList) {
+            setReopenScheduledAfterOpenList(false)
+            setScheduledBackupRefreshToken(previous => previous + 1)
+            setScheduledBackupModalOpen(true)
+          }
         }}
         onConfigured={(connection) => {
           openListConfigurationCompletedRef.current = true

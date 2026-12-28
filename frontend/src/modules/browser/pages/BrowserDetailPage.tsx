@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ExternalLink, Globe, Play, RotateCcw, Shield, ShieldCheck, Square } from 'lucide-react'
-import { Badge, Button, Card, Input, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger, toast } from '../../../shared/components'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { AlertCircle, AppWindow, Globe, Play, RotateCcw, Shield, ShieldCheck, Square } from 'lucide-react'
+import { Badge, Button, Card, Input, LoadingState, PageHeader, Tabs, TabsContent, TabsList, TabsTrigger, toast } from '../../../shared/components'
 import { formatLocalDateTime } from '../../../shared/utils/format'
 import type { BrowserCore, BrowserProfile, BrowserProxy } from '../types'
 import { EventsOn } from '../../../wailsjs/runtime/runtime'
@@ -138,23 +138,8 @@ export function BrowserDetailPage() {
     return formatProfileProxySummary(profile, proxies)
   }, [profile, proxies])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64 text-sm text-[var(--color-text-muted)]">
-        加载实例详情中...
-      </div>
-    )
-  }
-
-  if (!profile) {
-    return (
-      <div className={`flex items-center justify-center h-64 text-sm ${loadError ? 'text-[var(--color-error)]' : 'text-[var(--color-text-muted)]'}`}>
-        {loadError || '暂无实例信息'}
-      </div>
-    )
-  }
-
   const handleOpenUrl = async () => {
+    if (!profile) return
     const normalizedTargetUrl = targetUrl.trim()
     if (!normalizedTargetUrl) {
       toast.warning('请输入目标地址')
@@ -179,6 +164,7 @@ export function BrowserDetailPage() {
   }
 
   const handleStart = async () => {
+    if (!profile) return
     setPendingAction('starting')
     try {
       await warmupProfileProxyBeforeStart(profile)
@@ -203,6 +189,7 @@ export function BrowserDetailPage() {
   }
 
   const handleStop = async () => {
+    if (!profile) return
     setPendingAction('stopping')
     try {
       const stoppedProfile = await stopBrowserInstance(profile.profileId)
@@ -218,6 +205,7 @@ export function BrowserDetailPage() {
   }
 
   const handleRestart = async () => {
+    if (!profile) return
     setPendingAction('restarting')
     try {
       await warmupProfileProxyBeforeStart(profile)
@@ -242,6 +230,7 @@ export function BrowserDetailPage() {
   }
 
   const handleOpenCheck = async (mode: 'online' | 'offline') => {
+    if (!profile) return
     setPendingAction(mode === 'offline' ? 'check-offline' : 'check-online')
     try {
       if (mode === 'online') {
@@ -273,161 +262,225 @@ export function BrowserDetailPage() {
   const isCheckingOnline = pendingAction === 'check-online'
   const isCheckingOffline = pendingAction === 'check-offline'
   const isBusy = pendingAction !== null
-  const runtimeStatus = resolveRuntimeStatus(profile.running, profile.lastError)
+  const runtimeStatus = profile ? resolveRuntimeStatus(profile.running, profile.lastError) : null
 
   return (
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       {/* 页头 */}
       <PageHeader
         title="实例详情"
-        subtitle={profile.profileName}
+        subtitle={profile?.profileName}
         onBack={() => navigate('/browser/list')}
         backLabel="返回列表"
-        actions={(
-          <Link to={`/browser/edit/${profile.profileId}`} state={{ from: location.pathname }}>
-            <Button variant="secondary">编辑配置</Button>
-          </Link>
-        )}
+        actions={profile ? (
+          <Button
+            variant="secondary"
+            onClick={() => navigate(`/browser/edit/${profile.profileId}`, { state: { from: location.pathname } })}
+          >
+            编辑配置
+          </Button>
+        ) : undefined}
       />
 
-      {/* Tab 导航 */}
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)}>
-        <TabsList size="sm" aria-label="实例详情分区">
-          {TABS.map(tab => (
-            <TabsTrigger key={tab.key} value={tab.key}>{tab.label}</TabsTrigger>
-          ))}
-        </TabsList>
+      {loading ? (
+        <LoadingState text="加载实例详情中..." minHeight="280px" />
+      ) : !profile || !runtimeStatus ? (
+        <Card>
+          <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+            <AlertCircle className={`h-8 w-8 ${loadError ? 'text-[#DC2626]' : 'text-[var(--color-text-muted)]'}`} />
+            <div className="text-[14px] font-medium text-[var(--color-text-primary)]">
+              {loadError ? '加载实例详情失败' : '暂无实例信息'}
+            </div>
+            <p className="max-w-md text-[13px] text-[var(--color-text-muted)] break-words">
+              {loadError || '未找到该实例，可能已被删除'}
+            </p>
+            <div className="flex items-center gap-2 pt-1">
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<RotateCcw className="w-3.5 h-3.5" />}
+                onClick={() => { void loadProfile(true) }}
+              >
+                重试
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => navigate('/browser/list')}
+              >
+                返回列表
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : (
+        <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as typeof activeTab)}>
+          <TabsList size="sm" aria-label="实例详情分区">
+            {TABS.map(tab => (
+              <TabsTrigger key={tab.key} value={tab.key}>{tab.label}</TabsTrigger>
+            ))}
+          </TabsList>
 
-        <TabsContent value="overview" className="mt-4">
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-              <Card title="运行信息" className="h-full">
-                <div className="space-y-3 text-sm text-[var(--color-text-secondary)]">
-                  <div className="flex items-center justify-between gap-4">
-                    <span>状态</span>
-                    <Badge variant={runtimeStatus.variant} dot>{runtimeStatus.label}</Badge>
+          <TabsContent value="overview" className="mt-4">
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+                <Card title="运行信息" className="h-full">
+                  <div className="space-y-3 text-sm text-[var(--color-text-secondary)]">
+                    <div className="flex items-center justify-between gap-4">
+                      <span>状态</span>
+                      <Badge variant={runtimeStatus.variant} dot>{runtimeStatus.label}</Badge>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span>进程 PID</span>
+                      <span className="font-mono-data">{profile.pid || '-'}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span>最近启动</span>
+                      <span className="font-mono-data text-[13px]">{formatTime(profile.lastStartAt)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span>最近停止</span>
+                      <span className="font-mono-data text-[13px]">{formatTime(profile.lastStopAt)}</span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span>进程 PID</span>
-                    <span className="font-mono-data">{profile.pid || '-'}</span>
+                </Card>
+
+                <Card title="配置摘要" className="h-full">
+                  <div className="space-y-3 text-sm text-[var(--color-text-secondary)]">
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">用户数据目录</span>
+                      <span className="min-w-0 truncate text-right font-mono-data text-xs" title={profile.userDataDir}>{profile.userDataDir}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">内核</span>
+                      <span className="min-w-0 truncate text-right" title={resolvedCoreLabel}>{resolvedCoreLabel}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">代理配置</span>
+                      <span className="min-w-0 truncate text-right font-mono-data text-xs" title={proxySummary}>{proxySummary}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">指纹参数</span>
+                      <span className="shrink-0">{profile.fingerprintArgs?.length || 0} 项</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">启动参数</span>
+                      <span className="shrink-0">{profile.launchArgs?.length || 0} 项</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="shrink-0">标签</span>
+                      <span className="min-w-0 truncate text-right" title={profile.tags?.join(', ') || '-'}>{profile.tags?.join(', ') || '-'}</span>
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span>最近启动</span>
-                    <span className="font-mono-data text-[13px]">{formatTime(profile.lastStartAt)}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span>最近停止</span>
-                    <span className="font-mono-data text-[13px]">{formatTime(profile.lastStopAt)}</span>
-                  </div>
+                </Card>
+              </div>
+
+              <Card title="快捷操作">
+                <div className="flex flex-wrap items-center gap-2">
+                  {profile.running ? (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={handleStop}
+                        icon={<Square className="w-4 h-4" />}
+                        loading={isStopping}
+                        disabled={isBusy && !isStopping}
+                      >
+                        停止
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={isBusy}
+                        onClick={() => {
+                          void bringProfileWindowToFront(profile.profileId).catch((error: unknown) => {
+                            toast.error(resolveActionErrorMessage(error, '切到前台失败'))
+                          })
+                        }}
+                      >
+                        <AppWindow className="w-4 h-4" />
+                        切到前台
+                      </Button>
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      onClick={handleStart}
+                      icon={<Play className="w-4 h-4" />}
+                      loading={isStarting}
+                      disabled={isBusy && !isStarting}
+                    >
+                      启动
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={handleRestart}
+                    icon={<RotateCcw className="w-4 h-4" />}
+                    loading={isRestarting}
+                    disabled={isBusy && !isRestarting}
+                  >
+                    重启
+                  </Button>
+                  <span className="w-px h-4 bg-[var(--color-border-muted)] mx-0.5" />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => { void handleOpenCheck('online') }}
+                    icon={<ShieldCheck className="w-4 h-4" />}
+                    loading={isCheckingOnline}
+                    disabled={isBusy && !isCheckingOnline}
+                  >
+                    环境体检
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => { void handleOpenCheck('offline') }}
+                    icon={<Shield className="w-4 h-4" />}
+                    loading={isCheckingOffline}
+                    disabled={isBusy && !isCheckingOffline}
+                  >
+                    离线隐私体检
+                  </Button>
                 </div>
               </Card>
 
-              <Card title="配置摘要" className="h-full">
-                <div className="space-y-3 text-sm text-[var(--color-text-secondary)]">
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">用户数据目录</span>
-                    <span className="min-w-0 truncate text-right font-mono-data text-xs" title={profile.userDataDir}>{profile.userDataDir}</span>
+              {profile.lastError && (
+                <Card title="最近错误">
+                  <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 whitespace-pre-line">
+                    {profile.lastError}
                   </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">内核</span>
-                    <span className="min-w-0 truncate text-right" title={resolvedCoreLabel}>{resolvedCoreLabel}</span>
+                </Card>
+              )}
+
+              {profile.runtimeWarning && (
+                <Card title="运行提示">
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 whitespace-pre-line">
+                    {profile.runtimeWarning}
                   </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">代理配置</span>
-                    <span className="min-w-0 truncate text-right font-mono-data text-xs" title={proxySummary}>{proxySummary}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">指纹参数</span>
-                    <span className="shrink-0">{profile.fingerprintArgs?.length || 0} 项</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">启动参数</span>
-                    <span className="shrink-0">{profile.launchArgs?.length || 0} 项</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-4">
-                    <span className="shrink-0">标签</span>
-                    <span className="min-w-0 truncate text-right" title={profile.tags?.join(', ') || '-'}>{profile.tags?.join(', ') || '-'}</span>
-                  </div>
+                </Card>
+              )}
+
+              <Card title="打开网页">
+                <div className="flex flex-col md:flex-row md:items-center gap-3">
+                  <Input value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="请输入目标地址" className="flex-1 min-w-0" />
+                  <Button onClick={handleOpenUrl}>
+                    <Globe className="w-4 h-4" />
+                    打开
+                  </Button>
                 </div>
               </Card>
             </div>
+          </TabsContent>
 
-            <Card title="快捷操作">
-              <div className="flex flex-wrap items-center gap-2">
-                {profile.running ? (
-                  <>
-                    <Button size="sm" variant="secondary" onClick={handleStop} loading={isStopping} disabled={isBusy && !isStopping}>
-                      {!isStopping && <Square className="w-4 h-4" />}
-                      {isStopping ? '停止中' : '停止'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={isBusy}
-                      onClick={() => {
-                        void bringProfileWindowToFront(profile.profileId).catch((error: unknown) => {
-                          toast.error(resolveActionErrorMessage(error, '切到前台失败'))
-                        })
-                      }}
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                      切到前台
-                    </Button>
-                  </>
-                ) : (
-                  <Button size="sm" onClick={handleStart} loading={isStarting} disabled={isBusy && !isStarting}>
-                    {!isStarting && <Play className="w-4 h-4" />}
-                    {isStarting ? '启动中' : '启动'}
-                  </Button>
-                )}
-                <Button size="sm" variant="ghost" onClick={handleRestart} loading={isRestarting} disabled={isBusy && !isRestarting}>
-                  {!isRestarting && <RotateCcw className="w-4 h-4" />}
-                  {isRestarting ? '重启中' : '重启'}
-                </Button>
-                <span className="w-px h-4 bg-[var(--color-border-muted)] mx-0.5" />
-                <Button size="sm" variant="secondary" onClick={() => { void handleOpenCheck('online') }} loading={isCheckingOnline} disabled={isBusy && !isCheckingOnline}>
-                  {!isCheckingOnline && <ShieldCheck className="w-4 h-4" />}
-                  环境体检
-                </Button>
-                <Button size="sm" variant="ghost" onClick={() => { void handleOpenCheck('offline') }} loading={isCheckingOffline} disabled={isBusy && !isCheckingOffline}>
-                  {!isCheckingOffline && <Shield className="w-4 h-4" />}
-                  离线隐私体检
-                </Button>
-              </div>
-            </Card>
-
-            {profile.lastError && (
-              <Card title="最近错误">
-                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 whitespace-pre-line">
-                  {profile.lastError}
-                </div>
-              </Card>
-            )}
-
-            {profile.runtimeWarning && (
-              <Card title="运行提示">
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700 whitespace-pre-line">
-                  {profile.runtimeWarning}
-                </div>
-              </Card>
-            )}
-
-            <Card title="打开网页">
-              <div className="flex flex-col md:flex-row md:items-center gap-3">
-                <Input value={targetUrl} onChange={e => setTargetUrl(e.target.value)} placeholder="请输入目标地址" className="flex-1 min-w-0" />
-                <Button onClick={handleOpenUrl}>
-                  <Globe className="w-4 h-4" />
-                  打开
-                </Button>
-              </div>
-            </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="snapshot" className="mt-4">
-          <SnapshotTab profileId={profile.profileId} running={profile.running} />
-        </TabsContent>
-      </Tabs>
+          <TabsContent value="snapshot" className="mt-4">
+            <SnapshotTab profileId={profile.profileId} running={profile.running} />
+          </TabsContent>
+        </Tabs>
+      )}
     </div>
   )
 }

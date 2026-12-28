@@ -68,8 +68,12 @@ export function BatchSwitchCoreModal({
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
             取消
           </Button>
-          <Button onClick={() => void handleConfirm()} loading={submitting} disabled={cores.length === 0}>
-            确认切换
+          <Button
+            onClick={() => void handleConfirm()}
+            loading={submitting}
+            disabled={cores.length === 0 || runningNames.length > 0}
+          >
+            切换内核
           </Button>
         </>
       }

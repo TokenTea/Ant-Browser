@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, Download, ExternalLink, FolderOpen } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PROJECT_GITHUB_URL } from '../../config/links'
-import { Alert, Button, ConfirmModal, FormItem, Input, Modal, Progress, Select, toast } from '../../shared/components'
+import { Alert, Button, FormItem, Input, Modal, Progress, Select, toast } from '../../shared/components'
 import { openExternalURL } from '../../shared/utils/externalUrl'
 import { EventsOn, Quit } from '../../wailsjs/runtime/runtime'
 import { useLayoutStore } from '../../store/layoutStore'
@@ -59,6 +59,9 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
 
   useEffect(() => {
     openRef.current = open
+    if (!open) {
+      setConfirmInstall(false)
+    }
   }, [open])
 
   useEffect(() => {
@@ -336,14 +339,51 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
   const projectOrReleaseUrl = info?.releaseUrl || PROJECT_GITHUB_URL
 
   return (
-    <>
-      <Modal
-        open={open}
-        onClose={onClose}
-        title="检查更新"
-        size="md"
-        height="min(560px, 84vh)"
-        footer={
+    <Modal
+      open={open}
+      onClose={() => {
+        if (!installing) {
+          setConfirmInstall(false)
+          onClose()
+        }
+      }}
+      title="检查更新"
+      size="md"
+      height="min(560px, 84vh)"
+      closable={!installing}
+      footer={
+        confirmInstall ? (
+          <div className="flex w-full flex-col gap-2.5">
+            <div role="alert" className="flex items-start gap-2 rounded-md border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-xs leading-5 text-[#475467]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]" />
+              <div className="min-w-0 flex-1">
+                <span className="font-medium text-[#101828]">确认退出并安装更新：</span>
+                应用将立即退出，安装版将自动在后台安装并重启；若未生效，将自动弹出安装向导。若当前为便携版，请在发布页下载新版压缩包覆盖替换。
+              </div>
+            </div>
+            <div className="flex w-full items-center justify-between gap-2">
+              <Button
+                variant="ghost"
+                onClick={() => openExternalURL(projectOrReleaseUrl)}
+                disabled={installing}
+              >
+                {info?.releaseUrl ? '打开发布页' : '打开项目页'}
+                <ExternalLink className="h-4 w-4" />
+              </Button>
+              <div className="flex items-center gap-2.5">
+                <Button variant="secondary" onClick={() => setConfirmInstall(false)} disabled={installing}>
+                  取消
+                </Button>
+                <Button
+                  onClick={() => { void handleInstall() }}
+                  loading={installing}
+                >
+                  退出并安装
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : (
           <div className="flex w-full items-center justify-between gap-2">
             <Button
               variant="ghost"
@@ -355,17 +395,18 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
             <div className="flex items-center gap-2.5">
               <Button variant="secondary" onClick={onClose}>关闭</Button>
               <Button
+                icon={<Download className="h-4 w-4" />}
                 onClick={() => { void handlePrimaryAction() }}
                 loading={downloading || installing}
                 disabled={!canDownloadAndInstall || checking}
               >
-                <Download className="h-4 w-4" />
                 {canInstallDownloaded ? '退出并安装' : '下载并安装'}
               </Button>
             </div>
           </div>
-        }
-      >
+        )
+      }
+    >
         <div className="space-y-4">
           <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-muted)] p-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -549,23 +590,12 @@ export function UpdateCheckModal({ open, onClose, currentVersion }: UpdateCheckM
           ) : updateAvailable ? (
             <div className="flex items-center justify-between gap-2 rounded-lg border border-[var(--color-border-muted)] px-3 py-2">
               <span className="text-xs text-[var(--color-text-muted)]">尚未下载</span>
-              <Button size="sm" variant="secondary" onClick={handleDownloadOnly} loading={downloading}>
-                <Download className="h-3.5 w-3.5" />
+              <Button size="sm" variant="secondary" icon={<Download className="h-3.5 w-3.5" />} onClick={handleDownloadOnly} loading={downloading}>
                 下载
               </Button>
             </div>
           ) : null}
         </div>
       </Modal>
-
-      <ConfirmModal
-        open={confirmInstall}
-        title="退出并安装更新"
-        content="应用将立即退出，安装版将自动在后台安装并重启；若未生效，将自动弹出安装向导。若当前为便携版，请在发布页下载新版压缩包覆盖替换。"
-        confirmText="退出并安装"
-        onClose={() => setConfirmInstall(false)}
-        onConfirm={() => { void handleInstall() }}
-      />
-    </>
   )
 }

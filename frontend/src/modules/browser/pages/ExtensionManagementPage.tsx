@@ -32,7 +32,7 @@ export function ExtensionManagementPage() {
   const [items, setItems] = useState<BrowserExtension[]>([])
   const [query, setQuery] = useState('')
   const [lookup, setLookup] = useState<BrowserExtensionLookupResult | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [querying, setQuerying] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [importing, setImporting] = useState<'none' | 'file' | 'directory'>('none')
@@ -453,18 +453,12 @@ export function ExtensionManagementPage() {
     toast.success('历史已清空')
   }
 
-  const proxyButtonText = useProxy
-    ? `下载代理：${selectedProxy?.proxyName || selectedProxyId || '未选择'}`
-    : '下载代理'
-
   return (
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <ExtensionManagementHeader
-        proxyButtonText={proxyButtonText}
         loading={loading}
         importing={importing}
         downloadDirectoryLoading={manualFileLoading && downloadDirOpen}
-        onOpenProxy={() => setProxyModalOpen(true)}
         onOpenHistory={() => setHistoryOpen(true)}
         onImportFile={() => void handleImportLocal('file')}
         onImportDirectory={() => void handleImportLocal('directory')}
@@ -583,6 +577,7 @@ export function ExtensionManagementPage() {
 
       <InstalledExtensionsList
         items={items}
+        loading={loading}
         busyId={busyId}
         busyAction={busyAction}
         updatingId={updatingId}

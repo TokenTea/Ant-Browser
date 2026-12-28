@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChevronDown, ChevronUp, FolderOpen, HelpCircle, Layers, RotateCcw, Save, Shield, ShieldCheck } from 'lucide-react'
-import { Button, Card, ConfirmModal, FormItem, Input, Modal, PageHeader, Select, Textarea, Tooltip, toast } from '../../../shared/components'
+import { Button, Card, ConfirmModal, FormItem, Input, LoadingState, Modal, PageHeader, Select, Textarea, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { useLayoutStore } from '../../../store/layoutStore'
 import type { BrowserCore, BrowserCoreExtended, BrowserFingerprintCapabilityReport, BrowserFingerprintCapabilityRow, BrowserFingerprintCapabilityTable, BrowserGroup, BrowserProfile, BrowserProfileInput, BrowserProxy, ProxyIPHealthResult, ProxyLocationResolveResult } from '../types'
@@ -792,6 +792,7 @@ export function BrowserEditPage() {
   const [allProfiles, setAllProfiles] = useState<BrowserProfile[]>([])
   const [launchArgsOpen, setLaunchArgsOpen] = useState(false)
   const [launchArgsHelpOpen, setLaunchArgsHelpOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [isProfileRunning, setIsProfileRunning] = useState(false)
   const locationReqSeqRef = useRef(0)
@@ -806,6 +807,7 @@ export function BrowserEditPage() {
 
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
     setLoadError('')
     setIsProfileRunning(false)
     setLocationResult(null)
@@ -911,6 +913,10 @@ export function BrowserEditPage() {
       } catch (error: unknown) {
         if (!cancelled) {
           setLoadError(extractErrorMessage(error, '加载实例配置失败'))
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
         }
       }
     }
@@ -1119,13 +1125,13 @@ export function BrowserEditPage() {
       if (event.isComposing) return
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
       event.preventDefault()
-      if (isDirty && !saving && !loadError) {
+      if (isDirty && !loading && !saving && !loadError) {
         void handleSaveRef.current()
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [isDirty, saving, loadError])
+  }, [isDirty, loading, saving, loadError])
 
   const handleDiscardChanges = () => {
     if (!savedInitialState) return
@@ -1285,34 +1291,38 @@ export function BrowserEditPage() {
         onBack={handleBack}
         backLabel={returnPath === '/browser/list' ? '返回列表' : '返回详情'}
         actions={(
-          <Button onClick={handleSave} loading={saving} disabled={Boolean(loadError)}>保存实例</Button>
+          <Button onClick={handleSave} loading={saving} disabled={loading || Boolean(loadError)}>保存实例</Button>
         )}
       />
 
-      {!isCreate && isProfileRunning && (
-        <div className="rounded-[6px] border border-[#D97706]/30 bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]">
-          当前实例正在运行：名称、标签、分组修改将立即生效；内核、代理、指纹、历史标签恢复、内存上限与启动参数将在下次重启实例后生效。用户数据目录运行中不可修改。
-        </div>
-      )}
+      {loading ? (
+        <LoadingState text="加载实例配置中..." minHeight="320px" />
+      ) : (
+        <>
+          {!isCreate && isProfileRunning && (
+            <div className="rounded-[6px] border border-[#D97706]/30 bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]">
+              当前实例正在运行：名称、标签、分组修改将立即生效；内核、代理、指纹、历史标签恢复、内存上限与启动参数将在下次重启实例后生效。用户数据目录运行中不可修改。
+            </div>
+          )}
 
-      {loadError && (
-        <div className="rounded-[6px] border border-[var(--color-error)]/30 bg-[#FEF2F2] px-4 py-3 text-xs text-[var(--color-error)]">
-          {loadError}
-        </div>
-      )}
+          {loadError && (
+            <div className="rounded-[6px] border border-[var(--color-error)]/30 bg-[#FEF2F2] px-4 py-3 text-xs text-[var(--color-error)]">
+              {loadError}
+            </div>
+          )}
 
-      <Card title="基础配置">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <FormItem label="实例名称" required error={nameError || undefined}>
-            <Input
-              id="profile-name-input"
-              value={formData.profileName}
-              onChange={e => handleChange('profileName', e.target.value)}
-              placeholder="请输入实例名称"
-              error={Boolean(nameError)}
-            />
-          </FormItem>
-          <FormItem label={isProfileRunning ? '用户数据目录（运行中不可修改）' : '用户数据目录（留空自动生成）'}>
+          <Card title="基础配置">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormItem label="实例名称" required error={nameError || undefined}>
+                <Input
+                  id="profile-name-input"
+                  value={formData.profileName}
+                  onChange={e => handleChange('profileName', e.target.value)}
+                  placeholder="请输入实例名称"
+                  error={Boolean(nameError)}
+                />
+              </FormItem>
+              <FormItem label={isProfileRunning ? '用户数据目录（运行中不可修改）' : '用户数据目录'}>
             <div className="flex items-center gap-2">
               <Input
                 value={formData.userDataDir}
@@ -1545,20 +1555,20 @@ export function BrowserEditPage() {
               variant="secondary"
               size="sm"
               onClick={() => handleOpenFingerprintPage('online')}
+              icon={<ShieldCheck className="w-3.5 h-3.5" />}
               loading={fingerprintPageOpening === 'online'}
               disabled={isCreate || saving || fingerprintPageOpening === 'offline'}
             >
-              {fingerprintPageOpening !== 'online' && <ShieldCheck className="w-3.5 h-3.5" />}
               环境体检
             </Button>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => handleOpenFingerprintPage('offline')}
+              icon={<Shield className="w-3.5 h-3.5" />}
               loading={fingerprintPageOpening === 'offline'}
               disabled={isCreate || saving || fingerprintPageOpening === 'online'}
             >
-              {fingerprintPageOpening !== 'offline' && <Shield className="w-3.5 h-3.5" />}
               离线体检
             </Button>
           </>
@@ -1588,36 +1598,28 @@ export function BrowserEditPage() {
       </div>
 
       <Card padding="none">
-        <div className="flex items-center justify-between px-5 py-3.5 hover:bg-[#F9FAFB] transition-colors">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <button
-              type="button"
-              className="inline-flex items-center gap-2 text-left text-[15px] font-semibold tracking-tight text-[var(--color-text-primary)]"
-              aria-expanded={launchArgsOpen}
-              onClick={() => setLaunchArgsOpen(current => !current)}
-            >
-              <span>高级启动参数</span>
-            </button>
-            <Tooltip content="查看高级启动参数说明" side="top">
-              <button
-                type="button"
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--color-text-muted)] hover:bg-[var(--color-bg-muted)] hover:text-[var(--color-text-primary)]"
-                onClick={() => setLaunchArgsHelpOpen(true)}
-                aria-label="查看高级启动参数说明"
-              >
-                <HelpCircle className="h-4 w-4" />
-              </button>
-            </Tooltip>
-          </div>
+        <div className="flex items-center gap-2 px-5 py-3.5">
           <button
             type="button"
+            className="flex flex-1 min-w-0 items-center justify-between gap-2 rounded-[6px] text-left text-[15px] font-semibold tracking-tight text-[var(--color-text-primary)] hover:text-[var(--color-accent)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 transition-colors"
             aria-expanded={launchArgsOpen}
-            aria-label={launchArgsOpen ? '收起高级启动参数' : '展开高级启动参数'}
             onClick={() => setLaunchArgsOpen(current => !current)}
-            className="p-1 rounded-[4px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
           >
-            {launchArgsOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            <span>高级启动参数</span>
+            {launchArgsOpen ? <ChevronUp className="w-4 h-4 shrink-0 text-[var(--color-text-muted)]" /> : <ChevronDown className="w-4 h-4 shrink-0 text-[var(--color-text-muted)]" />}
           </button>
+          <Tooltip content="查看高级启动参数说明" side="top">
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="h-7 w-7 shrink-0 rounded-full text-[var(--color-text-muted)]"
+              onClick={() => setLaunchArgsHelpOpen(true)}
+              aria-label="查看高级启动参数说明"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </Button>
+          </Tooltip>
         </div>
         {launchArgsOpen && (
           <div className="space-y-3 px-5 pb-4 border-t border-[var(--color-border-muted)] pt-3">
@@ -1698,12 +1700,13 @@ export function BrowserEditPage() {
               <RotateCcw className="w-3.5 h-3.5" />
               放弃更改
             </Button>
-            <Button size="sm" onClick={() => void handleSave()} loading={saving}>
-              <Save className="w-3.5 h-3.5" />
+            <Button size="sm" onClick={() => void handleSave()} icon={<Save className="w-3.5 h-3.5" />} loading={saving}>
               保存实例
             </Button>
           </div>
         </div>
+      )}
+        </>
       )}
 
       <Modal

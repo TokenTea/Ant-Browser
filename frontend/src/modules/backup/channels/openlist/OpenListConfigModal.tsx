@@ -315,7 +315,7 @@ export function OpenListConfigModal({ open, onClose, onConfigured, onBusyChange 
             <FormItem
               label="WebDAV 密码"
               required={!settings.passwordConfigured}
-              hint={settings.passwordConfigured ? '留空沿用已保存密码' : 'OpenList WebDAV 用户密码'}
+              hint={settings.passwordConfigured ? '留空沿用已保存密码' : undefined}
               error={fieldErrors.password}
             >
               <div className="relative">

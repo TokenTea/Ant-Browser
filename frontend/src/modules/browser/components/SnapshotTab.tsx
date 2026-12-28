@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Archive, RotateCcw, Trash2 } from 'lucide-react'
+import { AlertCircle, Archive, RotateCcw, Trash2 } from 'lucide-react'
 import { Button, Card, ConfirmModal, Input, Table, toast } from '../../../shared/components'
 import type { TableColumn } from '../../../shared/components/Table'
 import { extractErrorMessage } from '../../../shared/utils/errors'
@@ -25,6 +25,7 @@ const formatTime = (value: string) => formatLocalDateTime(value)
 export function SnapshotTab({ profileId, running }: Props) {
   const [snapshots, setSnapshots] = useState<SnapshotInfo[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState(defaultName)
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
@@ -33,8 +34,13 @@ export function SnapshotTab({ profileId, running }: Props) {
 
   const load = async () => {
     setLoading(true)
+    setLoadError('')
     try {
       setSnapshots(await listSnapshots(profileId))
+    } catch (error: unknown) {
+      const msg = extractErrorMessage(error, '加载快照列表失败')
+      setLoadError(msg)
+      toast.error(msg)
     } finally {
       setLoading(false)
     }
@@ -139,9 +145,13 @@ export function SnapshotTab({ profileId, running }: Props) {
             disabled={running || creating}
             className="flex-1 min-w-0"
           />
-          <Button onClick={handleCreate} disabled={running || creating || !newName.trim()}>
-            <Archive className="w-4 h-4" />
-            {creating ? '创建中...' : '创建快照'}
+          <Button
+            onClick={handleCreate}
+            icon={<Archive className="w-4 h-4" />}
+            loading={creating}
+            disabled={running || !newName.trim()}
+          >
+            创建快照
           </Button>
         </div>
       </Card>
@@ -151,10 +161,32 @@ export function SnapshotTab({ profileId, running }: Props) {
         title="快照列表"
         subtitle={loading ? '加载中...' : `共 ${snapshots.length} 个快照`}
       >
-        {snapshots.length === 0 && !loading ? (
-          <p className="text-[14px] text-[var(--color-text-muted)] px-5 py-8 text-center">暂无快照</p>
+        {loadError && snapshots.length > 0 && (
+          <div className="flex items-center justify-between gap-3 border-b border-[#FECACA] bg-[#FEF2F2] px-4 py-2 text-[12px] text-[#B91C1C]">
+            <span className="truncate">刷新快照列表失败：{loadError}</span>
+            <Button size="sm" variant="secondary" icon={<RotateCcw className="w-3.5 h-3.5" />} onClick={() => { void load() }}>
+              重试
+            </Button>
+          </div>
+        )}
+        {loadError && snapshots.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+            <AlertCircle className="h-8 w-8 text-[#DC2626]" />
+            <div className="text-[14px] font-medium text-[var(--color-text-primary)]">加载快照列表失败</div>
+            <p className="max-w-md text-[13px] text-[var(--color-text-muted)] break-words">{loadError}</p>
+            <Button size="sm" variant="secondary" icon={<RotateCcw className="w-3.5 h-3.5" />} onClick={() => { void load() }}>
+              重试
+            </Button>
+          </div>
         ) : (
-          <Table columns={columns} data={snapshots} rowKey="snapshotId" maxHeight="none" />
+          <Table
+            columns={columns}
+            data={snapshots}
+            rowKey="snapshotId"
+            loading={loading}
+            emptyText="暂无快照"
+            maxHeight="none"
+          />
         )}
       </Card>
 
@@ -164,7 +196,7 @@ export function SnapshotTab({ profileId, running }: Props) {
         onConfirm={() => { if (confirmRestore) void handleRestore(confirmRestore) }}
         title="恢复快照"
         content="确定恢复到此快照吗？当前实例数据将被覆盖。"
-        confirmText="确认恢复"
+        confirmText="恢复快照"
         loading={confirmRestore !== null && actionLoading === confirmRestore}
         preventAutoClose
         danger
@@ -176,7 +208,7 @@ export function SnapshotTab({ profileId, running }: Props) {
         onConfirm={() => { if (confirmDelete) void handleDelete(confirmDelete) }}
         title="删除快照"
         content="确定删除此快照吗？删除后无法恢复。"
-        confirmText="确认删除"
+        confirmText="删除快照"
         loading={confirmDelete !== null && actionLoading === confirmDelete}
         preventAutoClose
         danger

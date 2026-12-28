@@ -1,10 +1,11 @@
 import { ButtonHTMLAttributes, ReactNode, forwardRef } from 'react'
 import { cn } from '../utils/cn'
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
   size?: 'sm' | 'md' | 'lg' | 'icon-sm' | 'icon-md'
   loading?: boolean
+  icon?: ReactNode
   children: ReactNode
 }
 
@@ -14,6 +15,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       variant = 'primary',
       size = 'md',
       loading = false,
+      icon,
       disabled,
       className,
       children,
@@ -23,9 +25,11 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const isDisabled = Boolean(disabled || loading)
     const hasFlexGrow = /\bflex-1\b/.test(className || '')
+    const isIconOnly = size === 'icon-sm' || size === 'icon-md'
+    const spinnerSizeClass = size === 'sm' || size === 'icon-sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'
 
     const baseStyles =
-      'inline-flex items-center justify-center whitespace-nowrap font-medium rounded-[6px] transition-[background-color,border-color,color,opacity,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 focus-visible:ring-offset-1'
+      'relative inline-flex items-center justify-center whitespace-nowrap font-medium rounded-[6px] transition-[background-color,border-color,color,opacity,transform] duration-150 ease-[cubic-bezier(0.2,0,0,1)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30 focus-visible:ring-offset-1'
 
     const variants = {
       primary: 'bg-[#14171F] text-white border border-transparent hover:bg-[#262B36] active:bg-[#0B0D12]',
@@ -42,6 +46,60 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       'icon-md': 'h-9 w-9 p-0 text-[14px]',
     }
 
+    const spinner = (
+      <svg className={cn('animate-spin shrink-0', spinnerSizeClass)} fill="none" viewBox="0 0 24 24" aria-hidden="true">
+        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+      </svg>
+    )
+
+    const hasIconProp = icon !== undefined && icon !== null && icon !== false
+
+    let content: ReactNode
+    if (isIconOnly) {
+      content = (
+        <>
+          <span className={cn('inline-flex items-center justify-center', loading && 'opacity-0')}>
+            {children}
+          </span>
+          {loading && (
+            <span className="absolute inset-0 flex items-center justify-center">
+              {spinner}
+            </span>
+          )}
+        </>
+      )
+    } else if (hasIconProp) {
+      content = (
+        <>
+          <span className="relative inline-flex items-center justify-center shrink-0">
+            <span className={cn('inline-flex items-center justify-center', loading && 'opacity-0')}>
+              {icon}
+            </span>
+            {loading && (
+              <span className="absolute inset-0 flex items-center justify-center">
+                {spinner}
+              </span>
+            )}
+          </span>
+          {children}
+        </>
+      )
+    } else if (loading) {
+      content = (
+        <>
+          <span className="inline-flex items-center gap-[inherit] opacity-0">
+            {children}
+          </span>
+          <span className="absolute inset-0 flex items-center justify-center">
+            {spinner}
+          </span>
+        </>
+      )
+    } else {
+      content = children
+    }
+
     return (
       <button
         ref={ref}
@@ -55,15 +113,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
           className,
         )}
         disabled={isDisabled}
+        aria-busy={loading || undefined}
         {...props}
       >
-        {loading && (
-          <svg className="animate-spin h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24">
-            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-          </svg>
-        )}
-        {children}
+        {content}
       </button>
     )
   },

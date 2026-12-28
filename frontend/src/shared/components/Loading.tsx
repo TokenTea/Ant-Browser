@@ -45,3 +45,62 @@ export function Loading({
 
   return spinner
 }
+
+interface LoadingStateProps {
+  title?: string
+  text?: string
+  size?: LoadingSize
+  minHeight?: string
+  className?: string
+}
+
+export function LoadingState({
+  title,
+  text = '加载中...',
+  size = 'md',
+  minHeight = '220px',
+  className,
+}: LoadingStateProps) {
+  return (
+    <div
+      className={clsx(
+        'flex flex-col items-center justify-center gap-2.5 px-4 py-8 text-center',
+        className,
+      )}
+      style={{ minHeight }}
+      role="status"
+      aria-busy="true"
+    >
+      <Loading size={size} />
+      {title && (
+        <div className="text-[14px] font-medium text-[var(--color-text-primary)]">
+          {title}
+        </div>
+      )}
+      {text && (
+        <div className="text-[13px] text-[var(--color-text-muted)]">
+          {text}
+        </div>
+      )}
+    </div>
+  )
+}
+
+interface SkeletonProps {
+  className?: string
+  width?: string | number
+  height?: string | number
+}
+
+export function Skeleton({ className, width, height }: SkeletonProps) {
+  return (
+    <div
+      aria-hidden="true"
+      className={clsx(
+        'animate-pulse rounded-[4px] bg-[var(--color-bg-elevated)]',
+        className,
+      )}
+      style={{ width, height }}
+    />
+  )
+}

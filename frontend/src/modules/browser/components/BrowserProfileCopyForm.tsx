@@ -60,7 +60,7 @@ export function BrowserProfileCopyForm({
           <Input
             value={copyName}
             onChange={(event) => onCopyNameChange(event.target.value)}
-            placeholder="请输入新实例名称"
+            placeholder="例如：Shop-US-02"
             autoFocus={autoFocusName}
           />
         </FormItem>
@@ -86,7 +86,7 @@ export function BrowserProfileCopyForm({
             />
             <span className="min-w-0">
               <span className="block text-sm font-medium text-[var(--color-text-primary)]">直接复制</span>
-              <span className="block text-xs text-[var(--color-text-muted)]">保持当前复制方式</span>
+              <span className="block text-xs text-[var(--color-text-muted)]">继承代理、指纹、扩展与书签并分配新目录</span>
             </span>
           </label>
 
@@ -127,9 +127,8 @@ export function BrowserProfileCopyForm({
                 {BROWSER_PROFILE_AUTOMATION_TARGET_OPTIONS.map((option) => {
                   const checked = copyOptions.automationTargets.includes(option.value)
                   return (
-                    <div
+                    <label
                       key={option.value}
-                      onClick={() => toggleAutomationTarget(option.value)}
                       className={clsx(
                         'flex min-w-0 cursor-pointer items-start gap-3 rounded-[6px] border px-3 py-3 transition-colors',
                         checked
@@ -140,7 +139,6 @@ export function BrowserProfileCopyForm({
                       <Checkbox
                         checked={checked}
                         onChange={() => toggleAutomationTarget(option.value)}
-                        onClick={e => e.stopPropagation()}
                         aria-label={option.label}
                         className="mt-0.5"
                       />
@@ -152,18 +150,13 @@ export function BrowserProfileCopyForm({
                           {option.detail}
                         </span>
                       </span>
-                    </div>
+                    </label>
                   )
                 })}
               </div>
             </FormItem>
           </div>
-        ) : (
-          <div className="rounded-[8px] border border-[var(--color-border-muted)] bg-[var(--color-bg-elevated)] p-3.5 text-[13px] text-[var(--color-text-secondary)] space-y-1">
-            <p className="font-medium text-[var(--color-text-primary)]">直接复制保留范围</p>
-            <p>将完整继承源实例的代理绑定、指纹参数、扩展插件、书签与基础配置（并自动分配新的存储目录）。</p>
-          </div>
-        )}
+        ) : null}
       </div>
     </div>
   )

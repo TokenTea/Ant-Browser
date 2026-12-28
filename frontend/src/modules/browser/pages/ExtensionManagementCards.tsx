@@ -1,4 +1,4 @@
-import { AlertCircle, ArrowDownToLine, CheckCircle2, ChevronDown, Download, ExternalLink, FolderOpen, History, MonitorSmartphone, MoreHorizontal, Power, Puzzle, RefreshCw, RotateCw, Search, Settings, Trash2, Users } from 'lucide-react'
+import { AlertCircle, ArrowDownToLine, CheckCircle2, ChevronDown, Download, ExternalLink, FolderOpen, FolderSearch, History, MonitorSmartphone, MoreHorizontal, Power, Puzzle, RefreshCw, RotateCw, Search, Trash2, Users } from 'lucide-react'
 import {
   Badge,
   Button,
@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Input,
+  LoadingState,
   PageHeader,
   Tooltip,
 } from '../../../shared/components'
@@ -20,33 +21,43 @@ import { useProxySpeedStore } from '../proxySpeedStore'
 import { isProxySpeedResultFresh } from './proxyPool/storage'
 import { extensionStoreURL, formatExtensionSource, formatExtensionTime, getExtensionManifestMeta } from './extensionManagementUtils'
 
-export function ProxyStatePill({ useProxy, proxy }: { useProxy: boolean; proxy?: BrowserProxy }) {
+function ProxyStateSummary({ useProxy, proxy }: { useProxy: boolean; proxy?: BrowserProxy }) {
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness()
   const speedResults = useProxySpeedStore((state) => state.results)
   if (!useProxy) {
-    return <Badge variant="default" size="sm">直连下载</Badge>
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[var(--color-text-primary)]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#667085]" />
+        直连下载
+      </span>
+    )
   }
   if (!proxy) {
-    return <Badge variant="error" size="sm">代理未选择</Badge>
+    return (
+      <span className="inline-flex items-center gap-1.5 text-[var(--color-error)]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#DC2626]" />
+        代理未选择
+      </span>
+    )
   }
   const result = speedResults[proxy.proxyId]
   const fresh = result && isProxySpeedResultFresh(result.testedAt, now, speedResultMaxAgeMs)
-  const variant = !fresh ? 'default' : result.ok ? 'success' : 'error'
+  const dotClass = !fresh ? 'bg-[#667085]' : result.ok ? 'bg-[#059669]' : 'bg-[#DC2626]'
   const status = fresh ? (result.ok ? `${result.latencyMs}ms` : '不可用') : '未测试'
   return (
-    <Badge variant={variant} size="sm">
-      使用代理：{proxy.proxyName || proxy.proxyId} · {status}
-    </Badge>
+    <span className="inline-flex items-center gap-1.5 text-[var(--color-text-primary)]">
+      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
+      <span className="max-w-[200px] truncate">{proxy.proxyName || proxy.proxyId}</span>
+      <span className="font-mono-data text-[var(--color-text-muted)]">· {status}</span>
+    </span>
   )
 }
 
 
 export interface ExtensionManagementHeaderProps {
-  proxyButtonText: string
   loading: boolean
   importing: 'none' | 'file' | 'directory'
   downloadDirectoryLoading: boolean
-  onOpenProxy: () => void
   onOpenHistory: () => void
   onImportFile: () => void
   onImportDirectory: () => void
@@ -55,11 +66,9 @@ export interface ExtensionManagementHeaderProps {
 }
 
 export function ExtensionManagementHeader({
-  proxyButtonText,
   loading,
   importing,
   downloadDirectoryLoading,
-  onOpenProxy,
   onOpenHistory,
   onImportFile,
   onImportDirectory,
@@ -71,12 +80,7 @@ export function ExtensionManagementHeader({
       title="扩展插件"
       actions={(
         <>
-          <Button variant="secondary" onClick={onOpenProxy} title={proxyButtonText}>
-            <Settings className="h-4 w-4 shrink-0" />
-            <span className="max-w-[160px] truncate">{proxyButtonText}</span>
-          </Button>
-          <Button variant="secondary" onClick={onRefresh} loading={loading}>
-            <RefreshCw className="h-4 w-4" />
+          <Button variant="secondary" icon={<RefreshCw className="h-4 w-4" />} onClick={onRefresh} loading={loading}>
             刷新
           </Button>
           <DropdownMenu>
@@ -91,7 +95,7 @@ export function ExtensionManagementHeader({
                 disabled={downloadDirectoryLoading}
                 onSelect={onOpenDownloadDirectory}
               >
-                <FolderOpen className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <FolderSearch className="h-4 w-4 text-[var(--color-text-muted)]" />
                 <span>下载目录安装</span>
               </DropdownMenuItem>
               <DropdownMenuItem
@@ -105,7 +109,7 @@ export function ExtensionManagementHeader({
                 disabled={importing === 'directory'}
                 onSelect={onImportDirectory}
               >
-                <ArrowDownToLine className="h-4 w-4 text-[var(--color-text-muted)]" />
+                <FolderOpen className="h-4 w-4 text-[var(--color-text-muted)]" />
                 <span>导入目录</span>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -169,8 +173,7 @@ export function ExtensionInstallCard({
           className="flex-1 min-w-0"
         />
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <Button type="button" size="md" onClick={onLookup} loading={querying}>
-            <Search className="h-4 w-4" />
+          <Button type="button" size="md" icon={<Search className="h-4 w-4" />} onClick={onLookup} loading={querying}>
             查询
           </Button>
           <Button type="button" size="md" variant="secondary" onClick={onOpenWebStoreQuery}>
@@ -185,9 +188,16 @@ export function ExtensionInstallCard({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <ProxyStatePill useProxy={useProxy} proxy={selectedProxy} />
-        <Button type="button" size="sm" variant="ghost" onClick={onOpenProxy}>
-          切换代理
+        <span className="text-[12px] text-[var(--color-text-muted)]">下载代理</span>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={onOpenProxy}
+          className="h-7 gap-2 px-2.5 text-[12px]"
+        >
+          <ProxyStateSummary useProxy={useProxy} proxy={selectedProxy} />
+          <span className="text-[var(--color-text-muted)]">切换</span>
         </Button>
       </div>
 
@@ -244,22 +254,18 @@ export function ExtensionInstallCard({
               <Button
                 type="button"
                 size="sm"
+                icon={<Download className="h-4 w-4" />}
                 onClick={onInstall}
                 loading={installing}
                 disabled={installedIds.has(lookup.extensionId)}
               >
-                <Download className="h-4 w-4" />
                 {installedIds.has(lookup.extensionId) ? '已安装' : '安装插件'}
               </Button>
             ) : (
-              <Button type="button" size="sm" onClick={onLookup} loading={querying}>
-                <RefreshCw className="h-4 w-4" />
+              <Button type="button" size="sm" icon={<RefreshCw className="h-4 w-4" />} onClick={onLookup} loading={querying}>
                 重新查询
               </Button>
             )}
-            <Button type="button" size="sm" variant="secondary" onClick={onOpenManualInstall}>
-              手动安装
-            </Button>
           </div>
         </div>
       ) : null}
@@ -269,6 +275,7 @@ export function ExtensionInstallCard({
 
 export interface InstalledExtensionsListProps {
   items: BrowserExtension[]
+  loading?: boolean
   busyId: string
   busyAction: 'toggle' | 'delete' | 'default' | ''
   updatingId: string
@@ -280,10 +287,12 @@ export interface InstalledExtensionsListProps {
   onDelete: (item: BrowserExtension) => void
 }
 
-export function InstalledExtensionsList({ items, busyId, busyAction, updatingId, onRestrictProfiles, onShowProfiles, onDefaultInstallToggle, onUpdate, onToggle, onDelete }: InstalledExtensionsListProps) {
+export function InstalledExtensionsList({ items, loading = false, busyId, busyAction, updatingId, onRestrictProfiles, onShowProfiles, onDefaultInstallToggle, onUpdate, onToggle, onDelete }: InstalledExtensionsListProps) {
   return (
-    <Card title={`已安装插件（${items.length}）`} padding="none">
-      {items.length === 0 ? (
+    <Card title={loading && items.length === 0 ? '已安装插件' : `已安装插件（${items.length}）`} padding="none">
+      {loading && items.length === 0 ? (
+        <LoadingState text="正在加载已安装插件..." minHeight="180px" />
+      ) : items.length === 0 ? (
         <div className="p-5">
           <div className="rounded-[8px] border border-dashed border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-4 py-10 text-center text-[14px] text-[var(--color-text-muted)]">
             暂无插件，先通过上方输入插件 ID 或商店链接安装。
@@ -377,8 +386,15 @@ export function InstalledExtensionCard({ item, busy, busyAction, updating, onRes
             <Users className="h-4 w-4" />
             设置实例
           </Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => onToggle(item)} disabled={busy}>
-            <Power className={`h-4 w-4 ${busy && busyAction === 'toggle' ? 'animate-pulse' : ''}`} />
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            icon={<Power className="h-4 w-4" />}
+            onClick={() => onToggle(item)}
+            loading={busy && busyAction === 'toggle'}
+            disabled={busy}
+          >
             {item.enabled ? '停用' : '启用'}
           </Button>
           <DropdownMenu>
@@ -392,7 +408,7 @@ export function InstalledExtensionCard({ item, busy, busyAction, updating, onRes
             <DropdownMenuContent align="end" className="w-40">
               <DropdownMenuItem onSelect={() => onShowProfiles(item)}>
                 <MonitorSmartphone className="h-4 w-4 text-[var(--color-text-muted)]" />
-                <span>打开实例</span>
+                <span>查看关联实例</span>
               </DropdownMenuItem>
               <DropdownMenuItem disabled={updating} onSelect={() => onUpdate(item)}>
                 <RotateCw className={`h-4 w-4 text-[var(--color-text-muted)] ${updating ? 'animate-spin' : ''}`} />

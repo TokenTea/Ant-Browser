@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw, Loader2, ShieldCheck } from 'lucide-react'
-import { Button, Card, Checkbox, ConfirmModal, Input, PageHeader, Tooltip, toast } from '../../../shared/components'
+import { Plus, Trash2, RotateCcw, GripVertical, RefreshCw, ShieldCheck } from 'lucide-react'
+import { Button, Card, Checkbox, ConfirmModal, Input, LoadingState, PageHeader, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { BrowserBookmark } from '../types'
 import { fetchBookmarks, fetchBrowserSettings, resetBookmarks, saveBookmarks, syncBookmarksToProfiles } from '../api'
@@ -190,8 +190,13 @@ export function BookmarkSettingsPage() {
         title="默认书签"
         actions={(
           <>
-            <Button variant="secondary" onClick={() => setSyncOpen(true)} loading={syncing} disabled={loading}>
-              <RefreshCw className="w-4 h-4" />
+            <Button
+              variant="secondary"
+              onClick={() => setSyncOpen(true)}
+              icon={<RefreshCw className="w-4 h-4" />}
+              loading={syncing}
+              disabled={loading}
+            >
               手动同步
             </Button>
             <Button variant="secondary" onClick={() => setResetOpen(true)} disabled={loading}>
@@ -205,10 +210,7 @@ export function BookmarkSettingsPage() {
 
       <Card title={`书签列表（${rows.length} 项）`}>
         {loading ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-[14px] text-[var(--color-text-muted)]">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span>加载默认书签中...</span>
-          </div>
+          <LoadingState minHeight="160px" text="加载默认书签中..." />
         ) : (
           <div className="space-y-2">
             {rows.map(({ rowKey, bookmark }, index) => (
@@ -283,10 +285,10 @@ export function BookmarkSettingsPage() {
             type="button"
             variant="secondary"
             onClick={() => { void handleAddCheckBookmark() }}
-            disabled={loading || addingCheckBookmark}
+            disabled={loading}
+            icon={<ShieldCheck className="w-4 h-4" />}
             loading={addingCheckBookmark}
           >
-            {!addingCheckBookmark && <ShieldCheck className="w-4 h-4" />}
             添加体检书签
           </Button>
         </div>
@@ -298,7 +300,7 @@ export function BookmarkSettingsPage() {
         onConfirm={handleReset}
         title="恢复默认书签"
         content="将清除当前所有自定义书签，恢复为内置默认列表。确定继续？"
-        confirmText="确定恢复"
+        confirmText="恢复默认书签"
         danger
       />
 

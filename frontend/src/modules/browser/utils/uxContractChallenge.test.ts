@@ -105,7 +105,36 @@ test('R1.5 & R2.5: direct:// display, ProxyPickerModal sort order, and __none__ 
   const okCheckIdx = pickerSrc.indexOf('if (result?.ok && result.latencyMs >= 0)', sortFnIdx)
   assert.ok(sortFnIdx >= 0 && directCheckIdx > sortFnIdx && okCheckIdx > directCheckIdx, 'getSortTuple must check direct before latency ok')
   assert.ok(pickerSrc.includes('const unavailable = !isDirect && !!speedResult && !speedResult.ok'), 'ProxyPickerModal must never mark direct unavailable')
-  assert.ok(pickerSrc.includes('isChainProxyConfig(proxy.proxyConfig)'), 'ProxyPickerModal must route chain:// edits to ProxyChainModal')
+
+  // Tradeoff A Option B: ProxyPickerModal removes inline edit/delete and routes 管理代理池 → with onClose() before requestNavigation()
+  assert.equal(
+    fs.existsSync(path.join(FRONTEND_SRC_DIR, 'modules/browser/components/ProxyPickerModal.edit.tsx')),
+    false,
+    'ProxyPickerModal.edit.tsx must be removed under Tradeoff A Option B',
+  )
+  assert.equal(
+    fs.existsSync(path.join(FRONTEND_SRC_DIR, 'modules/browser/pages/proxyPool/ProxyPoolPreviewModal.tsx')),
+    false,
+    'ProxyPoolPreviewModal.tsx must be merged into unified 2-step ProxyPoolImportModal',
+  )
+  assert.equal(pickerSrc.includes('ProxyPickerEditModal'), false, 'ProxyPickerModal must not reference removed ProxyPickerEditModal')
+  assert.equal(pickerSrc.includes('ProxyChainModal'), false, 'ProxyPickerModal must not nest ProxyChainModal')
+  const manageIdx = pickerSrc.indexOf('const handleManageProxyPool =')
+  const closeIdx = pickerSrc.indexOf('onClose()', manageIdx)
+  const navIdx = pickerSrc.indexOf("requestNavigation(() => navigate('/browser/proxy-pool'))", manageIdx)
+  assert.ok(
+    manageIdx >= 0 && closeIdx > manageIdx && navIdx > closeIdx && pickerSrc.includes('管理代理池 →'),
+    'ProxyPickerModal 管理代理池 → must call onClose() before requestNavigation(() => navigate("/browser/proxy-pool"))',
+  )
+  const pickerRowsSrc = readSrc('modules/browser/components/ProxyPickerModal.rows.tsx')
+  assert.equal(/\bonEdit\b|\bonDelete\b/.test(pickerRowsSrc), false, 'ProxyPickerModal.rows.tsx must not render inline edit/delete actions')
+
+  const proxyImportSrc = readSrc('modules/browser/components/ProxyImportModal.tsx')
+  assert.ok(proxyImportSrc.includes('ProxyPoolImportModal') && proxyImportSrc.includes("step={step}"), 'ProxyImportModal must use unified 2-step ProxyPoolImportModal')
+  const poolImportSrc = readSrc('modules/browser/pages/proxyPool/ProxyPoolImportModal.tsx')
+  assert.ok(poolImportSrc.includes("step?: 'input' | 'preview'") && poolImportSrc.includes("step === 'preview'"), 'ProxyPoolImportModal must support unified input/preview steps')
+  const poolPageSrc = readSrc('modules/browser/pages/ProxyPoolPage.tsx')
+  assert.ok(poolPageSrc.includes("step={previewModalOpen ? 'preview' : 'input'}"), 'ProxyPoolPage must drive unified 2-step ProxyPoolImportModal')
 
   const viewStateSrc = readSrc('modules/browser/pages/browserList/useBrowserListViewState.ts')
   assert.ok(viewStateSrc.includes("filters.proxyId === '__dynamic__'"))
@@ -325,4 +354,229 @@ test('BrowserEditPage dirty-navigation discard confirm executes pending navigati
   const preventIdx = modalSrc.indexOf('if (preventAutoClose)', handleConfirmIdx)
   const autoCloseIdx = modalSrc.indexOf('onClose()', handleConfirmIdx)
   assert.ok(handleConfirmIdx >= 0 && preventIdx > handleConfirmIdx && autoCloseIdx > preventIdx, 'ConfirmModal must short-circuit on preventAutoClose before calling onClose()')
+})
+
+test('29-item UX Batch: App Ctrl+K / quick-launch dialog guard, BatchSwitchCore running lock, and zero-nested-ConfirmModal flows', () => {
+  // 1. App.tsx Ctrl+K & app:open-quick-launch must block penetration when any [role="dialog"] or non-quick_launch global modal is open
+  const appSrc = readSrc('App.tsx')
+  const ctrlKStart = appSrc.indexOf('if (key === "k")')
+  const ctrlKEnd = appSrc.indexOf('if (isEditableKeyboardTarget', ctrlKStart)
+  const ctrlKBlock = appSrc.slice(ctrlKStart, ctrlKEnd)
+  assert.ok(
+    ctrlKStart >= 0
+      && ctrlKBlock.includes('activeGlobalModal')
+      && ctrlKBlock.includes('quick_launch')
+      && ctrlKBlock.includes('[role="dialog"]'),
+    'App.tsx Ctrl+K handler must guard against open [role="dialog"] and non-quick_launch global modals',
+  )
+  const openQuickLaunchStart = appSrc.indexOf('const onOpenQuickLaunch =')
+  const openQuickLaunchEnd = appSrc.indexOf('window.addEventListener("keydown"', openQuickLaunchStart)
+  const openQuickLaunchBlock = appSrc.slice(openQuickLaunchStart, openQuickLaunchEnd)
+  assert.ok(
+    openQuickLaunchStart >= 0
+      && openQuickLaunchBlock.includes('activeGlobalModal')
+      && openQuickLaunchBlock.includes('quick_launch')
+      && openQuickLaunchBlock.includes('[role="dialog"]'),
+    'App.tsx app:open-quick-launch handler must guard against open [role="dialog"] and non-quick_launch global modals',
+  )
+
+  // 2. BatchSwitchCoreModal disables confirm when runningNames.length > 0
+  const batchSwitchSrc = readSrc('modules/browser/components/BatchSwitchCoreModal.tsx')
+  const batchSf = ts.createSourceFile('BatchSwitchCoreModal.tsx', batchSwitchSrc, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  let foundSwitchConfirmBtn = false
+  const visitBatch = (node: ts.Node) => {
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(batchSf) === 'Button') {
+      if (node.getText(batchSf).includes('切换内核')) {
+        foundSwitchConfirmBtn = true
+        const disabledAttr = node.openingElement.attributes.properties.find(
+          (p): p is ts.JsxAttribute => ts.isJsxAttribute(p) && p.name.getText(batchSf) === 'disabled',
+        )
+        const expr = disabledAttr?.initializer?.getText(batchSf) ?? ''
+        assert.ok(
+          expr.includes('runningNames.length > 0') && expr.includes('cores.length === 0'),
+          `BatchSwitchCoreModal confirm button disabled prop must block runningNames.length > 0 (got: ${expr})`,
+        )
+      }
+    }
+    ts.forEachChild(node, visitBatch)
+  }
+  visitBatch(batchSf)
+  assert.equal(foundSwitchConfirmBtn, true, 'BatchSwitchCoreModal must render 切换内核 confirm Button')
+
+  // 3. Tradeoff B & Item #12: BrowserListDialogs Trash modal, GroupManagementModal, and UpdateCheckModal avoid nested ConfirmModals
+  const dialogsSrc = readSrc('modules/browser/pages/browserList/BrowserListDialogs.tsx')
+  assert.equal(/<ConfirmModal\b/.test(dialogsSrc), false, 'BrowserListDialogs Trash modal must use in-modal confirmation views instead of nested <ConfirmModal>')
+  assert.ok(dialogsSrc.includes('activeTrashConfirm'), 'BrowserListDialogs must manage Trash confirmation via activeTrashConfirm view state')
+  assert.ok(dialogsSrc.includes('返回回收站列表'), 'BrowserListDialogs Trash confirmation view must provide a back-to-list action in subheader')
+
+  for (const noNestFile of [
+    'modules/browser/components/GroupManagementModal.tsx',
+    'modules/profile/UpdateCheckModal.tsx',
+  ]) {
+    const src = readSrc(noNestFile)
+    assert.equal(/<ConfirmModal\b/.test(src), false, `${noNestFile} must not nest <ConfirmModal>`)
+  }
+
+  // 4. Item #4 & #6 & BackupChannelConfigModal: removed embedded core CRUD, restrained hover on channel cards without cursor-pointer, draft-preserving OpenList round-trip
+  const globalSettingsSrc = readSrc('modules/browser/components/GlobalBrowserSettingsModal.tsx')
+  assert.equal(globalSettingsSrc.includes('BrowserCoreEditorModal'), false, 'GlobalBrowserSettingsModal must not embed core CRUD modal')
+  assert.ok(globalSettingsSrc.includes('onOpenCoreManagement') && globalSettingsSrc.includes('管理内核 →'), 'GlobalBrowserSettingsModal must jump to CoreManagementPage via onOpenCoreManagement')
+  const listPageSrc = readSrc('modules/browser/pages/BrowserListPage.tsx')
+  assert.equal(listPageSrc.includes('BrowserCoreEditorModal'), false, 'BrowserListPage must not import or render BrowserCoreEditorModal')
+
+  const channelModalSrc = readSrc('modules/backup/components/BackupChannelConfigModal.tsx')
+  assert.ok(channelModalSrc.includes('status?.summary') && channelModalSrc.includes('!configured'), 'BackupChannelConfigModal must show configured summary and disable 测试 when !configured')
+  const channelCardClassMatch = channelModalSrc.match(/className="([^"]*rounded-lg border[^"]*)"/)
+  assert.ok(channelCardClassMatch, 'BackupChannelConfigModal must render channel card container with rounded-lg border')
+  const channelCardClass = channelCardClassMatch[1]
+  assert.ok(channelCardClass.includes('hover:border-[var(--color-border-strong)]'), 'BackupChannelConfigModal channel cards must apply restrained hover:border-[var(--color-border-strong)]')
+  assert.ok(channelCardClass.includes('hover:bg-[var(--color-bg-row-hover)]'), 'BackupChannelConfigModal channel cards must apply restrained hover:bg-[var(--color-bg-row-hover)]')
+  assert.ok(channelCardClass.includes('duration-150') && channelCardClass.includes('ease-[cubic-bezier(0.2,0,0,1)]'), 'BackupChannelConfigModal channel cards must use 150ms cubic-bezier(0.2,0,0,1) transition')
+  assert.equal(channelCardClass.includes('cursor-pointer'), false, 'BackupChannelConfigModal non-row-clickable channel card div must NOT use cursor-pointer')
+  assert.ok(channelModalSrc.includes('group-hover:bg-[var(--color-bg-surface)]') && channelModalSrc.includes('group-hover:text-[var(--color-text-primary)]'), 'BackupChannelConfigModal channel icon tile must respond to group-hover')
+
+  const backupPageSrc = readSrc('modules/backup/BackupPage.tsx')
+  assert.ok(backupPageSrc.includes('preservedScheduledDraft') && backupPageSrc.includes('selectLocalBackupDirectory'), 'BackupPage must support direct local directory config and draft-preserving OpenList round-trip')
+})
+
+test('R2: BackupTypeModal & ScheduledBackupModal gate hover feedback on interactive unselected states', () => {
+  const backupTypeSrc = readSrc('modules/backup/components/BackupTypeModal.tsx')
+  assert.ok(
+    backupTypeSrc.includes('? \'border-[#2563EB] bg-[#EFF6FF]\'') && backupTypeSrc.includes(': selectable'),
+    'BackupTypeModal must gate hover styling strictly on !selected && selectable so unavailable rows remain static',
+  )
+  assert.ok(
+    backupTypeSrc.includes('hover:border-[var(--color-border-strong)]') && backupTypeSrc.includes('hover:bg-[var(--color-bg-row-hover)]'),
+    'BackupTypeModal selectable unselected rows must apply restrained hover feedback',
+  )
+
+  const scheduledSrc = readSrc('modules/backup/components/ScheduledBackupModal.tsx')
+  assert.ok(
+    scheduledSrc.includes('!(saving || localConfiguring)'),
+    'ScheduledBackupModal must gate hover styling strictly on !(saving || localConfiguring) && !selected',
+  )
+  assert.ok(
+    scheduledSrc.includes('hover:border-[var(--color-border-strong)]') && scheduledSrc.includes('hover:bg-[var(--color-bg-row-hover)]'),
+    'ScheduledBackupModal target rows must apply restrained hover feedback when interactive and unselected',
+  )
+})
+
+test('R2: BackupPage & BackupHistoryTable eliminate local-tab flicker and busy-list race', () => {
+  const backupPageSrc = readSrc('modules/backup/BackupPage.tsx')
+  assert.ok(backupPageSrc.includes('configuredLocalDirectory={localBackupDirectory}'), 'BackupPage must pass configuredLocalDirectory to BackupHistoryTable')
+  assert.ok(backupPageSrc.includes('localSettingsLoading={connectionsLoading}'), 'BackupPage must pass localSettingsLoading to BackupHistoryTable')
+
+  const historySrc = readSrc('modules/backup/components/BackupHistoryTable.tsx')
+  assert.ok(historySrc.includes('localSettingsReady'), 'BackupHistoryTable must track localSettingsReady state')
+  assert.ok(historySrc.includes('localSettingsError'), 'BackupHistoryTable must track localSettingsError state')
+  assert.ok(historySrc.includes('busyListCountRef'), 'BackupHistoryTable must decouple busy=list cleanup via busyListCountRef')
+  assert.ok(historySrc.includes('loadLocalHistory(effectiveLocalDirectory'), 'handleFilterChange(local) must pass effectiveLocalDirectory rather than stale localDirectory')
+  assert.ok(historySrc.includes('if (!localSettingsReady || localSettingsError)'), 'handleFilterChange(local) must retry local settings fetch when unready or errored')
+
+  // Extract pure state helpers from BackupHistoryTable.tsx and test all state transitions at runtime
+  const sf = ts.createSourceFile('BackupHistoryTable.tsx', historySrc, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const targetNames = new Set(['resolveEffectiveLocalDirectory', 'isBackupTableLoading', 'resolveBackupTableEmptyText'])
+  const extractedSnippets: string[] = []
+  ts.forEachChild(sf, (node) => {
+    if (ts.isFunctionDeclaration(node) && node.name && targetNames.has(node.name.text)) {
+      extractedSnippets.push(node.getText(sf))
+    }
+  })
+  assert.equal(extractedSnippets.length, 3, 'BackupHistoryTable.tsx must export the 3 pure state helpers')
+
+  const transpiled = ts.transpileModule(extractedSnippets.join('\n\n'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const helperModule = { exports: {} as Record<string, (...args: unknown[]) => unknown> }
+  const runHelpers = new Function('exports', transpiled)
+  runHelpers(helperModule.exports)
+
+  const resolveEffectiveLocalDirectory = helperModule.exports.resolveEffectiveLocalDirectory as (local: string, configured?: string) => string
+  const isBackupTableLoading = helperModule.exports.isBackupTableLoading as (params: {
+    filter: 'local' | 'openlist' | 's3'
+    busy: 'none' | 'list' | 'restore-merge' | 'download'
+    filteredCount: number
+    isLocalSettingsPending: boolean
+  }) => boolean
+  const resolveBackupTableEmptyText = helperModule.exports.resolveBackupTableEmptyText as (params: {
+    filter: 'local' | 'openlist' | 's3'
+    isLocalSettingsPending: boolean
+    localSettingsError: boolean
+    error: string
+    effectiveLocalDirectory: string
+    hasOpenListConnection: boolean
+    hasS3Connection: boolean
+  }) => string
+
+  assert.equal(resolveEffectiveLocalDirectory('', ' D:\\Backups '), 'D:\\Backups')
+  assert.equal(resolveEffectiveLocalDirectory(' C:\\Local ', 'D:\\Backups'), 'C:\\Local')
+  assert.equal(resolveEffectiveLocalDirectory('', ''), '')
+
+  // Pending local settings keeps Table in loading skeleton state even when busy === 'none'
+  assert.equal(isBackupTableLoading({ filter: 'local', busy: 'none', filteredCount: 0, isLocalSettingsPending: true }), true)
+  assert.equal(isBackupTableLoading({ filter: 'local', busy: 'list', filteredCount: 0, isLocalSettingsPending: false }), true)
+  assert.equal(isBackupTableLoading({ filter: 'local', busy: 'list', filteredCount: 2, isLocalSettingsPending: false }), false)
+  assert.equal(isBackupTableLoading({ filter: 'openlist', busy: 'none', filteredCount: 0, isLocalSettingsPending: true }), false)
+
+  // emptyText never flashes "请先配置本地备份目录" while pending, errored, or when effectiveLocalDirectory is configured
+  assert.equal(
+    resolveBackupTableEmptyText({
+      filter: 'local',
+      isLocalSettingsPending: true,
+      localSettingsError: false,
+      error: '',
+      effectiveLocalDirectory: '',
+      hasOpenListConnection: false,
+      hasS3Connection: false,
+    }),
+    '正在读取本地备份...',
+  )
+  assert.equal(
+    resolveBackupTableEmptyText({
+      filter: 'local',
+      isLocalSettingsPending: false,
+      localSettingsError: true,
+      error: '',
+      effectiveLocalDirectory: '',
+      hasOpenListConnection: false,
+      hasS3Connection: false,
+    }),
+    '本地备份读取失败',
+  )
+  assert.equal(
+    resolveBackupTableEmptyText({
+      filter: 'local',
+      isLocalSettingsPending: false,
+      localSettingsError: false,
+      error: '目录扫描失败',
+      effectiveLocalDirectory: 'D:\\Backups',
+      hasOpenListConnection: false,
+      hasS3Connection: false,
+    }),
+    '本地备份读取失败',
+  )
+  assert.equal(
+    resolveBackupTableEmptyText({
+      filter: 'local',
+      isLocalSettingsPending: false,
+      localSettingsError: false,
+      error: '',
+      effectiveLocalDirectory: 'D:\\Backups',
+      hasOpenListConnection: false,
+      hasS3Connection: false,
+    }),
+    '暂无本地备份',
+  )
+  assert.equal(
+    resolveBackupTableEmptyText({
+      filter: 'local',
+      isLocalSettingsPending: false,
+      localSettingsError: false,
+      error: '',
+      effectiveLocalDirectory: '',
+      hasOpenListConnection: false,
+      hasS3Connection: false,
+    }),
+    '请先配置本地备份目录',
+  )
 })

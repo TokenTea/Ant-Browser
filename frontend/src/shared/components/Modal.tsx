@@ -137,14 +137,14 @@ export function Modal({
 }
 
 // 确认对话框
-interface ConfirmModalProps {
+export interface ConfirmModalProps {
   open: boolean
   onClose: () => void
   onConfirm: () => void | Promise<void>
   onConfirmStart?: () => void
-  title?: string
+  title: string
   content: ReactNode
-  confirmText?: string
+  confirmText: string
   cancelText?: string
   danger?: boolean
   loading?: boolean
@@ -156,9 +156,9 @@ export function ConfirmModal({
   onClose,
   onConfirm,
   onConfirmStart,
-  title = '确认',
+  title,
   content,
-  confirmText = '确定',
+  confirmText,
   cancelText = '取消',
   danger = false,
   loading = false,

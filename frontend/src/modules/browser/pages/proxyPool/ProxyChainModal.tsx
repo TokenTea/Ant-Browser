@@ -243,16 +243,22 @@ export function ProxyChainModal({
     })
   }
 
+  const handleClose = () => {
+    if (saving) return
+    onClose()
+  }
+
   return (
     <Modal
       open={open}
-      onClose={onClose}
+      onClose={handleClose}
+      closable={!saving}
       title={editingChain ? '编辑代理链' : '新建代理链'}
       size="lg"
       height="min(620px, 84vh)"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>取消</Button>
+          <Button variant="secondary" onClick={handleClose} disabled={saving}>取消</Button>
           <Button
             onClick={() => void handleSubmit()}
             loading={saving}

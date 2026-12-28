@@ -54,9 +54,58 @@ interface BackupHistoryTableProps {
   actions?: ReactNode
   configuredConnection?: OpenListConnection | null
   configuredS3Connection?: S3Connection | null
+  configuredLocalDirectory?: string
+  localSettingsLoading?: boolean
   refreshToken?: number
   onBusyChange?: (busy: boolean) => void
   onLocalDirectoryChange?: (directory: string) => void
+}
+
+export function resolveEffectiveLocalDirectory(
+  localDirectory: string,
+  configuredLocalDirectory?: string,
+): string {
+  return (localDirectory || configuredLocalDirectory || '').trim()
+}
+
+export function isBackupTableLoading(params: {
+  filter: BackupHistoryFilter
+  busy: 'none' | 'list' | 'restore-merge' | 'download'
+  filteredCount: number
+  isLocalSettingsPending: boolean
+}): boolean {
+  const { filter, busy, filteredCount, isLocalSettingsPending } = params
+  return (busy === 'list' || (filter === 'local' && isLocalSettingsPending)) && filteredCount === 0
+}
+
+export function resolveBackupTableEmptyText(params: {
+  filter: BackupHistoryFilter
+  isLocalSettingsPending: boolean
+  localSettingsError: boolean
+  error: string
+  effectiveLocalDirectory: string
+  hasOpenListConnection: boolean
+  hasS3Connection: boolean
+}): string {
+  const {
+    filter,
+    isLocalSettingsPending,
+    localSettingsError,
+    error,
+    effectiveLocalDirectory,
+    hasOpenListConnection,
+    hasS3Connection,
+  } = params
+
+  if (filter === 'local') {
+    if (isLocalSettingsPending) return '正在读取本地备份...'
+    if (localSettingsError || Boolean(error)) return '本地备份读取失败'
+    return effectiveLocalDirectory ? '暂无本地备份' : '请先配置本地备份目录'
+  }
+  if (filter === 'openlist') {
+    return hasOpenListConnection ? '暂无 OpenList 备份' : '请先配置 OpenList'
+  }
+  return hasS3Connection ? '暂无 S3 备份' : '请先配置 S3'
 }
 
 function buildOpenListLocation(connection: OpenListConnection) {
@@ -270,6 +319,8 @@ export function BackupHistoryTable({
   actions,
   configuredConnection,
   configuredS3Connection,
+  configuredLocalDirectory,
+  localSettingsLoading,
   refreshToken = 0,
   onBusyChange,
   onLocalDirectoryChange,
@@ -287,13 +338,31 @@ export function BackupHistoryTable({
   const [openingLocation, setOpeningLocation] = useState(false)
   const [error, setError] = useState('')
   const [localDirectory, setLocalDirectory] = useState('')
+  const [localSettingsReady, setLocalSettingsReady] = useState(false)
+  const [localSettingsError, setLocalSettingsError] = useState(false)
   const [activeConnection, setActiveConnection] = useState<OpenListConnection | null>(configuredConnection || null)
   const [activeS3Connection, setActiveS3Connection] = useState<S3Connection | null>(configuredS3Connection || null)
   const configuredOpenListKeyRef = useRef<string | null>(null)
   const configuredS3KeyRef = useRef<string | null>(null)
   const remoteLoadVersionRef = useRef(0)
   const localLoadVersionRef = useRef(0)
+  const busyListCountRef = useRef(0)
   const localItemsRef = useRef<BackupHistoryItem[]>([])
+
+  const effectiveLocalDirectory = resolveEffectiveLocalDirectory(localDirectory, configuredLocalDirectory)
+  const isLocalSettingsPending = Boolean(localSettingsLoading) || !localSettingsReady
+
+  const beginBusyList = () => {
+    busyListCountRef.current += 1
+    setBusy('list')
+  }
+
+  const endBusyList = () => {
+    busyListCountRef.current = Math.max(0, busyListCountRef.current - 1)
+    if (busyListCountRef.current === 0) {
+      setBusy(current => (current === 'list' ? 'none' : current))
+    }
+  }
 
   useEffect(() => {
     onBusyChange?.(busy === 'restore-merge' || busy === 'download' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy)
@@ -346,7 +415,7 @@ export function BackupHistoryTable({
     manageBusy = false,
   ): Promise<boolean> => {
     const loadVersion = ++localLoadVersionRef.current
-    if (manageBusy) setBusy('list')
+    if (manageBusy) beginBusyList()
     try {
       const entries = await listLocalBackups(directory)
       if (loadVersion !== localLoadVersionRef.current) return false
@@ -369,8 +438,8 @@ export function BackupHistoryTable({
       if (showToast) toast.error(message)
       return false
     } finally {
-      if (manageBusy && loadVersion === localLoadVersionRef.current) {
-        setBusy('none')
+      if (manageBusy) {
+        endBusyList()
       }
     }
   }
@@ -383,7 +452,7 @@ export function BackupHistoryTable({
     source: RemoteBackupSource | 'all' = 'all',
   ): Promise<boolean> => {
     const loadVersion = ++remoteLoadVersionRef.current
-    if (manageBusy) setBusy('list')
+    if (manageBusy) beginBusyList()
     setError('')
     const openListPromise = source !== 's3' && openListConnection
       ? listOpenListBackups(openListConnection)
@@ -426,8 +495,8 @@ export function BackupHistoryTable({
       }
       return true
     } finally {
-      if (manageBusy && loadVersion === remoteLoadVersionRef.current) {
-        setBusy('none')
+      if (manageBusy) {
+        endBusyList()
       }
     }
   }
@@ -449,27 +518,52 @@ export function BackupHistoryTable({
   }
 
   useEffect(() => {
-    let active = true
-    const loadLocalBackups = async () => {
-      try {
-        const settings = await fetchLocalBackupSettings()
-        if (!active) return
-        let directory = settings.localDirectory
-        if (!directory) {
-          directory = await recoverLegacyLocalDirectory()
-        } else {
-          clearLegacyLocalBackupHistory()
-        }
-        if (!active) return
-        setLocalDirectory(directory)
-        onLocalDirectoryChange?.(directory)
-        await loadLocalHistory(directory)
-      } catch (localError) {
-        if (!active) return
-        setError(extractErrorMessage(localError, '读取本地备份目录设置失败'))
+    const normalizedConfigured = (configuredLocalDirectory || '').trim()
+    if (!normalizedConfigured) return
+    setLocalDirectory(previous => (previous.trim() === normalizedConfigured ? previous : normalizedConfigured))
+    setLocalSettingsError(false)
+    setLocalSettingsReady(true)
+  }, [configuredLocalDirectory])
+
+  const syncLocalSettingsAndHistory = async (
+    showToast = false,
+    manageBusy = true,
+    isActive?: () => boolean,
+  ): Promise<boolean> => {
+    if (manageBusy) beginBusyList()
+    try {
+      const settings = await fetchLocalBackupSettings()
+      if (isActive && !isActive()) return false
+      let directory = settings.localDirectory
+      if (!directory) {
+        directory = await recoverLegacyLocalDirectory()
+      } else {
+        clearLegacyLocalBackupHistory()
+      }
+      if (isActive && !isActive()) return false
+      setLocalDirectory(directory)
+      onLocalDirectoryChange?.(directory)
+      setLocalSettingsError(false)
+      setLocalSettingsReady(true)
+      return await loadLocalHistory(directory, showToast, false)
+    } catch (localError) {
+      if (isActive && !isActive()) return false
+      setLocalSettingsError(true)
+      setLocalSettingsReady(true)
+      const message = extractErrorMessage(localError, '读取本地备份目录设置失败')
+      setError(message)
+      if (showToast) toast.error(message)
+      return false
+    } finally {
+      if (manageBusy) {
+        endBusyList()
       }
     }
-    void loadLocalBackups()
+  }
+
+  useEffect(() => {
+    let active = true
+    void syncLocalSettingsAndHistory(false, true, () => active)
     return () => {
       active = false
     }
@@ -525,7 +619,11 @@ export function BackupHistoryTable({
     setFilter(nextFilter)
     setError('')
     if (nextFilter === 'local') {
-      void loadLocalHistory(localDirectory, false, true)
+      if (!localSettingsReady || localSettingsError) {
+        void syncLocalSettingsAndHistory(false, true)
+        return
+      }
+      void loadLocalHistory(effectiveLocalDirectory, false, true)
       return
     }
 
@@ -555,7 +653,11 @@ export function BackupHistoryTable({
 
   const handleRefresh = async () => {
     setError('')
-    let directory = localDirectory
+    if (filter === 'local' && (!localSettingsReady || localSettingsError)) {
+      await syncLocalSettingsAndHistory(true, true)
+      return
+    }
+    let directory = effectiveLocalDirectory
     if (!directory) {
       directory = await recoverLegacyLocalDirectory()
       if (directory) {
@@ -827,7 +929,7 @@ export function BackupHistoryTable({
     setError('')
     try {
       if (filter === 'local') {
-        const targetDir = localDirectory.trim()
+        const targetDir = effectiveLocalDirectory
         if (!targetDir) {
           throw new Error('本地备份目录未配置')
         }
@@ -863,7 +965,7 @@ export function BackupHistoryTable({
     { key: 's3', label: 'S3' },
   ]
   const activeLocationInfo = filter === 'local'
-    ? (localDirectory.trim() ? { label: '目录：', value: localDirectory.trim(), actionLabel: '打开目录', canOpen: true } : null)
+    ? (effectiveLocalDirectory ? { label: '目录：', value: effectiveLocalDirectory, actionLabel: '打开目录', canOpen: true } : null)
     : filter === 'openlist'
       ? (activeConnection ? { label: '远端：', value: buildOpenListLocation(activeConnection), actionLabel: '打开地址', canOpen: true } : null)
       : (activeS3Connection ? { label: '存储桶：', value: buildS3Location(activeS3Connection), actionLabel: '', canOpen: false } : null)
@@ -932,12 +1034,12 @@ export function BackupHistoryTable({
               size="sm"
               variant="secondary"
               className="h-7 px-1.5 text-[12px] gap-1"
+              icon={<Download className="h-3.5 w-3.5" />}
               onClick={() => requestDownload(item)}
               loading={downloadingItemId === item.id}
               disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy}
               title="下载到本地"
             >
-              {downloadingItemId !== item.id && <Download className="h-3.5 w-3.5" />}
               下载
             </Button>
           )}
@@ -972,11 +1074,11 @@ export function BackupHistoryTable({
               size="sm"
               variant="ghost"
               className="h-6 shrink-0 px-2 text-[12px] text-[var(--color-accent)]"
+              icon={filter === 'openlist' ? <ExternalLink className="h-3 w-3" /> : undefined}
               loading={openingLocation}
               disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy}
               onClick={() => { void handleOpenActiveLocation() }}
             >
-              {!openingLocation && filter === 'openlist' && <ExternalLink className="h-3 w-3" />}
               {activeLocationInfo.actionLabel}
             </Button>
           )}
@@ -987,12 +1089,21 @@ export function BackupHistoryTable({
         columns={tableColumns}
         data={filteredItems}
         rowKey="id"
-        loading={busy === 'list' && filteredItems.length === 0}
-        emptyText={filter === 'local'
-          ? (localDirectory ? '暂无本地备份' : '请先配置本地备份目录')
-          : filter === 'openlist'
-            ? (activeConnection ? '暂无 OpenList 备份' : '请先配置 OpenList')
-            : (activeS3Connection ? '暂无 S3 备份' : '请先配置 S3')}
+        loading={isBackupTableLoading({
+          filter,
+          busy,
+          filteredCount: filteredItems.length,
+          isLocalSettingsPending,
+        })}
+        emptyText={resolveBackupTableEmptyText({
+          filter,
+          isLocalSettingsPending,
+          localSettingsError,
+          error,
+          effectiveLocalDirectory,
+          hasOpenListConnection: Boolean(activeConnection),
+          hasS3Connection: Boolean(activeS3Connection),
+        })}
         className="w-full"
         tableLayout="fixed"
         tableMinWidth={760}
@@ -1019,8 +1130,7 @@ export function BackupHistoryTable({
           </TabsList>
           <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
             {actions}
-            <Button size="sm" variant="secondary" onClick={handleRefresh} loading={busy === 'list'} disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocation}>
-              <RefreshCw className="h-3.5 w-3.5" />
+            <Button size="sm" variant="secondary" icon={<RefreshCw className="h-3.5 w-3.5" />} onClick={handleRefresh} loading={busy === 'list'} disabled={busy !== 'none' || pendingRestoreItem !== null || restoreConfirming || profileImportPreview !== null || profileImportBusy || openingLocation}>
               刷新
             </Button>
           </div>

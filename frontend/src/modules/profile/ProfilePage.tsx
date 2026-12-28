@@ -4,7 +4,6 @@ import {
   Globe,
   BookOpen,
   MessageSquare,
-  Coffee,
   ExternalLink,
   RefreshCw,
 } from 'lucide-react'
@@ -41,6 +40,7 @@ const CHANNEL_ICON_CLASS: Partial<Record<IconKey, string>> = {
 export function ProfilePage() {
   const [pageData, setPageData] = useState<ProfilePageData>(() => createDefaultProfilePageData())
   const [appVersion, setAppVersion] = useState('')
+  const [versionLoading, setVersionLoading] = useState(true)
   const appUpdateAvailable = useLayoutStore((state) => state.appUpdateAvailable)
   const setActiveGlobalModal = useLayoutStore((state) => state.setActiveGlobalModal)
 
@@ -69,6 +69,9 @@ export function ProfilePage() {
         console.warn('读取当前应用版本失败:', error)
         if (active) setAppVersion('')
       })
+      .finally(() => {
+        if (active) setVersionLoading(false)
+      })
 
     return () => {
       active = false
@@ -80,13 +83,17 @@ export function ProfilePage() {
   }
 
   const authorInfo = pageData.author
-  const projectInfo = pageData.project
+  const versionText = versionLoading
+    ? '读取中...'
+    : appVersion
+      ? `v${appVersion}`
+      : '未知'
 
   return (
     <div className="w-full max-w-[1440px] space-y-5 animate-fade-in">
       <PageHeader title="关于" />
       <Card padding="lg">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
             <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-[22px] font-bold tracking-tight text-white">
               <img
@@ -101,44 +108,36 @@ export function ProfilePage() {
               <span className="hidden fallback-content">{authorInfo.initial}</span>
             </div>
 
-            <div className="min-w-0 space-y-2.5">
+            <div className="min-w-0 space-y-1.5">
               <div className="space-y-0.5">
                 <h2 className="text-[18px] font-semibold leading-tight tracking-tight text-[var(--color-text-primary)]">
                   {authorInfo.name}
                 </h2>
                 <p className="text-[13px] text-[var(--color-text-muted)]">{authorInfo.title}</p>
               </div>
-
               <p className="max-w-3xl text-[13px] leading-relaxed text-[var(--color-text-secondary)]">
                 {authorInfo.bio}
               </p>
-
-              {authorInfo.website ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-[var(--color-text-muted)]">
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1.5 text-[var(--color-text-primary)] transition-colors hover:text-[#2563EB]"
-                    onClick={() => openExternal(authorInfo.website)}
-                  >
-                    <Globe className="h-3.5 w-3.5" />
-                    {stripProtocol(authorInfo.website)}
-                  </button>
-                </div>
-              ) : null}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 lg:justify-end">
-            {authorInfo.github ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => openExternal(authorInfo.github)}
-              >
-                <Github className="h-3.5 w-3.5" />
-                GitHub
-              </Button>
-            ) : null}
+          <div className="flex flex-wrap items-center gap-3 shrink-0 lg:justify-end">
+            <div className="flex items-center gap-2">
+              <span className="font-mono-data text-[13px] font-semibold text-[var(--color-text-primary)]">
+                当前版本 {versionText}
+              </span>
+              {appUpdateAvailable ? (
+                <Badge variant="info" size="sm" dot>有可用更新</Badge>
+              ) : null}
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setActiveGlobalModal('update_check')}
+            >
+              <RefreshCw className="h-4 w-4" />
+              检查更新
+            </Button>
           </div>
         </div>
       </Card>
@@ -186,72 +185,10 @@ export function ProfilePage() {
           )
         })}
       </div>
-
-      <Card
-        title="关于本项目"
-        actions={<Coffee className="h-4 w-4 text-[var(--color-text-muted)]" />}
-        padding="lg"
-      >
-        <div className="space-y-4 text-[14px] leading-6 text-[var(--color-text-secondary)]">
-          <div className="flex flex-col gap-3 border-b border-[var(--color-border-muted)] pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-2 min-w-0">
-              <span className="font-mono-data font-semibold text-[var(--color-text-primary)]">
-                当前版本 {appVersion ? `v${appVersion}` : '未知'}
-              </span>
-              {appUpdateAvailable ? (
-                <Badge variant="info" size="sm" dot>有可用更新</Badge>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap gap-2 sm:justify-end">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setActiveGlobalModal('update_check')}
-              >
-                <RefreshCw className="h-4 w-4" />
-                检查更新
-              </Button>
-            </div>
-          </div>
-          <p>
-            <Badge className="mr-1.5">{projectInfo.introBadge}</Badge>
-            {projectInfo.introText}
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {projectInfo.techStack.map((item) => (
-              <Badge key={item}>
-                {item}
-              </Badge>
-            ))}
-          </div>
-          <p>{projectInfo.description}</p>
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            {projectInfo.actions.map((action) => {
-              const Icon = getIcon(action.icon)
-              return (
-                <Button
-                  key={action.label}
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => openExternal(action.href)}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {action.label}
-                  <ExternalLink className="h-3 w-3" />
-                </Button>
-              )
-            })}
-          </div>
-        </div>
-      </Card>
     </div>
   )
 }
 
 function getIcon(icon?: IconKey) {
   return ICON_MAP[icon || 'globe'] || Globe
-}
-
-function stripProtocol(value: string): string {
-  return value.replace(/^https?:\/\//, '').replace(/\/$/, '')
 }

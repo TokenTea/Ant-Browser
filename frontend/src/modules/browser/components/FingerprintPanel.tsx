@@ -348,7 +348,7 @@ export function FingerprintPanel({ value, onChange, engineType }: FingerprintPan
             onConfirm={() => update({ seed: randomFingerprintSeed() })}
             title="重新生成指纹种子"
             content="重新生成后，会影响当前内核支持的随机指纹项；具体生效范围以检测结果为准。确定继续？"
-            confirmText="确定重新生成"
+            confirmText="重新生成种子"
           />
         </>
       )}

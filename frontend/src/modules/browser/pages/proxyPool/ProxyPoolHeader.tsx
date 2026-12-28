@@ -61,9 +61,9 @@ export function ProxyPoolHeader({
               variant="secondary"
               onClick={onTestAll}
               loading={testingAll}
+              icon={<HeartPulse className="h-4 w-4" />}
               disabled={testableCount === 0}
             >
-              {!testingAll && <HeartPulse className="h-4 w-4" />}
               全部测速
             </Button>
           )}

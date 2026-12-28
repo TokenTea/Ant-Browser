@@ -4,7 +4,6 @@ import { Button, ConfirmModal, FormItem, Modal, toast } from '../../../shared/co
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { lazyNamed } from '../../../routes/lazyNamed'
 import type {
-  BrowserCore,
   BrowserProfile,
   BrowserProfileCopyOptions,
   BrowserProfilePackageImportAction,
@@ -12,7 +11,7 @@ import type {
   BrowserProxy,
   TrashProfileItem,
 } from '../types'
-import { BrowserCoreEditorModal, BrowserListHeader } from '../components/BrowserListLayout'
+import { BrowserListHeader } from '../components/BrowserListLayout'
 import { BatchToolbar } from '../components/BrowserListWidgets'
 import { BrowserProfilesPanel } from '../components/BrowserProfilesPanel'
 import { GlobalBrowserSettingsModal } from '../components/GlobalBrowserSettingsModal'
@@ -84,8 +83,6 @@ export function BrowserListPage() {
   const [batchOperating, setBatchOperating] = useState(false)
   const [profilePackageBusy, setProfilePackageBusy] = useState(false)
   const [profileImportPreview, setProfileImportPreview] = useState<BrowserProfilePackageImportPreview | null>(null)
-  const [pendingDeleteCore, setPendingDeleteCore] = useState<BrowserCore | null>(null)
-  const [deletingCore, setDeletingCore] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<{
     open: boolean
     mode: 'single' | 'batch'
@@ -177,22 +174,10 @@ export function BrowserListPage() {
     setStartUrlsText,
     savingSettings,
     cores,
-    coreModalOpen,
-    setCoreModalOpen,
-    coreForm,
-    setCoreForm,
-    coreValidation,
-    setCoreValidation,
-    savingCore,
     loadSettings,
     loadCores,
     handleOpenSettings,
     handleSaveSettings,
-    handleOpenCoreModal,
-    handleValidateCorePath,
-    handleSaveCore,
-    handleDeleteCore,
-    handleSetDefaultCore,
   } = useBrowserListSettings()
 
   const {
@@ -971,40 +956,15 @@ export function BrowserListPage() {
           launchText={launchText}
           startUrlsText={startUrlsText}
           savingSettings={savingSettings}
-          cores={cores}
           onClose={closeSettingsModal}
           onSave={handleSaveSettings}
           onSettingsChange={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
           onFingerprintTextChange={setFingerprintText}
           onLaunchTextChange={setLaunchText}
           onStartUrlsTextChange={setStartUrlsText}
-          onAddCore={() => handleOpenCoreModal()}
-          onEditCore={handleOpenCoreModal}
-          onDeleteCore={(core) => {
-            if (cores.length <= 1) {
-              toast.error('至少保留一个内核', undefined, { title: '无法删除内核', persistent: false })
-              return
-            }
-            setPendingDeleteCore(core)
-          }}
-          onSetDefaultCore={handleSetDefaultCore}
-        />
-      ) : null}
-
-      {coreModalOpen ? (
-        <BrowserCoreEditorModal
-          open={coreModalOpen}
-          coreForm={coreForm}
-          coreValidation={coreValidation}
-          savingCore={savingCore}
-          onClose={() => setCoreModalOpen(false)}
-          onSave={handleSaveCore}
-          onValidate={handleValidateCorePath}
-          onCoreFormChange={(patch) => {
-            setCoreForm((prev) => ({ ...prev, ...patch }))
-            if (Object.prototype.hasOwnProperty.call(patch, 'corePath')) {
-              setCoreValidation(null)
-            }
+          onOpenCoreManagement={() => {
+            closeSettingsModal()
+            navigate('/browser/cores')
           }}
         />
       ) : null}
@@ -1068,7 +1028,7 @@ export function BrowserListPage() {
               取消
             </Button>
             <Button onClick={() => void handleConfirmBatchMoveGroup()} loading={movingGroup}>
-              确认移动
+              移入分组
             </Button>
           </>
         }
@@ -1106,7 +1066,7 @@ export function BrowserListPage() {
               loading={savingBatchTags}
               disabled={batchTagsMode !== 'replace' && batchTagsInput.length === 0}
             >
-              确认应用
+              应用标签
             </Button>
           </>
         }
@@ -1169,7 +1129,7 @@ export function BrowserListPage() {
         preventAutoClose
         title="切换为固定代理模式"
         content={`实例「${dynamicSwitchConfirm.profile?.profileName || ''}」当前处于动态代理模式，选择具体节点「${dynamicSwitchConfirm.proxy?.proxyName || dynamicSwitchConfirm.proxy?.proxyId || ''}」将切换为固定节点模式，是否继续？`}
-        confirmText="确认切换"
+        confirmText="切换为固定代理"
       />
 
       <BrowserListDialogs
@@ -1243,31 +1203,6 @@ export function BrowserListPage() {
             void executeProfileImport(profileImportPreview.zipPath, actions, true)
           }
         }}
-      />
-
-      <ConfirmModal
-        open={!!pendingDeleteCore}
-        onClose={() => {
-          if (!deletingCore) setPendingDeleteCore(null)
-        }}
-        onConfirm={async () => {
-          if (!pendingDeleteCore) return
-          setDeletingCore(true)
-          try {
-            const ok = await handleDeleteCore(pendingDeleteCore.coreId)
-            if (ok) {
-              setPendingDeleteCore(null)
-            }
-          } finally {
-            setDeletingCore(false)
-          }
-        }}
-        title="删除内核"
-        content={`确定删除内核「${pendingDeleteCore?.coreName || pendingDeleteCore?.coreId || ''}」吗？`}
-        confirmText="删除"
-        danger
-        preventAutoClose
-        loading={deletingCore}
       />
     </div>
   )

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronRight, Copy } from 'lucide-react'
-import { Badge, Button, Combobox, FormItem, Input, Modal, OverlayScrollArea, Select, Table, Textarea, toast } from '../../../../shared/components'
-import type { TableColumn } from '../../../../shared/components/Table'
+import { Badge, Button, Combobox, FormItem, Input, Modal, OverlayScrollArea, Select, Textarea, toast } from '../../../../shared/components'
 import { extractErrorMessage } from '../../../../shared/utils/errors'
 import { formatLocalDateTime } from '../../../../shared/utils/format'
 import type { ProxyIPHealthResult } from '../../types'
@@ -9,8 +8,6 @@ import type { ProxyIPHealthResult } from '../../types'
 import {
   parseChainSocks5Config,
   type DirectImportForm,
-  type ProxyDisplayInfo,
-  type ProxyImportMode,
 } from './helpers'
 
 export interface ProxyEditFormValue {
@@ -21,88 +18,6 @@ export interface ProxyEditFormValue {
 }
 
 export { ProxyPoolImportModal } from './ProxyPoolImportModal'
-
-interface ProxyPoolPreviewModalProps {
-  open: boolean
-  importMode: ProxyImportMode
-  importDnsServers: string
-  previewList: ProxyDisplayInfo[]
-  removedPreviewProxyNames: string[]
-  importing: boolean
-  onClose: () => void
-  onBack: () => void
-  onConfirm: () => void
-  onRemoveProxy: (proxyId: string) => void
-}
-
-export function ProxyPoolPreviewModal({
-  open,
-  importMode,
-  importDnsServers,
-  previewList,
-  removedPreviewProxyNames,
-  importing,
-  onClose,
-  onBack,
-  onConfirm,
-  onRemoveProxy,
-}: ProxyPoolPreviewModalProps) {
-  const previewColumns: TableColumn<ProxyDisplayInfo>[] = [
-    { key: 'proxyName', title: '代理名称', width: '200px' },
-    { key: 'type', title: '类型', width: '100px' },
-    { key: 'server', title: '服务器', width: '200px' },
-    { key: 'port', title: '端口', width: '100px', render: (value) => value || '-' },
-    {
-      key: 'actions',
-      title: '操作',
-      width: '96px',
-      render: (_, record) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#B91C1C]"
-          onClick={() => onRemoveProxy(record.proxyId)}
-        >
-          删除
-        </Button>
-      ),
-    },
-  ]
-
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title="确认导入以下代理"
-      size="lg"
-      height="min(560px, 84vh)"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onBack}>
-            返回修改
-          </Button>
-          <Button onClick={onConfirm} loading={importing} disabled={previewList.length === 0}>
-            确认导入
-          </Button>
-        </>
-      }
-    >
-      <div className="space-y-3">
-        {importMode === 'clash' && importDnsServers.trim() && (
-          <p className="text-xs text-[var(--color-text-secondary)] border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 py-2 rounded">
-            已配置批量 DNS，将应用到以下所有代理
-          </p>
-        )}
-        <p className="text-xs text-[var(--color-text-muted)]">
-          保留 {previewList.length} 条，删除 {removedPreviewProxyNames.length} 条。已删除的节点不会参与本次导入。
-        </p>
-        <div className="rounded-[8px] border border-[var(--color-border-muted)] overflow-hidden">
-          <Table columns={previewColumns} data={previewList} rowKey="proxyId" maxHeight="none" emptyText="无代理数据" />
-        </div>
-      </div>
-    </Modal>
-  )
-}
 
 interface ProxyPoolEditModalProps {
   open: boolean

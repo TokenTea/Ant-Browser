@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Plug } from 'lucide-react'
 
-import { Button, Modal, toast } from '../../../shared/components'
+import { Badge, Button, Modal, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
-import { backupChannelDefinitions, type BackupChannelId } from '../channels'
-import { selectLocalBackupDirectory } from '../api'
+import { backupChannelDefinitions, type BackupChannelId, type BackupChannelStatus } from '../channels'
+import { fetchLocalBackupSettings, selectLocalBackupDirectory } from '../api'
 import { fetchOpenListSettings, testOpenListConnection } from '../channels/openlist/api'
 import { fetchS3Settings, testS3Connection } from '../channels/s3/api'
 
@@ -23,6 +23,51 @@ export function BackupChannelConfigModal({
 }: BackupChannelConfigModalProps) {
   const options = backupChannelDefinitions.filter(option => option.configurable)
   const [busyChannel, setBusyChannel] = useState<BackupChannelId | null>(null)
+  const [statusLoading, setStatusLoading] = useState(false)
+  const [channelStatus, setChannelStatus] = useState<Partial<Record<BackupChannelId, BackupChannelStatus>>>({})
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    setStatusLoading(true)
+    void Promise.allSettled([
+      fetchLocalBackupSettings(),
+      fetchOpenListSettings(),
+      fetchS3Settings(),
+    ]).then(([localRes, openListRes, s3Res]) => {
+      if (!active) return
+      const nextStatus: Partial<Record<BackupChannelId, BackupChannelStatus>> = {}
+      if (localRes.status === 'fulfilled') {
+        const dir = localRes.value.localDirectory.trim()
+        nextStatus.local = {
+          configured: Boolean(dir),
+          summary: dir || undefined,
+        }
+      }
+      if (openListRes.status === 'fulfilled') {
+        const s = openListRes.value
+        const configured = Boolean(s.authConfigured && s.baseURL.trim())
+        nextStatus.openlist = {
+          configured,
+          summary: configured ? `${s.baseURL}${s.remotePath ? `/${s.remotePath}` : ''}` : undefined,
+        }
+      }
+      if (s3Res.status === 'fulfilled') {
+        const s = s3Res.value
+        const configured = Boolean(s.credentialsConfigured && s.bucket.trim())
+        nextStatus.s3 = {
+          configured,
+          summary: configured ? `${s.bucket}${s.prefix ? `/${s.prefix}` : ''}` : undefined,
+        }
+      }
+      setChannelStatus(nextStatus)
+    }).finally(() => {
+      if (active) setStatusLoading(false)
+    })
+    return () => {
+      active = false
+    }
+  }, [open])
 
   const handleTest = async (channelId: BackupChannelId) => {
     if (busyChannel || channelId === 'local') return
@@ -78,6 +123,10 @@ export function BackupChannelConfigModal({
       if (!result.localDirectory) {
         throw new Error('未返回本地备份目录')
       }
+      setChannelStatus(prev => ({
+        ...prev,
+        local: { configured: true, summary: result.localDirectory },
+      }))
       onLocalConfigured?.(result.localDirectory)
       toast.success('本地备份目录已保存')
     } catch (localError) {
@@ -100,17 +149,29 @@ export function BackupChannelConfigModal({
         {options.map(option => {
           const Icon = option.icon
           const isLocal = option.id === 'local'
+          const status = channelStatus[option.id]
+          const configured = Boolean(status?.configured)
           return (
             <div
               key={option.id}
-              className="flex w-full items-center gap-3 rounded-lg border border-[var(--color-border-default)] px-3 py-3 text-left transition-colors hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-row-hover)]"
+              className="group flex w-full items-center gap-3 rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] px-3 py-3 text-left transition-[border-color,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.2,0,0,1)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-row-hover)] hover:shadow-[0_1px_3px_rgba(16,24,40,0.06)]"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)]">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--color-bg-muted)] text-[var(--color-text-secondary)] transition-[background-color,color,box-shadow] duration-150 ease-[cubic-bezier(0.2,0,0,1)] group-hover:bg-[var(--color-bg-surface)] group-hover:text-[var(--color-text-primary)] group-hover:shadow-[0_1px_2px_rgba(16,24,40,0.06)]">
                 <Icon className="h-4 w-4" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-[var(--color-text-primary)]">{option.label}</span>
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-[var(--color-text-primary)]">{option.label}</span>
+                  <Badge variant={statusLoading ? 'default' : configured ? 'default' : 'warning'} size="sm">
+                    {statusLoading ? '读取中' : configured ? '已配置' : '未配置'}
+                  </Badge>
+                </span>
                 <span className="block text-xs text-[var(--color-text-muted)]">{option.description}</span>
+                {configured && status?.summary ? (
+                  <span className="mt-0.5 block truncate font-mono-data text-xs text-[var(--color-text-secondary)]" title={status.summary}>
+                    {status.summary}
+                  </span>
+                ) : null}
               </span>
               <div className="flex shrink-0 items-center gap-2">
                 {!isLocal && (
@@ -118,12 +179,12 @@ export function BackupChannelConfigModal({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    icon={<Plug className="h-3.5 w-3.5" />}
                     onClick={() => { void handleTest(option.id) }}
                     loading={busyChannel === option.id}
-                    disabled={busyChannel !== null}
-                    title={`测试${option.label}连接`}
+                    disabled={busyChannel !== null || statusLoading || !configured}
+                    title={configured ? `测试${option.label}连接` : `请先配置${option.label}后再测试`}
                   >
-                    <Plug className="h-3.5 w-3.5" />
                     测试
                   </Button>
                 )}

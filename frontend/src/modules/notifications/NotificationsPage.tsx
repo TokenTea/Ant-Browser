@@ -63,7 +63,7 @@ export function NotificationsPage() {
               <article
                 key={notification.id}
                 className={cn(
-                  'relative grid grid-cols-[2rem_minmax(0,1fr)] gap-3 overflow-hidden rounded-[8px] border px-4 py-3 transition-colors duration-150 hover:bg-[var(--color-bg-primary)] sm:grid-cols-[2rem_minmax(0,1fr)_auto]',
+                  'relative grid grid-cols-[2rem_minmax(0,1fr)] gap-3 overflow-hidden rounded-[8px] border px-4 py-3 sm:grid-cols-[2rem_minmax(0,1fr)_auto]',
                   notification.read
                     ? 'border-[var(--color-border-muted)] bg-[#FAFBFC]'
                     : 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)]',
@@ -184,7 +184,7 @@ export function NotificationsPage() {
         onConfirm={clearNotifications}
         title="清空全部通知"
         content="确定清空所有历史通知记录吗？"
-        confirmText="确认清空"
+        confirmText="清空全部通知"
         danger
       />
     </div>

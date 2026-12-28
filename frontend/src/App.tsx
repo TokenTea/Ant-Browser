@@ -434,7 +434,11 @@ function GlobalShortcutsAndModals() {
 
       if (key === "k") {
         event.preventDefault()
-        if (useLayoutStore.getState().activeGlobalModal === "quick_launch") {
+        const currentGlobal = useLayoutStore.getState().activeGlobalModal
+        if (currentGlobal !== "quick_launch" && (currentGlobal !== null || Boolean(document.querySelector('[role="dialog"]')))) {
+          return
+        }
+        if (currentGlobal === "quick_launch") {
           closeGlobalModals()
         } else {
           openGlobalModal("quick_launch")
@@ -496,6 +500,10 @@ function GlobalShortcutsAndModals() {
     }
 
     const onOpenQuickLaunch = () => {
+      const currentGlobal = useLayoutStore.getState().activeGlobalModal
+      if (currentGlobal !== "quick_launch" && (currentGlobal !== null || Boolean(document.querySelector('[role="dialog"]')))) {
+        return
+      }
       openGlobalModal("quick_launch")
     }
 

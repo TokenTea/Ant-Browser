@@ -84,7 +84,7 @@ export function ExtensionInstalledProfilesModal({ open, extension, onClose }: Ex
     <Modal
       open={open}
       onClose={onClose}
-      title={extension ? `打开实例：${extension.name || extension.extensionId}` : '打开实例'}
+      title={extension ? `已关联实例：${extension.name || extension.extensionId}` : '已关联实例'}
       size="lg"
       height="min(560px, 84vh)"
       footer={<Button variant="secondary" onClick={onClose}>关闭</Button>}

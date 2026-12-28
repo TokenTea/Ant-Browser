@@ -34,12 +34,19 @@ const TARGET_META: Array<{
   { id: 's3', label: 'S3 对象存储', description: '上传至已配置的 S3 Bucket', icon: Database },
 ]
 
+export interface ScheduledBackupDraftSnapshot {
+  draft: ScheduledBackupDraft
+  retentionInput: string
+}
+
 interface ScheduledBackupModalProps {
   open: boolean
   onClose: () => void
   refreshToken?: number
+  preservedDraft?: ScheduledBackupDraftSnapshot | null
+  localConfiguring?: boolean
   onRequestLocalConfig?: () => void
-  onRequestOpenListConfig?: () => void
+  onRequestOpenListConfig?: (draftSnapshot: ScheduledBackupDraftSnapshot) => void
   onRequestS3Config?: () => void
   onBusyChange?: (busy: boolean) => void
 }
@@ -87,6 +94,8 @@ export function ScheduledBackupModal({
   open,
   onClose,
   refreshToken = 0,
+  preservedDraft = null,
+  localConfiguring = false,
   onRequestLocalConfig,
   onRequestOpenListConfig,
   onRequestS3Config,
@@ -106,8 +115,13 @@ export function ScheduledBackupModal({
       wasOpenRef.current = false
       return
     }
-    const preserveDraft = wasOpenRef.current
+    const wasAlreadyOpen = wasOpenRef.current
     wasOpenRef.current = true
+    if (!wasAlreadyOpen && preservedDraft) {
+      setDraft(preservedDraft.draft)
+      setRetentionInput(preservedDraft.retentionInput)
+    }
+    const preserveDraft = wasAlreadyOpen || Boolean(preservedDraft)
     let active = true
     setLoading(true)
     setError('')
@@ -135,7 +149,7 @@ export function ScheduledBackupModal({
     return () => {
       active = false
     }
-  }, [open, refreshToken])
+  }, [open, refreshToken, preservedDraft])
 
   useEffect(() => {
     onBusyChange?.(loading || saving)
@@ -202,14 +216,16 @@ export function ScheduledBackupModal({
     }
   }
 
-  const busy = loading || saving
+  const busy = loading || saving || localConfiguring
   const [hourPart = '03', minutePart = '00'] = (draft.dailyTime || '03:00').split(':')
   const safeHour = /^\d{2}$/.test(hourPart) ? hourPart : '03'
   const safeMinute = /^\d{2}$/.test(minutePart) ? minutePart : '00'
 
   const getConfigAction = (target: ScheduledBackupTarget) => {
     if (target === 'local') return onRequestLocalConfig
-    if (target === 'openlist') return onRequestOpenListConfig
+    if (target === 'openlist') {
+      return onRequestOpenListConfig ? () => onRequestOpenListConfig({ draft, retentionInput }) : undefined
+    }
     return onRequestS3Config
   }
 
@@ -253,36 +269,39 @@ export function ScheduledBackupModal({
                 return (
                   <div
                     key={item.id}
-                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-colors ${
+                    className={`flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5 transition-[border-color,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.2,0,0,1)] ${
                       selected
                         ? 'border-[#2563EB] bg-[#EFF6FF]/60'
-                        : 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)]'
+                        : !(saving || localConfiguring)
+                          ? 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)] hover:border-[var(--color-border-strong)] hover:bg-[var(--color-bg-row-hover)] hover:shadow-[0_1px_3px_rgba(16,24,40,0.06)]'
+                          : 'border-[var(--color-border-default)] bg-[var(--color-bg-surface)]'
                     }`}
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <label className={`flex min-w-0 flex-1 items-center gap-2.5 ${saving || localConfiguring ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                       <Checkbox
                         checked={selected}
                         onChange={(checked) => toggleTarget(item.id, checked)}
-                        disabled={saving}
+                        disabled={saving || localConfiguring}
                         aria-label={`选择定时备份目标 ${item.label}`}
                       />
                       <Icon className="h-4 w-4 shrink-0 text-[var(--color-text-secondary)]" />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-[13px] font-medium text-[var(--color-text-primary)]">{item.label}</span>
-                          <Badge variant={configured ? 'success' : 'stopped'} size="sm">
+                          <Badge variant={configured ? 'default' : 'warning'} size="sm">
                             {configured ? '已配置' : '未配置'}
                           </Badge>
                         </div>
                         <p className="truncate text-[12px] text-[var(--color-text-muted)]">{item.description}</p>
                       </div>
-                    </div>
+                    </label>
                     {!configured && configAction && (
                       <Button
                         variant="secondary"
                         size="sm"
                         onClick={configAction}
-                        disabled={saving}
+                        loading={item.id === 'local' && localConfiguring}
+                        disabled={saving || localConfiguring}
                         className="shrink-0"
                       >
                         去配置

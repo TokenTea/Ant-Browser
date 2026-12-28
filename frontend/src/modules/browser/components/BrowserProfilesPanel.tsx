@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AppWindow, ArrowUpFromLine, Copy, FolderOpen, HeartPulse, Inbox, Key, Link2, Loader2, MoreHorizontal, Play, Plus, Puzzle, Repeat2, RotateCcw, Settings, Shield, ShieldCheck, Square, Trash2 } from 'lucide-react'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { formatLocalDateTime } from '../../../shared/utils/format'
@@ -493,6 +493,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
   now: number
   speedResultMaxAgeMs: number
 }) {
+  const navigate = useNavigate()
   const markerCode = profile.running ? (profile.windowMarkerCode || '').trim().toUpperCase() : ''
   const identitySummary = extractProfileIdentitySummary(profile.fingerprintArgs)
   const isLastStartSort = sortBy === 'last_start_desc'
@@ -547,18 +548,29 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
         <div className="flex items-center gap-1.5 flex-wrap">
           {profile.running ? (
             <>
-              <Button size="sm" variant="secondary" onClick={() => onStop(profile.profileId)} title={isStopping ? '停止中' : '停止'} loading={isStopping}>
-                {!isStopping && <Square className="w-4 h-4" />}
-                {isStopping ? '停止中' : '停止'}
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => onStop(profile.profileId)}
+                title={isStopping ? '停止中' : '停止'}
+                icon={<Square className="w-4 h-4" />}
+                loading={isStopping}
+              >
+                停止
               </Button>
               <Button size="sm" variant="ghost" onClick={() => onBringToFront(profile.profileId)} title="切到前台" disabled={isBusy}>
                 <AppWindow className="w-4 h-4" />切到前台
               </Button>
             </>
           ) : (
-            <Button size="sm" onClick={() => onStart(profile.profileId)} title={isStarting ? '启动中' : '启动'} loading={isStarting}>
-              {!isStarting && <Play className="w-4 h-4 fill-current" />}
-              {isStarting ? '启动中' : '启动'}
+            <Button
+              size="sm"
+              onClick={() => onStart(profile.profileId)}
+              title={isStarting ? '启动中' : '启动'}
+              icon={<Play className="w-4 h-4 fill-current" />}
+              loading={isStarting}
+            >
+              启动
             </Button>
           )}
           <span className="w-px h-4 bg-[var(--color-border-muted)] mx-0.5" />
@@ -567,7 +579,7 @@ const BrowserProfileCard = memo(function BrowserProfileCard({
           <Button size="sm" variant="ghost" onClick={() => onOpenFingerprintCheck(profile.profileId, 'offline')} title="离线隐私体检" disabled={isBusy}><Shield className="w-4 h-4" />离线</Button>
           <Button size="sm" variant="ghost" onClick={() => onOpenKeywords(profile)} title="关键字管理" disabled={isBusy}><Key className="w-4 h-4" />关键字</Button>
           <Button size="sm" variant="ghost" onClick={() => onOpenExtensions(profile)} title="插件配置" disabled={isBusy}><Puzzle className="w-4 h-4" />插件</Button>
-          <Link to={`/browser/edit/${profile.profileId}`}><Button size="sm" variant="ghost" title="配置" disabled={isBusy}><Settings className="w-4 h-4" />配置</Button></Link>
+          <Button size="sm" variant="ghost" onClick={() => navigate(`/browser/edit/${profile.profileId}`)} title="配置" disabled={isBusy}><Settings className="w-4 h-4" />配置</Button>
           <Button size="sm" variant="ghost" onClick={() => onOpenCopy(profile)} title="复制" disabled={isBusy}><Copy className="w-4 h-4" />复制</Button>
           <Button size="sm" variant="ghost" onClick={() => onDelete(profile.profileId)} title={profile.running ? '请先停止实例再删除' : '删除'} className="text-[#DC2626] hover:text-[#B91C1C] hover:bg-[#FEF2F2]" disabled={isBusy || profile.running}><Trash2 className="w-4 h-4" />删除</Button>
         </div>
@@ -647,6 +659,7 @@ export function BrowserProfilesPanel({
   onOpenFingerprintCheck,
   onDelete,
 }: BrowserProfilesPanelProps) {
+  const navigate = useNavigate()
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness()
   const profilesRef = useRef(profiles)
   profilesRef.current = profiles
@@ -907,13 +920,13 @@ export function BrowserProfilesPanel({
             {record.running ? (
               <Tooltip content={isStopping ? '停止中' : '停止'} side="top">
                 <Button type="button" size="icon-sm" variant="secondary" aria-label={isStopping ? '停止中' : '停止'} onClick={() => onStop(record.profileId)} loading={isStopping} className="h-7 w-7">
-                  {!isStopping && <Square className="w-4 h-4" />}
+                  <Square className="w-4 h-4" />
                 </Button>
               </Tooltip>
             ) : (
               <Tooltip content={isStarting ? '启动中' : '启动'} side="top">
                 <Button type="button" size="icon-sm" aria-label={isStarting ? '启动中' : '启动'} onClick={() => onStart(record.profileId)} loading={isStarting} className="h-7 w-7">
-                  {!isStarting && <Play className="w-4 h-4 fill-current" />}
+                  <Play className="w-4 h-4 fill-current" />
                 </Button>
               </Tooltip>
             )}
@@ -924,11 +937,19 @@ export function BrowserProfilesPanel({
                 </Button>
               </Tooltip>
             )}
-            <Link to={`/browser/edit/${record.profileId}`} tabIndex={isBusy ? -1 : undefined}>
-              <Tooltip content="配置" side="top">
-                <Button type="button" size="icon-sm" variant="ghost" aria-label="配置" disabled={isBusy} className="h-7 w-7"><Settings className="w-4 h-4" /></Button>
-              </Tooltip>
-            </Link>
+            <Tooltip content="配置" side="top">
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                aria-label="配置"
+                disabled={isBusy}
+                onClick={() => navigate(`/browser/edit/${record.profileId}`)}
+                className="h-7 w-7"
+              >
+                <Settings className="w-4 h-4" />
+              </Button>
+            </Tooltip>
             <Tooltip content="复制" side="top">
               <Button type="button" size="icon-sm" variant="ghost" aria-label="复制" onClick={() => onOpenCopy(record)} disabled={isBusy} className="h-7 w-7"><Copy className="w-4 h-4" /></Button>
             </Tooltip>
@@ -957,6 +978,7 @@ export function BrowserProfilesPanel({
     isProfileBusy,
     isProfileStarting,
     isProfileStopping,
+    navigate,
     now,
     onBringToFront,
     onDelete,
@@ -1035,11 +1057,9 @@ export function BrowserProfilesPanel({
           <Inbox className="h-10 w-10 stroke-[1.5] text-[#98A2B3]" />
           <div className="text-[15px] font-medium text-[var(--color-text-primary)]">暂无符合条件的浏览器实例</div>
           <div className="text-[13px] text-[var(--color-text-muted)]">可调整筛选条件，或新建一个独立环境实例</div>
-          <Link to="/browser/edit/new" className="mt-1">
-            <Button>
-              <Plus className="w-4 h-4" />新建实例
-            </Button>
-          </Link>
+          <Button className="mt-1" onClick={() => navigate('/browser/edit/new')} icon={<Plus className="w-4 h-4" />}>
+            新建实例
+          </Button>
         </div>
       ) : (
         <Table

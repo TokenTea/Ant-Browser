@@ -1,16 +1,13 @@
-import { Edit2, Plus, Star, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Button,
   FormItem,
   Input,
   Modal,
   Switch,
-  Table,
   Textarea,
-  Tooltip,
 } from '../../../shared/components'
-import type { TableColumn } from '../../../shared/components/Table'
-import type { BrowserCore, BrowserSettings } from '../types'
+import type { BrowserSettings } from '../types'
 
 interface GlobalBrowserSettingsModalProps {
   open: boolean
@@ -25,11 +22,7 @@ interface GlobalBrowserSettingsModalProps {
   onFingerprintTextChange: (next: string) => void
   onLaunchTextChange: (next: string) => void
   onStartUrlsTextChange: (next: string) => void
-  cores?: BrowserCore[]
-  onAddCore?: () => void
-  onEditCore?: (core: BrowserCore) => void
-  onDeleteCore?: (core: BrowserCore) => void
-  onSetDefaultCore?: (coreId: string) => void
+  onOpenCoreManagement?: () => void
 }
 
 export function GlobalBrowserSettingsModal({
@@ -45,92 +38,20 @@ export function GlobalBrowserSettingsModal({
   onFingerprintTextChange,
   onLaunchTextChange,
   onStartUrlsTextChange,
-  cores,
-  onAddCore,
-  onEditCore,
-  onDeleteCore,
-  onSetDefaultCore,
+  onOpenCoreManagement,
 }: GlobalBrowserSettingsModalProps) {
-  const showCoresSection = Array.isArray(cores) && Boolean(onAddCore || onEditCore || onDeleteCore || onSetDefaultCore)
+  const [maxConcurrentDraft, setMaxConcurrentDraft] = useState(() => String(settings.maxConcurrentInstances ?? 0))
+  const maxConcurrentFocusedRef = useRef(false)
 
-  const coreColumns: TableColumn<BrowserCore>[] = [
-    {
-      key: 'coreName',
-      title: '名称',
-      width: 140,
-      render: (value) => (
-        <span className="block truncate font-medium text-[var(--color-text-primary)]" title={String(value || '')}>
-          {value || '-'}
-        </span>
-      ),
-    },
-    {
-      key: 'corePath',
-      title: '路径',
-      render: (value) => (
-        <span className="block truncate font-mono-data text-[12px] text-[var(--color-text-secondary)]" title={String(value || '')}>
-          {value || '-'}
-        </span>
-      ),
-    },
-    {
-      key: 'isDefault',
-      title: '默认',
-      width: 56,
-      align: 'center',
-      render: (value) => (value ? <Star className="w-4 h-4 text-[#D97706] fill-[#D97706]" /> : null),
-    },
-    {
-      key: 'actions',
-      title: '操作',
-      width: 116,
-      align: 'right',
-      render: (_, record) => (
-        <div className="inline-flex items-center justify-end gap-1">
-          {!record.isDefault && onSetDefaultCore && (
-            <Tooltip content="设为默认" side="top">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="设为默认"
-                onClick={() => onSetDefaultCore(record.coreId)}
-              >
-                <Star className="w-4 h-4" />
-              </Button>
-            </Tooltip>
-          )}
-          {onEditCore && (
-            <Tooltip content="编辑" side="top">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="编辑"
-                onClick={() => onEditCore(record)}
-              >
-                <Edit2 className="w-4 h-4" />
-              </Button>
-            </Tooltip>
-          )}
-          {onDeleteCore && (
-            <Tooltip content="删除" side="top">
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="删除"
-                onClick={() => onDeleteCore(record)}
-                className="text-[#DC2626] hover:bg-[#FEF2F2]"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </Tooltip>
-          )}
-        </div>
-      ),
-    },
-  ]
+  useEffect(() => {
+    if (!open) {
+      maxConcurrentFocusedRef.current = false
+      return
+    }
+    if (!maxConcurrentFocusedRef.current) {
+      setMaxConcurrentDraft(String(settings.maxConcurrentInstances ?? 0))
+    }
+  }, [open, settings.maxConcurrentInstances])
 
   return (
     <Modal
@@ -143,6 +64,17 @@ export function GlobalBrowserSettingsModal({
       closable={!savingSettings}
       footer={
         <>
+          {onOpenCoreManagement && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="mr-auto"
+              onClick={onOpenCoreManagement}
+              disabled={savingSettings}
+            >
+              管理内核 →
+            </Button>
+          )}
           <Button variant="secondary" onClick={onClose} disabled={savingSettings}>
             取消
           </Button>
@@ -153,31 +85,6 @@ export function GlobalBrowserSettingsModal({
       }
     >
       <div className="space-y-4">
-        {showCoresSection && (
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[14px] font-medium text-[var(--color-text-primary)]">内核管理</span>
-              {onAddCore && (
-                <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" onClick={onAddCore}>
-                    <Plus className="w-4 h-4" />新增内核
-                  </Button>
-                </div>
-              )}
-            </div>
-            <div className="overflow-hidden rounded-[8px] border border-[var(--color-border-muted)]">
-              <Table
-                columns={coreColumns}
-                data={cores || []}
-                rowKey="coreId"
-                tableLayout="fixed"
-                compact
-                maxHeight="none"
-              />
-            </div>
-          </div>
-        )}
-
         <FormItem label="用户数据根目录">
           <Input
             value={settings.userDataRoot}
@@ -236,7 +143,7 @@ export function GlobalBrowserSettingsModal({
         <FormItem label="默认恢复历史标签" hint="实例选择「跟随全局默认」时生效，不影响启动页和启动书签。">
           <div className="flex items-center justify-between rounded-lg border border-[var(--color-border-default)] px-3 py-2">
             <div>
-              <p className="text-sm text-[var(--color-text-primary)]">默认开启</p>
+              <p className="text-sm text-[var(--color-text-primary)]">按全局配置自动恢复上次关闭前的标签页</p>
             </div>
             <Switch
               aria-label="默认恢复历史标签"
@@ -267,15 +174,33 @@ export function GlobalBrowserSettingsModal({
               type="number"
               min={0}
               max={999}
-              value={String(settings.maxConcurrentInstances ?? 0)}
+              value={maxConcurrentDraft}
+              onFocus={() => {
+                maxConcurrentFocusedRef.current = true
+              }}
               onChange={(event) => {
-                const parsed = Math.max(0, Math.min(999, Math.floor(Number(event.target.value) || 0)))
+                const raw = event.target.value
+                setMaxConcurrentDraft(raw)
+                if (raw.trim() === '') {
+                  onSettingsChange({ maxConcurrentInstances: 0 })
+                  return
+                }
+                const num = Number(raw)
+                if (Number.isFinite(num)) {
+                  const parsed = Math.max(0, Math.min(999, Math.floor(num)))
+                  onSettingsChange({ maxConcurrentInstances: parsed })
+                }
+              }}
+              onBlur={() => {
+                maxConcurrentFocusedRef.current = false
+                const parsed = Math.max(0, Math.min(999, Math.floor(Number(maxConcurrentDraft) || 0)))
+                setMaxConcurrentDraft(String(parsed))
                 onSettingsChange({ maxConcurrentInstances: parsed })
               }}
               className="w-32"
             />
             <span className="shrink-0 whitespace-nowrap text-[14px] text-[var(--color-text-muted)]">
-              个（0 = 不限制）
+              个
             </span>
           </div>
         </FormItem>

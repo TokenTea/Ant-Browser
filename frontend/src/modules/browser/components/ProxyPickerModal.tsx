@@ -1,17 +1,18 @@
-import { Suspense, useEffect, useMemo, useState } from 'react'
-import { AlertCircle, HeartPulse, Plus, RotateCcw, Search } from 'lucide-react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, HeartPulse, Inbox, Plus, RotateCcw, Search } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import { lazyNamed } from '../../../routes/lazyNamed'
-import { Button, Checkbox, ConfirmModal, Input, Modal, OverlayScrollArea, toast } from '../../../shared/components'
+import { Button, Checkbox, Input, Modal, OverlayScrollArea, Skeleton, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
+import { useLayoutStore } from '../../../store/layoutStore'
 import type { BrowserProfile, BrowserProxy } from '../types'
-import { fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserProxyGroups, saveBrowserProxies } from '../api'
+import { fetchBrowserProfiles, fetchBrowserProxies, fetchBrowserProxyGroups } from '../api'
 import { useProxySpeedFreshness } from '../proxySpeedFreshness'
 import { isProxySpeedResultFresh } from '../pages/proxyPool/storage'
-import { buildProxyUsageData, getProxyDeleteImpact } from '../pages/proxyPool/helpers'
+import { buildProxyUsageData } from '../pages/proxyPool/helpers'
 import { useProxySpeedStore } from '../proxySpeedStore'
 import { ensureProxySpeedListener, testProxySpeeds, testProxySpeedOnce } from '../proxySpeedService'
 import { isChainProxyConfig, isDirectProxyConfig } from '../utils/proxyStatusDisplay'
-import { ProxyEditModal } from './ProxyPickerModal.edit'
 import { GroupItem, ProxyRow } from './ProxyPickerModal.rows'
 import { ALL_GROUP, BATCH_TEST_CONCURRENCY, formatProxyConfigForDisplay, type SpeedResult } from './ProxyPickerModal.helpers'
 import { ensureBuiltinDirectProxy } from '../utils/chainProxyParser'
@@ -24,20 +25,17 @@ const ProxyImportModal = lazyNamed(
   'ProxyImportModal',
 )
 
-const ProxyChainModal = lazyNamed(
-  () => import('../pages/proxyPool/ProxyChainModal'),
-  'ProxyChainModal',
-)
-
 interface ProxyPickerModalProps {
   open: boolean
   currentProxyId: string
   title?: string
   profiles?: BrowserProfile[]
+  /** @deprecated 行内编辑已迁至代理池管理页，保留兼容并行调用方 */
   onEditChain?: (proxy: BrowserProxy) => void
   onSelect: (proxy: BrowserProxy) => void
   onClose: () => void
   onProxyListUpdated?: (proxies: BrowserProxy[]) => void
+  /** @deprecated 行内删除已迁至代理池管理页，保留兼容并行调用方 */
   onProxyDeleted?: (deletedProxyId: string, nextProxies: BrowserProxy[]) => void
   onProxyTested?: (proxyId: string, result: SpeedResult) => void
 }
@@ -47,13 +45,15 @@ export function ProxyPickerModal({
   currentProxyId,
   title = '从代理池选择',
   profiles: externalProfiles,
-  onEditChain,
+  onEditChain: _onEditChain,
   onSelect,
   onClose,
   onProxyListUpdated,
-  onProxyDeleted,
+  onProxyDeleted: _onProxyDeleted,
   onProxyTested,
 }: ProxyPickerModalProps) {
+  const navigate = useNavigate()
+  const requestNavigation = useLayoutStore(state => state.requestNavigation)
   const { now, speedResultMaxAgeMs } = useProxySpeedFreshness(open)
   const [groups, setGroups] = useState<string[]>([])
   const [allProxies, setAllProxies] = useState<BrowserProxy[]>([])
@@ -64,21 +64,17 @@ export function ProxyPickerModal({
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [importOpen, setImportOpen] = useState(false)
+  const [importMounted, setImportMounted] = useState(false)
+  const openRef = useRef(open)
+  openRef.current = open
+  const loadSeqRef = useRef(0)
   const speedResults = useProxySpeedStore(state => state.results)
   const testingIds = useProxySpeedStore(state => state.testingIds)
-  const [editingProxy, setEditingProxy] = useState<BrowserProxy | null>(null)
-  const [editingChain, setEditingChain] = useState<BrowserProxy | null>(null)
-  const [savingChain, setSavingChain] = useState(false)
-  const [editName, setEditName] = useState('')
-  const [editConfig, setEditConfig] = useState('')
-  const [editGroup, setEditGroup] = useState('')
-  const [editDnsServers, setEditDnsServers] = useState('')
-  const [savingEdit, setSavingEdit] = useState(false)
-  const [deleteCandidate, setDeleteCandidate] = useState<BrowserProxy | null>(null)
 
   const effectiveProfiles = externalProfiles ?? internalProfiles
 
   const loadData = async (): Promise<BrowserProxy[]> => {
+    const requestSeq = ++loadSeqRef.current
     setLoading(true)
     setLoadError('')
     try {
@@ -93,6 +89,9 @@ export function ProxyPickerModal({
         fetchBrowserProxies(),
         profilesPromise,
       ])
+      if (!openRef.current || loadSeqRef.current !== requestSeq) {
+        return []
+      }
       const nextProxies = ensureBuiltinDirectProxy(proxyList)
       setGroups(groupList)
       setAllProxies(nextProxies)
@@ -103,21 +102,29 @@ export function ProxyPickerModal({
       useProxySpeedStore.getState().applyBackendResults(nextProxies, (testedAt) => isProxySpeedResultFresh(testedAt))
       return nextProxies
     } catch (error: unknown) {
+      if (!openRef.current || loadSeqRef.current !== requestSeq) {
+        return []
+      }
       setLoadError(extractErrorMessage(error, '加载代理列表失败'))
       return []
     } finally {
-      setLoading(false)
+      if (loadSeqRef.current === requestSeq) {
+        setLoading(false)
+      }
     }
   }
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      loadSeqRef.current += 1
+      setLoading(false)
+      setImportOpen(false)
+      setImportMounted(false)
+      return
+    }
     setSelectedGroup(ALL_GROUP)
     setSearch('')
     setUnoccupiedOnly(false)
-    setEditingProxy(null)
-    setEditingChain(null)
-    setDeleteCandidate(null)
     ensureProxySpeedListener()
     void loadData()
   }, [open])
@@ -129,6 +136,7 @@ export function ProxyPickerModal({
     const timer = window.setInterval(() => {
       void fetchBrowserProxies()
         .then(list => {
+          if (!openRef.current) return
           const nextProxies = ensureBuiltinDirectProxy(list)
           useProxySpeedStore
             .getState()
@@ -236,7 +244,14 @@ export function ProxyPickerModal({
     results.forEach(result => onProxyTested?.(result.proxyId, result))
   }
 
+  const handleOpenImport = () => {
+    setImportMounted(true)
+    setImportOpen(true)
+  }
+
   const handleImported = async (newProxies: BrowserProxy[]) => {
+    setImportOpen(false)
+    setImportMounted(false)
     const refreshed = await loadData()
     if (newProxies.length === 1) {
       const targetProxyId = newProxies[0]?.proxyId
@@ -262,136 +277,23 @@ export function ProxyPickerModal({
     }
   }
 
-  const handleEditClick = (proxy: BrowserProxy, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (isDirectProxyConfig(proxy.proxyId, proxy.proxyConfig)) return
-    if (isChainProxyConfig(proxy.proxyConfig)) {
-      if (onEditChain) {
-        onEditChain(proxy)
-        return
-      }
-      setEditingChain(proxy)
-      return
-    }
-    setEditingProxy(proxy)
-    setEditName(proxy.proxyName || '')
-    setEditConfig(proxy.proxyConfig || '')
-    setEditGroup(proxy.groupName || '')
-    setEditDnsServers(proxy.dnsServers || '')
-  }
-
-  const closeEditModal = () => {
-    setEditingProxy(null)
-    setSavingEdit(false)
-  }
-
-  const handleSaveEdit = async () => {
-    if (!editingProxy) return
-    const nextName = editName.trim()
-    if (!nextName) {
-      toast.error('请输入代理名称', undefined, { title: '输入校验', persistent: false })
-      return
-    }
-
-    const nextConfig = editConfig.trim()
-
-    const nextProxies = allProxies.map(item =>
-      item.proxyId === editingProxy.proxyId
-        ? {
-            ...item,
-            proxyName: nextName,
-            proxyConfig: nextConfig,
-            groupName: editGroup.trim() || undefined,
-            dnsServers: editDnsServers.trim() || undefined,
-          }
-        : item
-    )
-
-    setSavingEdit(true)
-    try {
-      await saveBrowserProxies(nextProxies)
-      setAllProxies(nextProxies)
-      onProxyListUpdated?.(nextProxies)
-      if (editingProxy.proxyId === currentProxyId) {
-        const updated = nextProxies.find(item => item.proxyId === currentProxyId)
-        if (updated) onSelect(updated)
-      }
-      toast.success('代理已更新')
-      closeEditModal()
-    } catch (error: unknown) {
-      toast.error(`${editingProxy.proxyName || editingProxy.proxyId}：${extractErrorMessage(error, '保存代理失败')}`, undefined, {
-        title: '保存代理失败',
-      })
-    } finally {
-      setSavingEdit(false)
-    }
-  }
-
-  const handleSaveChain = async (payload: {
-    proxyId?: string
-    proxyName: string
-    proxyConfig: string
-    groupName?: string
-  }) => {
-    if (!payload.proxyId) return
-    setSavingChain(true)
-    try {
-      const nextProxies = allProxies.map(item =>
-        item.proxyId === payload.proxyId
-          ? {
-              ...item,
-              proxyName: payload.proxyName,
-              proxyConfig: payload.proxyConfig,
-              groupName: payload.groupName,
-            }
-          : item
-      )
-      await saveBrowserProxies(nextProxies)
-      setAllProxies(nextProxies)
-      onProxyListUpdated?.(nextProxies)
-      if (payload.proxyId === currentProxyId) {
-        const updated = nextProxies.find(item => item.proxyId === currentProxyId)
-        if (updated) onSelect(updated)
-      }
-      toast.success('代理链已更新')
-      setEditingChain(null)
-    } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, '保存代理链失败'), undefined, { title: '保存代理链失败' })
-    } finally {
-      setSavingChain(false)
-    }
-  }
-
-  const handleDeleteClick = (proxy: BrowserProxy, e: React.MouseEvent) => {
-    e.stopPropagation()
-    if (isDirectProxyConfig(proxy.proxyId, proxy.proxyConfig)) return
-    setDeleteCandidate(proxy)
-  }
-
-  const deleteImpact = useMemo(() => {
-    if (!deleteCandidate) return { affectedProfiles: [], affectedChains: [] }
-    return getProxyDeleteImpact([deleteCandidate.proxyId], proxyUsageMap, proxyChainRefMap)
-  }, [deleteCandidate, proxyUsageMap, proxyChainRefMap])
-
-  const handleDeleteConfirm = async () => {
-    if (!deleteCandidate) return
-    const nextProxies = allProxies.filter(item => item.proxyId !== deleteCandidate.proxyId)
-    try {
-      await saveBrowserProxies(nextProxies)
-      setAllProxies(nextProxies)
-      onProxyListUpdated?.(nextProxies)
-      onProxyDeleted?.(deleteCandidate.proxyId, nextProxies)
-      toast.success('代理已删除')
-      setDeleteCandidate(null)
-    } catch (error: unknown) {
-      toast.error(extractErrorMessage(error, '删除代理失败'), undefined, { title: '删除代理失败' })
-    }
-  }
-
   const testableDisplayCount = useMemo(
     () => displayProxies.filter(item => !isDirectProxyConfig(item.proxy.proxyId, item.proxy.proxyConfig)).length,
     [displayProxies],
   )
+
+  const hasActiveFilters = Boolean(search.trim()) || unoccupiedOnly || selectedGroup !== ALL_GROUP
+
+  const handleClearFilters = () => {
+    setSearch('')
+    setUnoccupiedOnly(false)
+    setSelectedGroup(ALL_GROUP)
+  }
+
+  const handleManageProxyPool = () => {
+    onClose()
+    requestNavigation(() => navigate('/browser/proxy-pool'))
+  }
 
   return (
     <>
@@ -403,11 +305,49 @@ export function ProxyPickerModal({
         height="min(600px, 84vh)"
         noPadding
         bodyClassName="overflow-hidden flex flex-col"
+        subheader={
+          <div className="flex items-center gap-2.5">
+            <Input
+              leftIcon={<Search className="w-4 h-4" />}
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              onClear={() => setSearch('')}
+              placeholder="搜索代理名称、地址或分组..."
+              className="flex-1 min-w-0"
+            />
+            <Checkbox
+              checked={unoccupiedOnly}
+              onChange={setUnoccupiedOnly}
+              label="仅看未占用"
+              className="shrink-0"
+            />
+            <Button variant="secondary" size="md" onClick={handleOpenImport} className="shrink-0">
+              <Plus className="w-3.5 h-3.5" />
+              导入代理
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={testAll}
+              disabled={Object.keys(testingIds).length > 0 || testableDisplayCount === 0}
+              className="shrink-0"
+            >
+              <HeartPulse className="w-3.5 h-3.5" />
+              全部测速
+            </Button>
+          </div>
+        }
         footer={
           <div className="flex w-full items-center justify-between gap-3">
-            <span className="text-[12px] text-[#667085]">
-              共 {displayProxies.length} 条，点击行即选中（测速失败的节点不可选，直连随时可用）
-            </span>
+            <div className="flex items-center gap-3 min-w-0">
+              <Button variant="ghost" size="sm" onClick={handleManageProxyPool} className="shrink-0">
+                管理代理池 →
+              </Button>
+              <span className="h-4 w-px bg-[var(--color-border-muted)] shrink-0" aria-hidden="true" />
+              <span className="font-mono-data text-[12px] text-[#667085] truncate">
+                {displayProxies.length} 条可选 · 点击行即选中
+              </span>
+            </div>
             <Button variant="secondary" onClick={onClose}>
               关闭
             </Button>
@@ -416,8 +356,8 @@ export function ProxyPickerModal({
       >
         <div className="flex flex-1 min-h-0">
           <OverlayScrollArea
-            className="w-44 border-r border-[var(--color-border-default)] shrink-0 bg-[var(--color-bg-muted)]"
-            viewportClassName="flex flex-col py-2"
+            className="w-[176px] shrink-0 border-r border-[var(--color-border-muted)] bg-[var(--color-bg-shell)]"
+            viewportClassName="flex flex-col gap-0.5 px-2 py-2.5"
           >
             <GroupItem label="全部" active={selectedGroup === ALL_GROUP} count={allProxies.length} onClick={() => setSelectedGroup(ALL_GROUP)} />
             <GroupItem
@@ -437,6 +377,8 @@ export function ProxyPickerModal({
                 onClick={() => setSelectedGroup(CHAIN_GROUP)}
               />
             )}
+            <div className="my-2 border-t border-[var(--color-border-muted)]" />
+            <div className="px-2.5 pb-1 text-[12px] font-medium text-[#667085]">分组</div>
             {groups.map(groupName => (
               <GroupItem
                 key={groupName}
@@ -446,97 +388,103 @@ export function ProxyPickerModal({
                 onClick={() => setSelectedGroup(groupName)}
               />
             ))}
-            {groups.length === 0 && chainProxiesCount === 0 && (
-              <p className="px-3 py-2 text-xs text-[var(--color-text-muted)]">暂无分组</p>
+            {groups.length === 0 && (
+              <p className="px-2.5 py-1.5 text-[12px] text-[#667085]">暂无分组</p>
             )}
           </OverlayScrollArea>
 
-          <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
-            <div className="px-3 py-2 border-b border-[var(--color-border-default)] flex flex-wrap gap-2 items-center shrink-0">
-              <Input
-                leftIcon={<Search className="w-4 h-4" />}
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                onClear={() => setSearch('')}
-                placeholder="搜索代理名称或配置..."
-                className="flex-1 min-w-[160px]"
-              />
-              <Checkbox
-                checked={unoccupiedOnly}
-                onChange={setUnoccupiedOnly}
-                label="仅看未占用"
-              />
-              <Button variant="secondary" size="md" onClick={() => setImportOpen(true)}>
-                <Plus className="w-3.5 h-3.5" />
-                导入代理
-              </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                onClick={testAll}
-                disabled={Object.keys(testingIds).length > 0 || testableDisplayCount === 0}
-              >
-                <HeartPulse className="w-3.5 h-3.5" />
-                全部测速
-              </Button>
-            </div>
-
-            <OverlayScrollArea className="flex-1 min-h-0">
-              {loading ? (
-                <div className="flex items-center justify-center h-32 text-sm text-[var(--color-text-muted)]">加载中...</div>
-              ) : loadError ? (
-                <div className="flex flex-col items-center justify-center gap-2.5 h-44 px-6 text-center">
-                  <AlertCircle className="w-7 h-7 text-[#DC2626]" />
-                  <div className="text-sm font-medium text-[var(--color-text-primary)]">加载代理列表失败</div>
-                  <p className="text-xs text-[var(--color-text-muted)]">{loadError}</p>
-                  <Button size="sm" variant="secondary" onClick={() => { void loadData() }}>
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    重试
-                  </Button>
+          <OverlayScrollArea className="flex-1 min-h-0 bg-[#FFFFFF]">
+            {loading ? (
+              <div className="divide-y divide-[var(--color-border-muted)]" role="status" aria-busy="true" aria-label="加载代理列表">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <div key={`proxy-picker-skeleton-${index}`} className="flex items-center gap-3 px-4 py-2.5">
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Skeleton className="h-3.5 w-32" />
+                        <Skeleton className="h-3.5 w-12" />
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Skeleton className="h-3 w-48" />
+                        <Skeleton className="h-3 w-20 ml-auto" />
+                      </div>
+                    </div>
+                    <Skeleton className="h-3.5 w-14 shrink-0" />
+                    <Skeleton className="h-7 w-7 shrink-0 rounded-[4px]" />
+                    <span className="w-4 shrink-0" />
+                  </div>
+                ))}
+              </div>
+            ) : loadError ? (
+              <div className="flex flex-col items-center justify-center gap-2.5 h-full min-h-[260px] px-6 text-center">
+                <AlertCircle className="w-7 h-7 text-[#DC2626]" />
+                <div className="text-[14px] font-medium text-[#101828]">加载代理列表失败</div>
+                <p className="text-[12px] text-[#667085] max-w-sm break-words">{loadError}</p>
+                <Button size="sm" variant="secondary" onClick={() => { void loadData() }}>
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  重试
+                </Button>
+              </div>
+            ) : displayProxies.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-3 h-full min-h-[260px] px-6 text-center">
+                <Inbox className="w-8 h-8 stroke-[1.5] text-[#98A2B3]" />
+                <div className="space-y-1">
+                  <div className="text-[14px] font-medium text-[#101828]">
+                    {hasActiveFilters ? '没有匹配的代理节点' : '代理池暂无节点'}
+                  </div>
+                  <p className="text-[12px] text-[#667085]">
+                    {hasActiveFilters ? '可尝试清空当前搜索、分组或未占用筛选条件' : '导入 Clash 订阅或单条代理配置后即可在此选择'}
+                  </p>
                 </div>
-              ) : displayProxies.length === 0 ? (
-                <div className="flex items-center justify-center h-32 text-sm text-[var(--color-text-muted)]">暂无代理</div>
-              ) : (
-                displayProxies.map(item => {
-                  const isDirect = isDirectProxyConfig(item.proxy.proxyId, item.proxy.proxyConfig)
-                  const speedResult = getFreshSpeedResult(item.proxy)
-                  const unavailable = !isDirect && !!speedResult && !speedResult.ok
-                  return (
-                    <ProxyRow
-                      key={item.proxy.proxyId}
-                      proxy={item.proxy}
-                      selected={item.proxy.proxyId === currentProxyId}
-                      testing={!!testingIds[item.proxy.proxyId]}
-                      speedResult={speedResult}
-                      displayConfig={item.displayConfig}
-                      boundProfiles={proxyUsageMap.get(item.proxy.proxyId) || []}
-                      chainRefs={proxyChainRefMap.get(item.proxy.proxyId) || []}
-                      unavailable={unavailable}
-                      onSelect={() => {
-                        if (unavailable) {
-                          toast.error(`${item.proxy.proxyName || item.proxy.proxyId} 测速失败，已被标记为不可用；请先测速恢复后再选择`, undefined, {
-                            title: '代理暂不可用',
-                            persistent: false,
-                          })
-                          return
-                        }
-                        onSelect(item.proxy)
-                        onClose()
-                      }}
-                      onTest={e => testOne(item.proxy.proxyId, e)}
-                      onEdit={e => handleEditClick(item.proxy, e)}
-                      onDelete={e => handleDeleteClick(item.proxy, e)}
-                    />
-                  )
-                })
-              )}
-            </OverlayScrollArea>
-          </div>
+                {hasActiveFilters ? (
+                  <Button size="sm" variant="secondary" onClick={handleClearFilters}>
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    清空筛选
+                  </Button>
+                ) : (
+                  <Button size="sm" variant="secondary" onClick={handleOpenImport}>
+                    <Plus className="w-3.5 h-3.5" />
+                    导入代理
+                  </Button>
+                )}
+              </div>
+            ) : (
+              displayProxies.map(item => {
+                const isDirect = isDirectProxyConfig(item.proxy.proxyId, item.proxy.proxyConfig)
+                const speedResult = getFreshSpeedResult(item.proxy)
+                const unavailable = !isDirect && !!speedResult && !speedResult.ok
+                return (
+                  <ProxyRow
+                    key={item.proxy.proxyId}
+                    proxy={item.proxy}
+                    selected={item.proxy.proxyId === currentProxyId}
+                    testing={!!testingIds[item.proxy.proxyId]}
+                    speedResult={speedResult}
+                    displayConfig={item.displayConfig}
+                    boundProfiles={proxyUsageMap.get(item.proxy.proxyId) || []}
+                    chainRefs={proxyChainRefMap.get(item.proxy.proxyId) || []}
+                    unavailable={unavailable}
+                    onSelect={() => {
+                      if (unavailable) {
+                        toast.error(`${item.proxy.proxyName || item.proxy.proxyId} 测速失败，已被标记为不可用；请先测速恢复后再选择`, undefined, {
+                          title: '代理暂不可用',
+                          persistent: false,
+                        })
+                        return
+                      }
+                      onSelect(item.proxy)
+                      onClose()
+                    }}
+                    onTest={e => testOne(item.proxy.proxyId, e)}
+                  />
+                )
+              })
+            )}
+          </OverlayScrollArea>
         </div>
       </Modal>
 
       <Suspense fallback={null}>
-        {importOpen ? (
+        {importMounted ? (
           <ProxyImportModal
             open={importOpen}
             onClose={() => setImportOpen(false)}
@@ -546,80 +494,6 @@ export function ProxyPickerModal({
           />
         ) : null}
       </Suspense>
-
-      <Suspense fallback={null}>
-        {editingChain ? (
-          <ProxyChainModal
-            open={!!editingChain}
-            editingChain={editingChain}
-            proxies={allProxies}
-            groups={groups}
-            saving={savingChain}
-            onClose={() => setEditingChain(null)}
-            onSave={handleSaveChain}
-          />
-        ) : null}
-      </Suspense>
-
-      <ProxyEditModal
-        open={!!editingProxy}
-        editName={editName}
-        editConfig={editConfig}
-        editGroup={editGroup}
-        editDnsServers={editDnsServers}
-        saving={savingEdit}
-        setEditName={setEditName}
-        setEditConfig={setEditConfig}
-        setEditGroup={setEditGroup}
-        setEditDnsServers={setEditDnsServers}
-        onClose={closeEditModal}
-        onSave={handleSaveEdit}
-      />
-      <ConfirmModal
-        open={!!deleteCandidate}
-        onClose={() => setDeleteCandidate(null)}
-        onConfirm={handleDeleteConfirm}
-        title="删除代理"
-        content={
-          deleteCandidate ? (
-            <div className="space-y-2 text-sm">
-              <p>确定要删除代理「{deleteCandidate.proxyName || deleteCandidate.proxyId}」吗？</p>
-              {(deleteImpact.affectedProfiles.length > 0 || deleteImpact.affectedChains.length > 0) ? (
-                <div className="rounded-[6px] border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B] space-y-1.5">
-                  {deleteImpact.affectedProfiles.length > 0 && (
-                    <div>
-                      <div className="font-medium">
-                        受影响实例（{deleteImpact.affectedProfiles.length} 个）：
-                      </div>
-                      <div className="mt-0.5 text-[#B91C1C]">
-                        {deleteImpact.affectedProfiles.slice(0, 8).map(p => p.profileName || p.profileId).join('、')}
-                        {deleteImpact.affectedProfiles.length > 8 ? ` ...等 ${deleteImpact.affectedProfiles.length} 个` : ''}
-                      </div>
-                    </div>
-                  )}
-                  {deleteImpact.affectedChains.length > 0 && (
-                    <div>
-                      <div className="font-medium">
-                        受影响代理链（{deleteImpact.affectedChains.length} 条）：
-                      </div>
-                      <div className="mt-0.5 text-[#B91C1C]">
-                        {deleteImpact.affectedChains.slice(0, 8).map(c => c.proxyName || c.proxyId).join('、')}
-                        {deleteImpact.affectedChains.length > 8 ? ` ...等 ${deleteImpact.affectedChains.length} 条` : ''}
-                      </div>
-                    </div>
-                  )}
-                  <p className="text-[#991B1B]">删除后这些实例将失去代理绑定需重选。</p>
-                </div>
-              ) : (
-                <p className="text-xs text-[#667085]">当前无实例或代理链引用此节点，删除后不可恢复。</p>
-              )}
-            </div>
-          ) : null
-        }
-        confirmText="确认删除"
-        cancelText="取消"
-        danger
-      />
     </>
   )
 }

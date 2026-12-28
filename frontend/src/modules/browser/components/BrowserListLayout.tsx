@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
-import { Link } from 'react-router-dom'
-import { ArrowDownToLine, CheckCircle, ChevronDown, ChevronRight, ChevronUp, FolderKanban, Layers, LayoutGrid, List, Plus, RefreshCw, Sliders, Trash2, XCircle } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { ArrowDownToLine, ChevronDown, ChevronRight, ChevronUp, FolderKanban, Layers, LayoutGrid, List, Plus, RefreshCw, Sliders, Trash2 } from 'lucide-react'
 
 import {
   Badge,
@@ -10,14 +10,11 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  FormItem,
-  Input,
-  Modal,
   PageHeader,
   Tooltip,
 } from '../../../shared/components'
 
-import type { BrowserCore, BrowserCoreInput, BrowserGroupWithCount, BrowserProxy } from '../types'
+import type { BrowserCore, BrowserGroupWithCount, BrowserProxy } from '../types'
 import { InstanceFilterBar } from './InstanceFilterBar'
 import type { InstanceFilters } from './InstanceFilterBar'
 
@@ -72,6 +69,7 @@ export function BrowserListHeader({
   importingProfiles = false,
   onViewModeChange,
 }: BrowserListHeaderProps) {
+  const navigate = useNavigate()
   const stoppedCount = Math.max(0, profileCount - runningCount)
 
   return (
@@ -187,11 +185,9 @@ export function BrowserListHeader({
           </div>
 
           <div className="inline-flex items-center shrink-0">
-            <Link to="/browser/edit/new" className="shrink-0">
-              <Button className="rounded-r-none">
-                <Plus className="w-4 h-4" />新建实例
-              </Button>
-            </Link>
+            <Button onClick={() => navigate('/browser/edit/new')} className="rounded-r-none">
+              <Plus className="w-4 h-4" />新建实例
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -225,69 +221,5 @@ export function BrowserListHeader({
         />
       ) : undefined}
     />
-  )
-}
-
-interface BrowserCoreEditorModalProps {
-  open: boolean
-  coreForm: BrowserCoreInput
-  coreValidation: { valid: boolean; message: string } | null
-  savingCore: boolean
-  onClose: () => void
-  onSave: () => void
-  onValidate: () => void
-  onCoreFormChange: (patch: Partial<BrowserCoreInput>) => void
-}
-
-export function BrowserCoreEditorModal({
-  open,
-  coreForm,
-  coreValidation,
-  savingCore,
-  onClose,
-  onSave,
-  onValidate,
-  onCoreFormChange,
-}: BrowserCoreEditorModalProps) {
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      title={coreForm.coreId ? '编辑内核' : '新增内核'}
-      size="md"
-      footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>取消</Button>
-          <Button onClick={onSave} loading={savingCore}>保存</Button>
-        </>
-      }
-    >
-      <div className="space-y-4">
-        <FormItem label="内核名称" required>
-          <Input
-            value={coreForm.coreName}
-            onChange={(event) => onCoreFormChange({ coreName: event.target.value })}
-            placeholder="例如：Chrome 148"
-          />
-        </FormItem>
-        <FormItem label="内核路径" required>
-          <div className="flex gap-2">
-            <Input
-              value={coreForm.corePath}
-              onChange={(event) => onCoreFormChange({ corePath: event.target.value })}
-              placeholder="相对路径（如 chrome/aliasmode-chromium）或绝对路径"
-              className="flex-1 min-w-0"
-            />
-            <Button variant="secondary" onClick={onValidate}>验证</Button>
-          </div>
-          {coreValidation && (
-            <div className={`flex items-center gap-1 mt-1 text-sm ${coreValidation.valid ? 'text-[var(--color-success)]' : 'text-[var(--color-error)]'}`}>
-              {coreValidation.valid ? <CheckCircle className="w-4 h-4" /> : <XCircle className="w-4 h-4" />}
-              {coreValidation.message}
-            </div>
-          )}
-        </FormItem>
-      </div>
-    </Modal>
   )
 }

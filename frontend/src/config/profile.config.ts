@@ -74,7 +74,7 @@ export const profilePageConfig: ProfilePageLocalConfig = {
     email: '',
     website: PROJECT_GITHUB_URL,
     github: PROJECT_GITHUB_URL,
-    skills: ['Go', 'Wails', 'React', 'TypeScript', 'SQLite', 'Mihomo'],
+    skills: [],
     channels: [
       {
         name: '代码仓库',
@@ -102,21 +102,10 @@ export const profilePageConfig: ProfilePageLocalConfig = {
   project: {
     name: projectConfig.name,
     introBadge: projectConfig.name,
-    introText: '是一个独立维护的桌面多开指纹浏览器工作台，专注真实宿主隔离、长期稳定画像与本地化资产管理。',
-    techStack: ['Go', 'Wails', 'React', 'TypeScript', 'SQLite'],
-    description: '聚焦浏览器实例隔离、单进程 Mihomo 多跳代理链、内核能力边界管理、外部链接路由与本地/云端备份恢复，所有数据本地可控。',
-    actions: [
-      {
-        label: '查看源码',
-        href: PROJECT_GITHUB_URL,
-        icon: 'github',
-      },
-      {
-        label: '下载发布版',
-        href: `${PROJECT_GITHUB_URL}/releases`,
-        icon: 'globe',
-      },
-    ],
+    introText: '',
+    techStack: [],
+    description: '',
+    actions: [],
   },
 }
 

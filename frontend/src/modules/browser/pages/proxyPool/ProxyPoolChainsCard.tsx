@@ -146,7 +146,7 @@ export function ProxyPoolChainsCard({
       render: (value) => value ? (
         <Tooltip content={String(value)} side="top">
           <span className="inline-flex max-w-full">
-            <Badge variant="info" size="sm" className="max-w-full">
+            <Badge variant="default" size="sm" className="max-w-full">
               <span className="truncate">{value}</span>
             </Badge>
           </span>
@@ -212,7 +212,7 @@ export function ProxyPoolChainsCard({
               disabled={record.chainHasMissingHop}
               onClick={() => onTestOne(record)}
             >
-              {latencyMap[record.proxyId] !== -1 && <HeartPulse className="w-4 h-4" />}
+              <HeartPulse className="w-4 h-4" />
             </Button>
           </Tooltip>
           <Tooltip content={record.chainHasMissingHop ? '存在缺失节点，无法检测出口 IP' : '检测出口 IP'} side="top">
@@ -224,7 +224,7 @@ export function ProxyPoolChainsCard({
               disabled={record.chainHasMissingHop}
               onClick={() => onCheckOneIPHealth(record)}
             >
-              {!checkingIPHealthIds.has(record.proxyId) && <Radar className="w-4 h-4" />}
+              <Radar className="w-4 h-4" />
             </Button>
           </Tooltip>
           <Tooltip content="编辑代理链" side="top">

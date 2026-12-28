@@ -223,7 +223,7 @@ export function ProxySourceAlignPage() {
           return <Badge variant='success' size='sm'>已对齐</Badge>
         }
         if (row.sub) {
-          return <Badge variant='warning' size='sm'>待合并</Badge>
+          return <Badge variant='info' size='sm'>待合并</Badge>
         }
         if (row.missing) {
           return <Badge variant='error' size='sm'>保持异常</Badge>

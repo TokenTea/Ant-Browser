@@ -22,7 +22,6 @@ import {
   type ProxyImportMode,
 } from '../pages/proxyPool/helpers'
 import { ProxyPoolImportModal } from '../pages/proxyPool/ProxyPoolImportModal'
-import { ProxyPoolPreviewModal } from '../pages/proxyPool/ProxyPoolModals'
 
 export interface ProxyImportModalProps {
   open: boolean
@@ -49,7 +48,7 @@ export function ProxyImportModal({
   const [importGroupName, setImportGroupName] = useState('')
   const [directImportText, setDirectImportText] = useState('')
   const [directImportForm, setDirectImportForm] = useState<DirectImportForm>(() => ({ ...INITIAL_DIRECT_IMPORT_FORM }))
-  const [previewModalOpen, setPreviewModalOpen] = useState(false)
+  const [step, setStep] = useState<'input' | 'preview'>('input')
   const [previewList, setPreviewList] = useState<ProxyDisplayInfo[]>([])
   const [removedPreviewProxyNames, setRemovedPreviewProxyNames] = useState<string[]>([])
   const [importing, setImporting] = useState(false)
@@ -63,7 +62,7 @@ export function ProxyImportModal({
 
   useEffect(() => {
     if (open) return
-    setPreviewModalOpen(false)
+    setStep('input')
   }, [open])
 
   const resetImportState = () => {
@@ -154,7 +153,7 @@ export function ProxyImportModal({
       }
       setPreviewList(buildImportPreview(candidates, previewGroupName))
       setRemovedPreviewProxyNames([])
-      setPreviewModalOpen(true)
+      setStep('preview')
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error, '解析导入内容失败'), undefined, { title: '解析失败', persistent: false })
     }
@@ -247,7 +246,7 @@ export function ProxyImportModal({
       await saveBrowserProxies(allProxies)
       await onImported?.(newProxies)
       toast.success(`成功导入 ${newProxies.length} 个代理`)
-      setPreviewModalOpen(false)
+      setStep('input')
       resetImportState()
       onClose()
     } catch (error: unknown) {
@@ -258,13 +257,11 @@ export function ProxyImportModal({
   }
 
   const handleRemovePreviewProxy = (proxyId: string) => {
-    setPreviewList(prev => {
-      const removed = prev.find(item => item.proxyId === proxyId)
-      if (removed?.proxyName) {
-        setRemovedPreviewProxyNames(names => [...names, removed.proxyName])
-      }
-      return prev.filter(item => item.proxyId !== proxyId)
-    })
+    const removed = previewList.find(item => item.proxyId === proxyId)
+    setPreviewList(prev => prev.filter(item => item.proxyId !== proxyId))
+    if (removed?.proxyName) {
+      setRemovedPreviewProxyNames(names => [...names, removed.proxyName])
+    }
   }
 
   const canParseImport = importMode === 'clash'
@@ -272,52 +269,48 @@ export function ProxyImportModal({
     : !!directImportText.trim() || (!!directImportForm.server.trim() && !!directImportForm.port.trim())
 
   return (
-    <>
-      <ProxyPoolImportModal
-        open={open}
-        groups={groups}
-        showAutoRefresh={false}
-        importMode={importMode}
-        importUrl={importUrl}
-        importFetchProxyId={importFetchProxyId}
-        importResolvedUrl={importResolvedUrl}
-        importText={importText}
-        importDnsServers={importDnsServers}
-        importNamePrefix={importNamePrefix}
-        importGroupName={importGroupName}
-        directImportText={directImportText}
-        directImportForm={directImportForm}
-        fetchingImportUrl={fetchingImportUrl}
-        fetchProxyOptions={fetchProxyOptions}
-        canParseImport={canParseImport}
-        onClose={onClose}
-        onParse={handleParseImport}
-        onFetchImportUrl={() => void handleFetchImportURL()}
-        onImportModeChange={handleImportModeChange}
-        onImportUrlChange={handleImportUrlChange}
-        onImportFetchProxyIdChange={setImportFetchProxyId}
-        onImportTextChange={setImportText}
-        onImportDnsServersChange={setImportDnsServers}
-        onImportNamePrefixChange={setImportNamePrefix}
-        onImportGroupNameChange={setImportGroupName}
-        onDirectImportTextChange={setDirectImportText}
-        onApplyDirectText={handleApplyDirectText}
-        onFillDirectTemplate={handleFillDirectTemplate}
-        onCopyDirectTemplate={() => void handleCopyDirectTemplate()}
-        onDirectImportFormChange={(patch) => setDirectImportForm(prev => ({ ...prev, ...patch }))}
-      />
-      <ProxyPoolPreviewModal
-        open={previewModalOpen}
-        importMode={importMode}
-        importDnsServers={importDnsServers}
-        previewList={previewList}
-        removedPreviewProxyNames={removedPreviewProxyNames}
-        importing={importing}
-        onClose={() => setPreviewModalOpen(false)}
-        onBack={() => setPreviewModalOpen(false)}
-        onConfirm={() => void handleConfirmImport()}
-        onRemoveProxy={handleRemovePreviewProxy}
-      />
-    </>
+    <ProxyPoolImportModal
+      open={open}
+      step={step}
+      groups={groups}
+      showAutoRefresh={false}
+      importMode={importMode}
+      importUrl={importUrl}
+      importFetchProxyId={importFetchProxyId}
+      importResolvedUrl={importResolvedUrl}
+      importText={importText}
+      importDnsServers={importDnsServers}
+      importNamePrefix={importNamePrefix}
+      importGroupName={importGroupName}
+      directImportText={directImportText}
+      directImportForm={directImportForm}
+      fetchingImportUrl={fetchingImportUrl}
+      fetchProxyOptions={fetchProxyOptions}
+      canParseImport={canParseImport}
+      previewList={previewList}
+      removedPreviewProxyNames={removedPreviewProxyNames}
+      importing={importing}
+      onClose={() => {
+        if (fetchingImportUrl || importing) return
+        onClose()
+      }}
+      onParse={handleParseImport}
+      onBack={() => setStep('input')}
+      onConfirm={() => void handleConfirmImport()}
+      onRemoveProxy={handleRemovePreviewProxy}
+      onFetchImportUrl={() => void handleFetchImportURL()}
+      onImportModeChange={handleImportModeChange}
+      onImportUrlChange={handleImportUrlChange}
+      onImportFetchProxyIdChange={setImportFetchProxyId}
+      onImportTextChange={setImportText}
+      onImportDnsServersChange={setImportDnsServers}
+      onImportNamePrefixChange={setImportNamePrefix}
+      onImportGroupNameChange={setImportGroupName}
+      onDirectImportTextChange={setDirectImportText}
+      onApplyDirectText={handleApplyDirectText}
+      onFillDirectTemplate={handleFillDirectTemplate}
+      onCopyDirectTemplate={() => void handleCopyDirectTemplate()}
+      onDirectImportFormChange={(patch) => setDirectImportForm(prev => ({ ...prev, ...patch }))}
+    />
   )
 }

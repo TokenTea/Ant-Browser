@@ -121,26 +121,22 @@ export function CoreDownloadModal({
                   : recommendationError || '未获取到当前环境推荐地址，请前往 Releases 页面复制'}
             </span>
             <div className="flex items-center gap-2.5 shrink-0">
-              {recommendation && (
-                <button
-                  type="button"
-                  onClick={() => setForm(prev => ({ ...prev, url: recommendation.downloadUrl }))}
-                  className="text-[var(--color-accent)] hover:underline cursor-pointer font-medium"
-                  disabled={downloading}
-                >
-                  使用推荐
-                </button>
-              )}
-              {!recommendationLoading && (
-                <button
-                  type="button"
-                  onClick={onRefreshRecommendation}
-                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:underline cursor-pointer"
-                  disabled={downloading}
-                >
-                  {recommendation ? '刷新' : '重试'}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => { if (recommendation) setForm(prev => ({ ...prev, url: recommendation.downloadUrl })) }}
+                className="text-[var(--color-accent)] hover:underline cursor-pointer font-medium disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
+                disabled={downloading || recommendationLoading || !recommendation}
+              >
+                使用推荐
+              </button>
+              <button
+                type="button"
+                onClick={onRefreshRecommendation}
+                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
+                disabled={downloading || recommendationLoading}
+              >
+                {recommendation || recommendationLoading ? '刷新' : '重试'}
+              </button>
               <button
                 type="button"
                 onClick={() => BrowserOpenURL(recommendation?.releasesUrl || sourceInfo.releasesUrl)}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, Search } from 'lucide-react'
-import { Badge, Button, Checkbox, Input, Modal, Select, toast } from '../../../shared/components'
+import { Badge, Button, Checkbox, Input, LoadingState, Modal, Select, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { openExternalURL } from '../../../shared/utils/externalUrl'
 import { formatFileSize } from '../../../shared/utils/format'
@@ -224,35 +224,36 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
           <div className="rounded-lg border border-[var(--color-border-muted)] bg-[var(--color-bg-primary)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
             勾选的实例会写入此插件并改为手动设置；未勾选的实例如果当前靠「默认安装」继承该插件，保存后同样改为手动设置并排除。
           </div>
-          {!loading && profiles.length > 0 && (
-            <div className="flex items-center gap-2.5">
-              <Input
-                leftIcon={<Search className="w-4 h-4" />}
-                aria-label="搜索实例"
-                value={profileQuery}
-                onChange={event => setProfileQuery(event.target.value)}
-                onClear={() => setProfileQuery('')}
-                placeholder="搜索实例名称或 ID"
-                className="min-w-0 flex-1"
+          <div className="flex items-center gap-2.5">
+            <Input
+              leftIcon={<Search className="w-4 h-4" />}
+              aria-label="搜索实例"
+              value={profileQuery}
+              onChange={event => setProfileQuery(event.target.value)}
+              onClear={() => setProfileQuery('')}
+              placeholder="搜索实例名称或 ID"
+              disabled={loading || profiles.length === 0}
+              className="min-w-0 flex-1"
+            />
+            <Checkbox
+              checked={onlyInstalled}
+              onChange={setOnlyInstalled}
+              disabled={loading || profiles.length === 0}
+              label="只看已安装"
+              className="shrink-0 text-[12px]"
+            />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <span className="text-xs text-[var(--color-text-muted)]">排序</span>
+              <Select
+                aria-label="实例排序"
+                value={profileSort}
+                onChange={event => setProfileSort(event.target.value as ProfileSort)}
+                options={PROFILE_SORT_OPTIONS}
+                disabled={loading || profiles.length === 0}
+                className="w-[176px]"
               />
-              <Checkbox
-                checked={onlyInstalled}
-                onChange={setOnlyInstalled}
-                label="只看已安装"
-                className="shrink-0 text-[12px]"
-              />
-              <div className="flex shrink-0 items-center gap-1.5">
-                <span className="text-xs text-[var(--color-text-muted)]">排序</span>
-                <Select
-                  aria-label="实例排序"
-                  value={profileSort}
-                  onChange={event => setProfileSort(event.target.value as ProfileSort)}
-                  options={PROFILE_SORT_OPTIONS}
-                  className="w-[176px]"
-                />
-              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
       footer={(
@@ -263,7 +264,7 @@ export function ExtensionProfileLimitModal({ open, extension, allExtensions, onC
       )}
     >
       {loading ? (
-        <div className="py-24 text-center text-sm text-[var(--color-text-muted)]">正在加载实例...</div>
+        <LoadingState text="正在加载实例..." minHeight="220px" />
       ) : (
         <div className="space-y-3">
           {visibleProfileGroups.map((group) => {
@@ -376,7 +377,7 @@ export function ExtensionHistoryModal({ open, records, onClose, onPick, onClear 
                   <div className="flex shrink-0 gap-2">
                     <Button type="button" size="sm" variant="secondary" onClick={() => onPick(record)}>
                       <Search className="h-4 w-4" />
-                      使用
+                      填入查询
                     </Button>
                     {record.storeUrl ? (
                       <Button type="button" size="sm" variant="secondary" onClick={() => openExternalURL(record.storeUrl)}>

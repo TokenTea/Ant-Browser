@@ -122,7 +122,7 @@ export function BackupImportModal({
       }}
       title="导入备份"
       size="md"
-      minHeight={importProgress ? '320px' : undefined}
+      minHeight="320px"
       closable={!busy}
       footer={(
         <>

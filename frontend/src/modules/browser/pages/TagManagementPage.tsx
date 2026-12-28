@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Tag, Trash2, X } from 'lucide-react'
-import { Badge, Button, Card, Checkbox, Input, Loading, OverlayScrollArea, PageHeader, Select, Tooltip, toast } from '../../../shared/components'
+import { Badge, Button, Card, Checkbox, Input, LoadingState, OverlayScrollArea, PageHeader, Select, Tooltip, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import type { BrowserProfile } from '../types'
 import { batchRemoveProfileTags, batchSetProfileTags, fetchBrowserProfiles, renameBrowserTag } from '../api'
@@ -81,19 +81,14 @@ function TagPanel({ tags, selected, profilesByTag, totalCount, onSelect, onCreat
           <span className="text-xs opacity-60">{totalCount}</span>
         </button>
         {tags.map(tag => (
-          <div
-            key={tag}
-            onContextMenu={e => { e.preventDefault(); startEdit(tag) }}
-            onClick={() => onSelect(tag)}
-            className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-2 transition-colors cursor-pointer group ${selected === tag
-                ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
-                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]'
-              }`}
-            title="右键可以重命名"
-          >
-            {editingTag === tag ? (
+          editingTag === tag ? (
+            <div
+              key={tag}
+              className="w-full px-3 py-1.5"
+            >
               <input
                 autoFocus
+                aria-label={`重命名标签 ${tag}`}
                 value={editValue}
                 onChange={e => setEditValue(e.target.value)}
                 onBlur={commitEdit}
@@ -101,20 +96,34 @@ function TagPanel({ tags, selected, profilesByTag, totalCount, onSelect, onCreat
                   if (e.key === 'Enter') commitEdit()
                   if (e.key === 'Escape') setEditingTag(null)
                 }}
-                onClick={e => e.stopPropagation()}
-                className="flex-1 min-w-0 px-1.5 py-0.5 text-xs rounded border border-[var(--color-primary)] bg-[var(--color-bg-input)] text-[var(--color-text-primary)] focus:outline-none"
+                className="w-full px-2 py-1 text-xs rounded border border-[var(--color-primary)] bg-[var(--color-bg-input)] text-[var(--color-text-primary)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/30"
               />
-            ) : (
+            </div>
+          ) : (
+            <button
+              key={tag}
+              type="button"
+              onContextMenu={e => { e.preventDefault(); startEdit(tag) }}
+              onKeyDown={e => {
+                if (e.key === 'F2') {
+                  e.preventDefault()
+                  startEdit(tag)
+                }
+              }}
+              onClick={() => onSelect(tag)}
+              className={`w-full text-left px-4 py-2 text-sm flex items-center justify-between gap-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#2563EB]/40 ${selected === tag
+                  ? 'bg-[#EFF6FF] text-[#1D4ED8] font-medium'
+                  : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)]'
+                }`}
+              title="右键或按 F2 可重命名"
+            >
               <span className="flex items-center gap-1.5 truncate">
                 <Tag className="w-3.5 h-3.5 shrink-0 opacity-60" />
                 <span className="truncate">{tag}</span>
               </span>
-            )}
-
-            {editingTag !== tag && (
               <span className="text-xs opacity-60 shrink-0">{profilesByTag[tag] ?? 0}</span>
-            )}
-          </div>
+            </button>
+          )
         ))}
         {tags.length === 0 && !creating && (
           <p className="px-4 py-3 text-xs text-[var(--color-text-muted)]">暂无标签，点击 + 创建</p>
@@ -144,12 +153,13 @@ function TagPanel({ tags, selected, profilesByTag, totalCount, onSelect, onCreat
 interface ActionBarProps {
   selectedCount: number
   allTags: string[]
+  saving: boolean
   onAddTags: (tags: string[]) => void
   onRemoveTags: (tags: string[]) => void
   onClear: () => void
 }
 
-function ActionBar({ selectedCount, allTags, onAddTags, onRemoveTags, onClear }: ActionBarProps) {
+function ActionBar({ selectedCount, allTags, saving, onAddTags, onRemoveTags, onClear }: ActionBarProps) {
   const [addInput, setAddInput] = useState('')
   const [removeTag, setRemoveTag] = useState('')
 
@@ -171,12 +181,13 @@ function ActionBar({ selectedCount, allTags, onAddTags, onRemoveTags, onClear }:
           <Input
             value={addInput}
             onChange={e => setAddInput(e.target.value)}
-            onKeyDown={e => e.key === 'Enter' && handleAdd()}
+            onKeyDown={e => e.key === 'Enter' && !saving && handleAdd()}
             placeholder="输入标签，逗号分隔"
+            disabled={saving}
             className="w-48"
           />
-          <Button size="md" onClick={handleAdd} disabled={!addInput.trim()}>
-            <Plus className="w-4 h-4" />添加标签
+          <Button size="md" onClick={handleAdd} icon={<Plus className="w-4 h-4" />} loading={saving} disabled={!addInput.trim()}>
+            添加标签
           </Button>
         </div>
         {/* 移除标签 */}
@@ -185,18 +196,26 @@ function ActionBar({ selectedCount, allTags, onAddTags, onRemoveTags, onClear }:
             <Select
               value={removeTag}
               onChange={e => setRemoveTag(e.target.value)}
+              disabled={saving}
               className="w-44"
             >
               <option value="">选择要移除的标签</option>
               {allTags.map(t => <option key={t} value={t}>{t}</option>)}
             </Select>
-            <Button size="md" variant="secondary" onClick={() => { if (removeTag) { onRemoveTags([removeTag]); setRemoveTag('') } }} disabled={!removeTag}>
-              <Trash2 className="w-4 h-4" />移除
+            <Button
+              size="md"
+              variant="secondary"
+              onClick={() => { if (removeTag) { onRemoveTags([removeTag]); setRemoveTag('') } }}
+              icon={<Trash2 className="w-4 h-4" />}
+              loading={saving}
+              disabled={!removeTag}
+            >
+              移除
             </Button>
           </div>
         )}
       </div>
-      <Button type="button" size="icon-sm" variant="ghost" aria-label="清空勾选" onClick={onClear}>
+      <Button type="button" size="icon-sm" variant="ghost" aria-label="清空勾选" onClick={onClear} disabled={saving}>
         <X className="w-4 h-4" />
       </Button>
     </div>
@@ -347,6 +366,7 @@ export function TagManagementPage() {
         <ActionBar
           selectedCount={selectedIds.size}
           allTags={allTags}
+          saving={saving}
           onAddTags={handleAddTags}
           onRemoveTags={handleRemoveTags}
           onClear={() => setSelectedIds(new Set())}
@@ -373,7 +393,11 @@ export function TagManagementPage() {
               </thead>
               <tbody className="divide-y divide-[var(--color-border-muted)] bg-[var(--color-bg-surface)]">
                 {loading ? (
-                  <tr><td colSpan={4} className="px-4 py-12 text-center text-[14px] text-[var(--color-text-muted)]">加载中...</td></tr>
+                  <tr>
+                    <td colSpan={4} className="px-4 py-6">
+                      <LoadingState text="加载标签与实例中..." minHeight="180px" />
+                    </td>
+                  </tr>
                 ) : displayProfiles.length === 0 ? (
                   <tr><td colSpan={4} className="px-4 py-12 text-center text-[14px] text-[var(--color-text-muted)]">暂无实例</td></tr>
                 ) : displayProfiles.map((p, idx) => (
@@ -406,8 +430,6 @@ export function TagManagementPage() {
             </table>
           </OverlayScrollArea>
         </Card>
-
-        {saving && <Loading fullscreen text="保存中..." />}
       </div>
       </div>
     </div>

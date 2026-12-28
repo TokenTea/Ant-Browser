@@ -1144,3 +1144,317 @@ test('Live UX Plan 1: DropdownMenu prevents wrapping and CoreManagement header d
     assert.equal(parentText.includes('<ArrowDownToLine'), false, 'CoreManagementPage DropdownMenuItem must NOT repeat ArrowDownToLine')
   }
 })
+
+// ─── 29-Item UI/UX Upgrade Batch: Primitives, A11y, Clarity & Rejections ────────
+
+test('29-item Batch (Item #1): Button loading uses aria-busy + opacity-0 (no visibility:hidden/invisible) and zero {!loading && <Icon />} patches', () => {
+  const buttonFile = 'shared/components/Button.tsx'
+  const buttonAst = parseSource(buttonFile)
+  const buttonText = buttonAst.getText()
+
+  const nativeButtons = collectJsxElementsByTag(buttonAst, new Set(['button']))
+  assert.equal(nativeButtons.length, 1, 'Button.tsx must render one native <button>')
+  assert.ok(hasAttribute(nativeButtons[0], 'aria-busy'), 'Button.tsx <button> must set aria-busy')
+  assert.ok(buttonText.includes('opacity-0'), 'Button.tsx must hide loading content with opacity-0 to preserve width & a11y tree')
+  assert.equal(/visibility\s*:\s*['"]?hidden\b/.test(buttonText), false, 'Button.tsx must NOT use visibility: hidden')
+  assert.equal(/\binvisible\b/.test(buttonText), false, 'Button.tsx must NOT use Tailwind invisible class')
+
+  const modulesDir = path.join(FRONTEND_SRC_DIR, 'modules')
+  const moduleFiles = walkFiles(modulesDir).filter((p) => p.endsWith('.tsx') && !p.endsWith('.test.tsx'))
+  const doubleIconPatches: string[] = []
+
+  for (const fullPath of moduleFiles) {
+    const relPath = path.relative(FRONTEND_SRC_DIR, fullPath).replace(/\\/g, '/')
+    const sourceFile = parseSource(relPath, fs.readFileSync(fullPath, 'utf8'))
+    const buttons = collectJsxElementsByTag(sourceFile, new Set(['Button']))
+    for (const btn of buttons) {
+      if (!ts.isJsxElement(btn.parent)) continue
+      for (const child of btn.parent.children) {
+        if (!ts.isJsxExpression(child) || !child.expression || !ts.isBinaryExpression(child.expression)) continue
+        if (child.expression.operatorToken.kind !== ts.SyntaxKind.AmpersandAmpersandToken) continue
+        const leftText = child.expression.left.getText(sourceFile)
+        const rightText = child.expression.right.getText(sourceFile)
+        if (/!\s*(?:loading|isLoading)\b/.test(leftText) && /<[A-Z][A-Za-z0-9]*/.test(rightText)) {
+          const line = sourceFile.getLineAndCharacterOfPosition(child.getStart(sourceFile)).line + 1
+          doubleIconPatches.push(`${relPath}:${line}: ${child.getText(sourceFile)}`)
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(
+    doubleIconPatches,
+    [],
+    `Callers must pass Button icon prop instead of {!loading && <Icon />}:\n${doubleIconPatches.join('\n')}`,
+  )
+})
+
+test('29-item Batch (Item #2): Table preserves <thead> during loading (empty skeleton and non-empty refresh)', () => {
+  const tableFile = 'shared/components/Table.tsx'
+  const tableAst = parseSource(tableFile)
+  const tableText = tableAst.getText()
+
+  const tables = collectJsxElementsByTag(tableAst, new Set(['table']))
+  assert.equal(tables.length, 1, 'Table.tsx must render one <table>')
+  assert.ok(hasAttribute(tables[0], 'aria-busy'), 'Table.tsx <table> must set aria-busy')
+
+  const theads = collectJsxElementsByTag(tableAst, new Set(['thead']))
+  assert.equal(theads.length, 1, 'Table.tsx must unconditionally render <thead> inside <table>')
+  assert.equal(hasAncestorTag(theads[0], new Set(['table'])), true, '<thead> must reside inside <table>')
+
+  // Verify <thead> is a direct JSX child of <table> (not conditional on !loading)
+  const tableParent = theads[0].parent?.parent
+  assert.ok(tableParent && ts.isJsxElement(tableParent) && getTagName(tableParent.openingElement.tagName) === 'table', '<thead> must remain unconditionally mounted under <table>')
+
+  assert.ok(tableText.includes('loading && data.length === 0'), 'Table.tsx must handle empty skeleton state')
+  assert.ok(tableText.includes('loading && data.length > 0'), 'Table.tsx must handle non-empty refresh state without collapsing rows')
+  assert.ok(collectJsxElementsByTag(tableAst, new Set(['Skeleton'])).length >= 1, 'Table.tsx must render <Skeleton> rows when loading && data.length === 0')
+})
+
+test('29-item Batch (Items #13 & #25): Modal ConfirmModalProps requires title & confirmText and modules avoid vague 确认/确定 XX labels', () => {
+  const modalFile = 'shared/components/Modal.tsx'
+  const modalAst = parseSource(modalFile)
+  let foundConfirmProps = false
+
+  visitAst(modalAst, (node) => {
+    if (!ts.isInterfaceDeclaration(node) || node.name.text !== 'ConfirmModalProps') return
+    foundConfirmProps = true
+    const props = new Map<string, ts.PropertySignature>()
+    for (const member of node.members) {
+      if (ts.isPropertySignature(member) && ts.isIdentifier(member.name)) {
+        props.set(member.name.text, member)
+      }
+    }
+    const titleProp = props.get('title')
+    const confirmTextProp = props.get('confirmText')
+    assert.ok(titleProp && !titleProp.questionToken, 'ConfirmModalProps.title must be required')
+    assert.ok(confirmTextProp && !confirmTextProp.questionToken, 'ConfirmModalProps.confirmText must be required')
+  })
+  assert.equal(foundConfirmProps, true, 'Modal.tsx must export ConfirmModalProps')
+
+  const confirmFn = findFunctionNodeByName(modalAst, 'ConfirmModal')
+  assert.ok(confirmFn, 'Modal.tsx must define ConfirmModal')
+  const confirmFnText = confirmFn.getText(modalAst)
+  assert.equal(/\btitle\s*=\s*['"]确认/.test(confirmFnText), false, 'ConfirmModal must not default title to 确认...')
+  assert.equal(/\bconfirmText\s*=\s*['"]确定/.test(confirmFnText), false, 'ConfirmModal must not default confirmText to 确定')
+
+  const vagueConfirmLabelRe = /^(?:确认|确定)(?:删除|复制|清空|移动|应用|切换|创建|重新生成|恢复|导入|还原|重置)?$/
+  const moduleFiles = walkFiles(path.join(FRONTEND_SRC_DIR, 'modules')).filter((p) => p.endsWith('.tsx') && !p.endsWith('.test.tsx'))
+  const violations: string[] = []
+
+  for (const fullPath of moduleFiles) {
+    const relPath = path.relative(FRONTEND_SRC_DIR, fullPath).replace(/\\/g, '/')
+    const sourceFile = parseSource(relPath, fs.readFileSync(fullPath, 'utf8'))
+
+    for (const cm of collectJsxElementsByTag(sourceFile, new Set(['ConfirmModal']))) {
+      const confirmText = getStringAttributeValue(cm, 'confirmText')?.trim()
+      if (confirmText && vagueConfirmLabelRe.test(confirmText)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(cm.getStart(sourceFile)).line + 1
+        violations.push(`${relPath}:${line}: ConfirmModal confirmText="${confirmText}"`)
+      }
+    }
+
+    for (const btn of collectJsxElementsByTag(sourceFile, new Set(['Button']))) {
+      if (!ts.isJsxElement(btn.parent)) continue
+      for (const child of btn.parent.children) {
+        if (!ts.isJsxText(child)) continue
+        const txt = child.getText().trim()
+        if (txt && vagueConfirmLabelRe.test(txt)) {
+          const line = sourceFile.getLineAndCharacterOfPosition(btn.getStart(sourceFile)).line + 1
+          violations.push(`${relPath}:${line}: Button label="${txt}"`)
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Action labels must be explicit verbs instead of generic 确认/确定 XX:\n${violations.join('\n')}`,
+  )
+
+  const coreSrc = readSrc('modules/browser/pages/CoreManagementPage.tsx')
+  assert.equal(coreSrc.includes('title="确认删除"'), false, 'CoreManagementPage must use explicit 删除内核 title')
+  const poolSrc = readSrc('modules/browser/pages/ProxyPoolPage.tsx')
+  assert.equal(poolSrc.includes('title="确认删除"'), false, 'ProxyPoolPage must use explicit 删除代理 title')
+})
+
+test('29-item Batch (Item #19): zero <Link><Button> or <Link><button> dual-focus nesting across frontend/src/modules/', () => {
+  const moduleFiles = walkFiles(path.join(FRONTEND_SRC_DIR, 'modules')).filter((p) => p.endsWith('.tsx') && !p.endsWith('.test.tsx'))
+  const violations: string[] = []
+  const linkTags = new Set(['Link', 'NavLink'])
+
+  for (const fullPath of moduleFiles) {
+    const relPath = path.relative(FRONTEND_SRC_DIR, fullPath).replace(/\\/g, '/')
+    const sourceFile = parseSource(relPath, fs.readFileSync(fullPath, 'utf8'))
+    const buttons = collectJsxElementsByTag(sourceFile, new Set(['Button', 'button']))
+    for (const btn of buttons) {
+      if (hasAncestorTag(btn, linkTags)) {
+        const line = sourceFile.getLineAndCharacterOfPosition(btn.getStart(sourceFile)).line + 1
+        violations.push(`${relPath}:${line}: <${getTagName(btn.tagName)}> nested inside <Link>`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Found forbidden <Link><Button> dual-focus nesting:\n${violations.join('\n')}`,
+  )
+})
+
+test('29-item Batch (Reject #2, Reject #3 & #8/#10/#20/#23/#28): anti-footgun hints, stopped badges, single PageHeader, and status hygiene', () => {
+  // Reject #2 & Item #26: OpenListConfigModal keeps /dav and global Token hints without redundant unconfigured password hint
+  const openListSrc = readSrc('modules/backup/channels/openlist/OpenListConfigModal.tsx')
+  assert.ok(openListSrc.includes('/dav'), 'OpenListConfigModal must retain WebDAV /dav anti-footgun hint (Reject #2)')
+  assert.ok(
+    openListSrc.includes('OpenList 服务端全局 Token') && openListSrc.includes('/api/auth/login'),
+    'OpenListConfigModal must retain global Token vs /api/auth/login anti-footgun hint (Reject #2)',
+  )
+  assert.ok(
+    openListSrc.includes("settings.passwordConfigured ? '留空沿用已保存密码' : undefined"),
+    'OpenListConfigModal must omit redundant hint when password is not yet configured (Item #26)',
+  )
+
+  // Reject #3 & Item #15: ExtensionManagementCards retains 已启用/已停用 dot badges and <ArrowDownToLine>
+  const extCardsAst = parseSource('modules/browser/pages/ExtensionManagementCards.tsx')
+  const extCardsText = extCardsAst.getText()
+  assert.ok(extCardsText.includes("'stopped'") && extCardsText.includes('已启用') && extCardsText.includes('已停用'), 'ExtensionManagementCards must retain 已启用/已停用 stopped dot badge (Reject #3)')
+  assert.ok(collectJsxElementsByTag(extCardsAst, new Set(['ArrowDownToLine'])).length >= 1, 'ExtensionManagementCards must retain <ArrowDownToLine>')
+
+  // Item #10.2: SettingsPage & BrowserDetailPage mount one permanent <PageHeader> and provide error retry
+  for (const pageFile of ['modules/settings/SettingsPage.tsx', 'modules/browser/pages/BrowserDetailPage.tsx']) {
+    const ast = parseSource(pageFile)
+    const headers = collectJsxElementsByTag(ast, new Set(['PageHeader']))
+    assert.equal(headers.length, 1, `${pageFile} must render a single permanent <PageHeader>`)
+    assert.ok(ast.getText().includes('重试'), `${pageFile} must provide a retry action on load error`)
+  }
+
+  // Item #8: BackupScopeModal running instances drop green success badge; BrowserLogsPage INFO/DEBUG drop blue info badge
+  const backupScopeSrc = readSrc('modules/backup/components/BackupScopeModal.tsx')
+  assert.equal(/runningProfiles\.map[\s\S]{0,240}variant="success"/.test(backupScopeSrc), false, 'BackupScopeModal running instance chips must not use green success badge inside amber warning box')
+  const logsSrc = readSrc('modules/browser/pages/BrowserLogsPage.tsx')
+  assert.equal(/entry\.level\s*===\s*'INFO'|variant="info"/.test(logsSrc), false, 'BrowserLogsPage INFO/DEBUG levels must not use blue info badge')
+
+  // Item #20, #23, #28: TagManagementPage no fullscreen Loading & no input inside button; ProxyChainModal closable={!saving}; BrowserDetailPage AppWindow; NotificationsPage no fake hover
+  const tagSrc = readSrc('modules/browser/pages/TagManagementPage.tsx')
+  assert.equal(/<Loading\b[^>]*fullscreen/.test(tagSrc), false, 'TagManagementPage must not render fullscreen blocking <Loading>')
+  const tagAst = parseSource('modules/browser/pages/TagManagementPage.tsx', tagSrc)
+  for (const inputEl of collectJsxElementsByTag(tagAst, new Set(['input']))) {
+    assert.equal(hasAncestorTag(inputEl, new Set(['button', 'Button'])), false, 'TagManagementPage must not nest <input> inside <button>')
+  }
+
+  const chainModalAst = parseSource('modules/browser/pages/proxyPool/ProxyChainModal.tsx')
+  const chainModal = collectJsxElementsByTag(chainModalAst, new Set(['Modal']))[0]
+  const closableAttr = getJsxAttributeNode(chainModal, 'closable')
+  assert.equal(closableAttr?.initializer?.getText(chainModalAst).replace(/\s+/g, ''), '{!saving}', 'ProxyChainModal must set closable={!saving}')
+
+  const detailAst = parseSource('modules/browser/pages/BrowserDetailPage.tsx')
+  assert.ok(collectJsxElementsByTag(detailAst, new Set(['AppWindow'])).length >= 1, 'BrowserDetailPage must use <AppWindow> for foreground action')
+
+  const notifAst = parseSource('modules/notifications/NotificationsPage.tsx')
+  const articles = collectJsxElementsByTag(notifAst, new Set(['article']))
+  assert.ok(articles.length >= 1, 'NotificationsPage must render <article> notification items')
+  for (const article of articles) {
+    const cls = article.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === 'className')?.getText(notifAst) ?? ''
+    assert.equal(cls.includes('hover:bg-[var(--color-bg-primary)]'), false, 'NotificationsPage non-clickable <article> must not use fake hover background')
+  }
+})
+
+test('R1 (M1): ProxyPickerModal, ProxyPickerModal.rows, ProxyImportModal, and ProxyPoolImportModal DESIGN.md & interaction contracts', () => {
+  // 1. ProxyPickerModal shell, pinned subheader, rail, 3-state UX, cancellation guard, and importMounted lifecycle
+  const pickerFile = 'modules/browser/components/ProxyPickerModal.tsx'
+  const pickerAst = parseSource(pickerFile)
+  const pickerSrc = pickerAst.getText()
+
+  const pickerModals = collectJsxElementsByTag(pickerAst, new Set(['Modal']))
+  assert.equal(pickerModals.length, 1, `${pickerFile} must render one <Modal>`)
+  assert.equal(getStringAttributeValue(pickerModals[0], 'size'), 'lg', `${pickerFile} <Modal> must use size="lg"`)
+  assert.equal(getStringAttributeValue(pickerModals[0], 'height'), 'min(600px, 84vh)', `${pickerFile} <Modal> must lock height`)
+  const subheaderAttr = getJsxAttributeNode(pickerModals[0], 'subheader')
+  assert.ok(subheaderAttr?.initializer, `${pickerFile} <Modal> must pin toolbar in subheader prop`)
+  const subheaderText = subheaderAttr.initializer.getText(pickerAst)
+  assert.ok(subheaderText.includes('仅看未占用') && subheaderText.includes('导入代理') && subheaderText.includes('全部测速'), `${pickerFile} subheader must contain filter, import, and batch speedtest controls`)
+
+  assert.ok(pickerSrc.includes('w-[176px]') && pickerSrc.includes('bg-[var(--color-bg-shell)]'), `${pickerFile} group rail must use w-[176px] and --color-bg-shell`)
+  assert.ok(pickerSrc.includes('loadSeqRef') && pickerSrc.includes('openRef'), `${pickerFile} loadData must guard against stale async responses across open/close`)
+  assert.ok(pickerSrc.includes('importMounted') && pickerSrc.includes('setImportMounted(false)'), `${pickerFile} must preserve draft across mid-session import close and reset on modal close/import completion`)
+  assert.ok(pickerSrc.includes('length: 6') && collectJsxElementsByTag(pickerAst, new Set(['Skeleton'])).length >= 3, `${pickerFile} loading state must render 6 structured <Skeleton> rows`)
+  assert.equal(pickerSrc.includes('加载中...'), false, `${pickerFile} must not render bare 加载中... text`)
+  assert.ok(pickerSrc.includes('重试') && pickerSrc.includes('清空筛选') && pickerSrc.includes('导入代理'), `${pickerFile} must render error retry and differentiated empty CTAs`)
+
+  // 2. ProxyPickerModal.rows high-SNR surface, inset selection ring, enabled speedtest on unavailable, and latency Tooltip
+  const rowsFile = 'modules/browser/components/ProxyPickerModal.rows.tsx'
+  const rowsAst = parseSource(rowsFile)
+  const rowsSrc = rowsAst.getText()
+
+  const groupItemFn = findFunctionNodeByName(rowsAst, 'GroupItem')
+  assert.ok(groupItemFn, `${rowsFile} must define GroupItem`)
+  const groupItemText = groupItemFn.getText(rowsAst)
+  assert.ok(groupItemText.includes('bg-[#FFFFFF]') && groupItemText.includes('border-[var(--color-border-muted)]'), 'GroupItem active state must use elevated #FFFFFF surface with muted border')
+  assert.equal(groupItemText.includes('bg-[#EFF6FF]') || groupItemText.includes('text-[#1D4ED8]'), false, 'GroupItem must not use heavy blue slab highlight')
+
+  const proxyRowFn = findFunctionNodeByName(rowsAst, 'ProxyRow')
+  assert.ok(proxyRowFn, `${rowsFile} must define ProxyRow`)
+  const proxyRowText = proxyRowFn.getText(rowsAst)
+  assert.ok(proxyRowText.includes('ring-1 ring-inset ring-[#2563EB]/25'), 'ProxyRow selected state must use full-perimeter inset ring')
+  assert.equal(/\bborder-l-/.test(rowsSrc), false, `${rowsFile} must not use left border indicator bars`)
+  assert.equal(rowsSrc.includes('<Badge'), false, `${rowsFile} must not render stacked <Badge> walls`)
+  assert.equal(/已绑[\s\S]{0,80}stopPropagation/.test(proxyRowText), false, 'ProxyRow occupancy wrapper must not swallow row selection clicks via stopPropagation')
+
+  const speedtestButtons = collectJsxElementsByTag(proxyRowFn, new Set(['button'])).filter((btn) => {
+    const parentText = ts.isJsxElement(btn.parent) ? btn.parent.getText(rowsAst) : ''
+    return parentText.includes('HeartPulse')
+  })
+  assert.equal(speedtestButtons.length, 1, 'ProxyRow must render one <HeartPulse> speedtest button')
+  assert.ok(hasAncestorTag(speedtestButtons[0], new Set(['Tooltip'])), 'ProxyRow speedtest button must wrap in <Tooltip>')
+  assert.ok(hasAttribute(speedtestButtons[0], 'aria-label'), 'ProxyRow speedtest button must set aria-label')
+  const disabledExpr = getJsxAttributeNode(speedtestButtons[0], 'disabled')?.initializer?.getText(rowsAst) ?? ''
+  assert.equal(disabledExpr.includes('unavailable'), false, 'ProxyRow speedtest button must remain enabled when unavailable === true')
+  const speedtestStopWrapper = collectJsxElementsByTag(proxyRowFn, new Set(['span'])).find((el) => {
+    const onClickExpr = getJsxAttributeNode(el, 'onClick')?.initializer?.getText(rowsAst) ?? ''
+    const spanText = ts.isJsxElement(el.parent) ? el.parent.getText(rowsAst) : ''
+    return onClickExpr.includes('stopPropagation') && spanText.includes('HeartPulse')
+  })
+  assert.ok(speedtestStopWrapper, 'ProxyRow speedtest Tooltip+button must be wrapped in a stopPropagation container so disabled clicks do not bubble to row selection')
+
+  const speedBadgeFn = findFunctionNodeByName(rowsAst, 'SpeedBadge')
+  assert.ok(speedBadgeFn, `${rowsFile} must define SpeedBadge`)
+  const speedBadgeText = speedBadgeFn.getText(rowsAst)
+  assert.ok(speedBadgeText.includes('min-w-[88px]') && speedBadgeText.includes('whitespace-nowrap'), 'SpeedBadge must enforce fixed-width non-wrapping latency column')
+  assert.ok(collectJsxElementsByTag(speedBadgeFn, new Set(['Tooltip'])).length >= 1, 'SpeedBadge must move engine/error details into <Tooltip>')
+
+  // 3. ProxyPoolImportModal step indicator, pinned Tabs header, and fixed preview table math for 720px lg modal
+  const poolImportFile = 'modules/browser/pages/proxyPool/ProxyPoolImportModal.tsx'
+  const poolImportAst = parseSource(poolImportFile)
+  const poolImportSrc = poolImportAst.getText()
+  assert.ok(poolImportSrc.includes('1/2 配置来源') && poolImportSrc.includes('2/2 确认导入节点'), `${poolImportFile} must show 1/2 & 2/2 step indicators`)
+
+  const previewTables = collectJsxElementsByTag(poolImportAst, new Set(['Table']))
+  assert.equal(previewTables.length, 1, `${poolImportFile} must render one preview <Table>`)
+  assert.equal(getStringAttributeValue(previewTables[0], 'tableLayout'), 'fixed', `${poolImportFile} preview <Table> must use tableLayout="fixed"`)
+  assert.equal(getNumericAttributeValue(previewTables[0], 'tableMinWidth'), 640, `${poolImportFile} preview <Table> must use tableMinWidth={640}`)
+
+  const fixedPreviewColKeys = ['type', 'port', 'actions']
+  let fixedWidthSum = 0
+  for (const key of fixedPreviewColKeys) {
+    const col = findColumnObject(poolImportAst, key)
+    assert.ok(col, `${poolImportFile} must define ${key} preview column`)
+    const w = getColumnNumericWidth(col)
+    assert.ok(w !== null && w > 0, `${poolImportFile} ${key} column must define numeric width`)
+    fixedWidthSum += w
+  }
+  assert.ok(fixedWidthSum <= 300, `${poolImportFile} fixed preview columns sum (${fixedWidthSum}px) must stay <= 300px so fluid proxyName & server never overflow 680px inner modal width`)
+  const typeCol = findColumnObject(poolImportAst, 'type')!
+  assert.ok((getColumnNumericWidth(typeCol) ?? 0) >= 104, `${poolImportFile} type column width must be >= 104px for protocols like hysteria2/shadowsocks`)
+  assert.ok(typeCol.getText(poolImportAst).includes('max-w-full') && typeCol.getText(poolImportAst).includes('truncate'), `${poolImportFile} type protocol pill must apply max-w-full truncate`)
+  for (const fluidKey of ['proxyName', 'server']) {
+    const col = findColumnObject(poolImportAst, fluidKey)
+    assert.ok(col, `${poolImportFile} must define ${fluidKey} preview column`)
+    assert.equal(getColumnNumericWidth(col), null, `${poolImportFile} ${fluidKey} column must stay fluid without fixed width`)
+  }
+
+  // 4. ProxyImportModal avoids nested setState inside setPreviewList updater
+  const proxyImportSrc = readSrc('modules/browser/components/ProxyImportModal.tsx')
+  assert.equal(/setPreviewList\s*\(\s*prev\s*=>\s*\{[\s\S]*setRemovedPreviewProxyNames/.test(proxyImportSrc), false, 'ProxyImportModal handleRemovePreviewProxy must not nest setRemovedPreviewProxyNames inside setPreviewList updater')
+})

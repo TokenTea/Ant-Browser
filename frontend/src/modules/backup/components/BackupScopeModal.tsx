@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Search, Square } from 'lucide-react'
 
-import { Badge, Button, Checkbox, Input, Modal, Select, toast } from '../../../shared/components'
+import { Button, Checkbox, Input, Modal, Select, toast } from '../../../shared/components'
 import { extractErrorMessage } from '../../../shared/utils/errors'
 import { stopBrowserInstance } from '../../browser/api/instances'
 import { fetchBrowserProfiles } from '../../browser/api/profiles'
@@ -329,9 +329,12 @@ export function BackupScopeModal({
 
                 <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                   {runningProfiles.map(profile => (
-                    <Badge key={profile.profileId} variant="success" size="sm" dot>
+                    <span
+                      key={profile.profileId}
+                      className="inline-flex items-center rounded-[4px] border border-[#FDE68A] bg-white/80 px-2 py-0.5 text-[12px] font-medium leading-tight text-[#92400E]"
+                    >
                       {getProfileDisplayName(profile)}
-                    </Badge>
+                    </span>
                   ))}
                 </div>
 
@@ -364,15 +367,13 @@ export function BackupScopeModal({
                   {sortedProfiles.map(profile => {
                     const disabled = profile.running
                     return (
-                      <div
+                      <label
                         key={profile.profileId}
-                        onClick={() => { if (!disabled) toggleProfile(profile.profileId) }}
                         className={`flex items-center gap-2.5 py-2.5 text-[14px] transition-colors ${disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:bg-[var(--color-bg-row-hover)]'}`}
                       >
                         <Checkbox
                           checked={selectedIds.has(profile.profileId)}
                           onChange={() => toggleProfile(profile.profileId)}
-                          onClick={event => event.stopPropagation()}
                           disabled={disabled}
                           aria-label={`选择 ${profile.profileName || profile.profileId}`}
                         />
@@ -383,7 +384,7 @@ export function BackupScopeModal({
                             运行中不可选
                           </span>
                         )}
-                      </div>
+                      </label>
                     )
                   })}
                 </div>

@@ -7,6 +7,7 @@ import {
   Checkbox,
   ConfirmModal,
   Input,
+  LoadingState,
   OverlayScrollArea,
   PageHeader,
   Pagination,
@@ -39,15 +40,6 @@ interface IndexedLogEntry {
 }
 
 const LEVELS = ['ALL', 'DEBUG', 'INFO', 'WARN', 'ERROR']
-
-const levelVariant = (level: string) => {
-  switch (level) {
-    case 'ERROR': return 'error'
-    case 'WARN': return 'warning'
-    case 'DEBUG': return 'default'
-    default: return 'info'
-  }
-}
 
 const levelColor = (level: string) => {
   switch (level) {
@@ -346,8 +338,8 @@ export function BrowserLogsPage() {
         title="运行日志"
         actions={(
           <>
-            <Button variant="secondary" onClick={() => { void load() }} loading={loading}>
-              <RefreshCw className="w-4 h-4" />刷新
+            <Button variant="secondary" onClick={() => { void load() }} icon={<RefreshCw className="w-4 h-4" />} loading={loading}>
+              刷新
             </Button>
             <Button variant="secondary" onClick={() => setClearConfirmOpen(true)}>
               <Trash2 className="w-4 h-4" />清空
@@ -534,7 +526,9 @@ export function BrowserLogsPage() {
               </Button>
             </div>
           )}
-          {loadError && logs.length === 0 ? (
+          {loading && logs.length === 0 ? (
+            <LoadingState text="加载运行日志中..." minHeight="240px" />
+          ) : loadError && logs.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-3 py-14 px-6 text-center font-sans">
               <AlertCircle className="h-8 w-8 text-[#DC2626]" />
               <div className="text-[14px] font-medium text-[var(--color-text-primary)]">加载运行日志失败</div>
@@ -564,7 +558,13 @@ export function BrowserLogsPage() {
                   >
                     <td className="px-4 py-1.5 text-[var(--color-text-muted)] whitespace-nowrap">{entry.time}</td>
                     <td className="px-4 py-1.5 whitespace-nowrap">
-                      <Badge variant={levelVariant(entry.level)} size="sm">{entry.level}</Badge>
+                      {entry.level === 'ERROR' || entry.level === 'WARN' ? (
+                        <Badge variant={entry.level === 'ERROR' ? 'error' : 'warning'} size="sm">{entry.level}</Badge>
+                      ) : (
+                        <span className={entry.level === 'DEBUG' ? 'text-[12px] font-medium text-[var(--color-text-muted)]' : 'text-[12px] font-medium text-[var(--color-text-secondary)]'}>
+                          {entry.level}
+                        </span>
+                      )}
                     </td>
                     <td className="px-4 py-1.5 text-[var(--color-text-muted)] truncate max-w-[140px]" title={entry.component}>
                       {entry.component}
@@ -602,7 +602,7 @@ export function BrowserLogsPage() {
         onConfirm={() => { void handleClear() }}
         title="清空运行日志"
         content="确定清空当前所有运行日志记录吗？清空后无法恢复。"
-        confirmText="确认清空"
+        confirmText="清空日志"
         danger
       />
     </div>

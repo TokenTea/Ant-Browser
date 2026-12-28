@@ -33,7 +33,6 @@ import {
   ProxyPoolEditModal,
   ProxyPoolIPHealthDetailModal,
   ProxyPoolImportModal,
-  ProxyPoolPreviewModal,
   type ProxyEditFormValue,
 } from './proxyPool/ProxyPoolModals'
 import { ProxyPoolChainsCard } from './proxyPool/ProxyPoolChainsCard'
@@ -732,9 +731,10 @@ export function ProxyPoolPage() {
         />
       ) : null}
 
-      {importModalOpen ? (
+      {(importModalOpen || previewModalOpen) ? (
         <ProxyPoolImportModal
-          open={importModalOpen}
+          open={importModalOpen || previewModalOpen}
+          step={previewModalOpen ? 'preview' : 'input'}
           groups={groups}
           importMode={importMode}
           importUrl={importUrl}
@@ -751,8 +751,21 @@ export function ProxyPoolPage() {
           fetchingImportUrl={fetchingImportUrl}
           fetchProxyOptions={fetchProxyOptions}
           canParseImport={canParseImport}
-          onClose={() => setImportModalOpen(false)}
+          previewList={previewList}
+          removedPreviewProxyNames={removedPreviewProxyNames}
+          importing={importing}
+          onClose={() => {
+            if (fetchingImportUrl || importing) return
+            setImportModalOpen(false)
+            setPreviewModalOpen(false)
+          }}
           onParse={handleParseImport}
+          onBack={() => {
+            setPreviewModalOpen(false)
+            setImportModalOpen(true)
+          }}
+          onConfirm={() => void handleConfirmImport()}
+          onRemoveProxy={handleRemovePreviewProxy}
           onFetchImportUrl={handleFetchImportURL}
           onImportModeChange={handleImportModeChange}
           onImportUrlChange={handleImportUrlChange}
@@ -768,24 +781,6 @@ export function ProxyPoolPage() {
           onFillDirectTemplate={handleFillDirectTemplate}
           onCopyDirectTemplate={() => void handleCopyDirectTemplate()}
           onDirectImportFormChange={(patch) => setDirectImportForm((prev) => ({ ...prev, ...patch }))}
-        />
-      ) : null}
-
-      {previewModalOpen ? (
-        <ProxyPoolPreviewModal
-          open={previewModalOpen}
-          importMode={importMode}
-          importDnsServers={importDnsServers}
-          previewList={previewList}
-          removedPreviewProxyNames={removedPreviewProxyNames}
-          importing={importing}
-          onClose={() => setPreviewModalOpen(false)}
-          onBack={() => {
-            setPreviewModalOpen(false)
-            setImportModalOpen(true)
-          }}
-          onConfirm={handleConfirmImport}
-          onRemoveProxy={handleRemovePreviewProxy}
         />
       ) : null}
 
@@ -834,7 +829,7 @@ export function ProxyPoolPage() {
         open={deleteConfirmOpen}
         onClose={handleCloseDeleteConfirm}
         onConfirm={handleDeleteConfirm}
-        title="确认删除"
+        title="删除代理"
         content={
           <div className="space-y-2 text-sm">
             <p>

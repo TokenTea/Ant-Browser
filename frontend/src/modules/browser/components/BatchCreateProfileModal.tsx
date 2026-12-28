@@ -203,7 +203,7 @@ export function BatchCreateProfileModal({
             loading={creating}
             disabled={!namePrefix.trim() || insufficientIdleProxies}
           >
-            确认创建（{parsedCount} 个）
+            创建 {parsedCount} 个实例
           </Button>
         </>
       }

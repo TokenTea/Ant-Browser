@@ -15,7 +15,7 @@ import { runRenderingCoreProbe, runWebGPUProbe } from './probes/rendering.ts'
 import { createEmptyWebRTCResult, runWebRTCProbe } from './probes/webrtc.ts'
 import { runWorkersProbe } from './probes/workers.ts'
 import type { FullReport, ProbingState, UILanguage } from './types.ts'
-import { renderLoading, renderReport, syncSmartCollapsedLayers } from './ui.ts'
+import { patchReport, renderLoading, renderReport, syncSmartCollapsedLayers, type RenderHandlers } from './ui.ts'
 
 // Parse and wipe URL fragment #ctx=... synchronously before any async work or external fetch.
 const initialContext = loadCheckContext()
@@ -161,20 +161,12 @@ function toggleAllLayers(): void {
   redraw()
 }
 
-function redraw(opts?: { allowScoreTransition?: boolean }): void {
+function redraw(opts?: { allowScoreTransition?: boolean; incremental?: boolean }): void {
   if (!latestReport) return
-  const animateEntrance = pendingEntranceAnimation
   const previousScore = opts?.allowScoreTransition ? lastRenderedScore : undefined
-  pendingEntranceAnimation = false
-  lastRenderedScore = latestReport.score
-  renderReport(root, latestReport, currentLang, {
-    probingNetwork,
-    collapsedLayers,
-    activeFilter,
-    animateEntrance,
-    previousScore,
-  }, {
+  const handlers: RenderHandlers = {
     onRerun: () => {
+      if (probingNetwork) return
       userToggledLayers.clear()
       initializedAutoCollapse = false
       pendingEntranceAnimation = true
@@ -231,7 +223,7 @@ function redraw(opts?: { allowScoreTransition?: boolean }): void {
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
         showToast(getTextPack(currentLang).baselineSaved)
-        redraw()
+        redraw({ incremental: true })
       }
     },
     onClearBaseline: () => {
@@ -242,10 +234,31 @@ function redraw(opts?: { allowScoreTransition?: boolean }): void {
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
         showToast(getTextPack(currentLang).baselineCleared)
-        redraw()
+        redraw({ incremental: true })
       }
     },
-  })
+  }
+
+  const options = {
+    probingNetwork,
+    collapsedLayers,
+    activeFilter,
+    animateEntrance: false,
+    previousScore,
+  }
+
+  if (opts?.incremental) {
+    const patched = patchReport(root, latestReport, currentLang, options, handlers)
+    if (patched) {
+      lastRenderedScore = latestReport.score
+      return
+    }
+  }
+
+  const animateEntrance = pendingEntranceAnimation
+  pendingEntranceAnimation = false
+  lastRenderedScore = latestReport.score
+  renderReport(root, latestReport, currentLang, { ...options, animateEntrance }, handlers)
 }
 
 async function runAll(allowNetwork: boolean): Promise<void> {
@@ -253,16 +266,14 @@ async function runAll(allowNetwork: boolean): Promise<void> {
   const isOffline = initialContext.mode === 'offline-privacy'
   if (isOffline) {
     offlineNetworkEnabled = allowNetwork
-    probingNetwork = allowNetwork
-  } else {
-    probingNetwork = false
   }
+  probingNetwork = allowNetwork
   document.documentElement.lang = currentLang === 'en' ? 'en' : 'zh-CN'
 
   if (!latestReport) {
     renderLoading(root, currentLang)
   } else if (probingNetwork) {
-    redraw()
+    redraw({ incremental: true })
   }
 
   // Launch slow async probes concurrently at t=0 so there is zero waterfall delay.
@@ -275,19 +286,32 @@ async function runAll(allowNetwork: boolean): Promise<void> {
   const webgpuPromise = runWebGPUProbe()
 
   // Phase 1: Fast local probes (host isolation, core rendering, workers, storage) render immediately.
-  const [hostIsolation, renderingCore, workers] = await Promise.all([
-    runHostIsolationProbe(),
-    runRenderingCoreProbe(),
-    runWorkersProbe(isOffline),
-  ])
-  if (runId !== activeRunId) return
-
+  let hostIsolation: Awaited<ReturnType<typeof runHostIsolationProbe>>
+  let renderingCore: Awaited<ReturnType<typeof runRenderingCoreProbe>>
+  let workers: Awaited<ReturnType<typeof runWorkersProbe>>
+  let storage: Awaited<ReturnType<typeof runStorageProbe>>
   const initialNetwork = createEmptyNetworkResult(!allowNetwork)
   const initialWebRTC = createEmptyWebRTCResult(!allowNetwork)
-  const storage = await runStorageProbe(initialContext, renderingCore, hostIsolation, initialNetwork, {
-    networkPending: allowNetwork,
-  })
-  if (runId !== activeRunId) return
+  try {
+    ;[hostIsolation, renderingCore, workers] = await Promise.all([
+      runHostIsolationProbe(),
+      runRenderingCoreProbe(),
+      runWorkersProbe(isOffline),
+    ])
+    if (runId !== activeRunId) return
+
+    storage = await runStorageProbe(initialContext, renderingCore, hostIsolation, initialNetwork, {
+      networkPending: allowNetwork,
+    })
+    if (runId !== activeRunId) return
+  } catch (err) {
+    console.warn('Phase 1 local probe failed:', err)
+    if (runId === activeRunId) {
+      probingNetwork = false
+      if (latestReport) redraw({ incremental: true })
+    }
+    return
+  }
 
   const probing: ProbingState = {
     network: allowNetwork,
@@ -341,7 +365,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
     .catch((err) => {
       console.warn('WebGPU async backfill failed:', err)
@@ -356,7 +380,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
 
   if (allowNetwork) {
@@ -380,7 +404,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
         syncProbingFlag()
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
-        redraw({ allowScoreTransition: true })
+        redraw({ allowScoreTransition: true, incremental: true })
       })
       .catch((err) => {
         console.warn('Network async backfill failed:', err)
@@ -395,7 +419,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
         syncProbingFlag()
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
-        redraw({ allowScoreTransition: true })
+        redraw({ allowScoreTransition: true, incremental: true })
       })
 
     void webrtcPromise
@@ -410,7 +434,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
         syncProbingFlag()
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
-        redraw({ allowScoreTransition: true })
+        redraw({ allowScoreTransition: true, incremental: true })
       })
       .catch((err) => {
         console.warn('WebRTC async backfill failed:', err)
@@ -426,7 +450,7 @@ async function runAll(allowNetwork: boolean): Promise<void> {
         syncProbingFlag()
         reEvaluateLatest()
         applySmartCollapse(latestReport, false)
-        redraw({ allowScoreTransition: true })
+        redraw({ allowScoreTransition: true, incremental: true })
       })
   }
 }
@@ -449,7 +473,7 @@ async function probeNetworkOnDemand(): Promise<void> {
     webgpu: Boolean(latestReport.probing?.webgpu),
   }
   reEvaluateLatest()
-  redraw()
+  redraw({ incremental: true })
 
   const netPromise = runNetworkProbe({ allowNetwork: true, trySameOriginEcho: false })
     .then((network) => {
@@ -461,7 +485,7 @@ async function probeNetworkOnDemand(): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
     .catch((err) => {
       console.warn('On-demand network probe failed:', err)
@@ -474,7 +498,7 @@ async function probeNetworkOnDemand(): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
 
   const rtcPromise = runWebRTCProbe({ allowNetwork: true })
@@ -487,7 +511,7 @@ async function probeNetworkOnDemand(): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
     .catch((err) => {
       console.warn('On-demand WebRTC probe failed:', err)
@@ -501,7 +525,7 @@ async function probeNetworkOnDemand(): Promise<void> {
       }
       reEvaluateLatest()
       applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     })
 
   try {
@@ -514,7 +538,7 @@ async function probeNetworkOnDemand(): Promise<void> {
       }
       reEvaluateLatest()
       if (latestReport) applySmartCollapse(latestReport, false)
-      redraw({ allowScoreTransition: true })
+      redraw({ allowScoreTransition: true, incremental: true })
     }
   }
 }

@@ -10,6 +10,7 @@ import type { FullReport, LayerReport } from './types.ts'
 import {
   computeInitialCollapsedLayers,
   isLayerAutoExpandedStatus,
+  patchReport,
   renderLoading,
   renderReport,
   syncSmartCollapsedLayers,
@@ -21,11 +22,13 @@ const CJK_REGEX = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]/
 interface MockNode {
   nodeType: number
   textContent: string
+  parentNode: MockElement | null
 }
 
 class MockText implements MockNode {
   nodeType = 3
   textContent: string
+  parentNode: MockElement | null = null
   constructor(text: string) {
     this.textContent = text
   }
@@ -81,6 +84,7 @@ class MockElement implements MockNode {
   nodeType = 1
   tagName: string
   namespaceURI: string | null
+  parentNode: MockElement | null = null
   childNodes: MockNode[] = []
   style: { [key: string]: unknown; setProperty: (name: string, value: string) => void } = {
     setProperty(name: string, value: string) {
@@ -146,6 +150,13 @@ class MockElement implements MockNode {
     }
   }
 
+  removeAttribute(name: string): void {
+    this.attrs.delete(name)
+    if (name === 'class') {
+      this.classList.setFromString('')
+    }
+  }
+
   getAttribute(name: string): string | null {
     return this.attrs.get(name) ?? null
   }
@@ -153,19 +164,65 @@ class MockElement implements MockNode {
   append(...nodes: Array<MockNode | string>): void {
     for (const node of nodes) {
       if (typeof node === 'string') {
-        this.childNodes.push(new MockText(node))
+        const txt = new MockText(node)
+        txt.parentNode = this
+        this.childNodes.push(txt)
       } else {
+        if (node.parentNode && node.parentNode !== this) {
+          node.parentNode.removeChild(node)
+        }
+        node.parentNode = this
         this.childNodes.push(node)
       }
     }
   }
 
   appendChild<T extends MockNode>(node: T): T {
+    if (node.parentNode) {
+      node.parentNode.removeChild(node)
+    }
+    node.parentNode = this
     this.childNodes.push(node)
     return node
   }
 
+  insertBefore<T extends MockNode>(newNode: T, refNode: MockNode | null): T {
+    if (newNode.parentNode) {
+      newNode.parentNode.removeChild(newNode)
+    }
+    newNode.parentNode = this
+    if (!refNode) {
+      this.childNodes.push(newNode)
+      return newNode
+    }
+    const idx = this.childNodes.indexOf(refNode)
+    if (idx === -1) {
+      this.childNodes.push(newNode)
+    } else {
+      this.childNodes.splice(idx, 0, newNode)
+    }
+    return newNode
+  }
+
+  removeChild<T extends MockNode>(child: T): T {
+    const idx = this.childNodes.indexOf(child)
+    if (idx !== -1) {
+      this.childNodes.splice(idx, 1)
+      child.parentNode = null
+    }
+    return child
+  }
+
+  remove(): void {
+    if (this.parentNode) {
+      this.parentNode.removeChild(this)
+    }
+  }
+
   replaceChildren(...nodes: Array<MockNode | string>): void {
+    for (const old of this.childNodes) {
+      old.parentNode = null
+    }
     this.childNodes = []
     this.append(...nodes)
   }
@@ -670,6 +727,14 @@ test('renderLoading renders rectangular Spec Sheet skeletons without circular Sa
     renderLoading(root as unknown as HTMLElement, 'en')
 
     assert.ok(root.querySelector('.topbar'), 'expected .topbar')
+    const topbarActions = root.querySelector('.topbar .topbar-inner .actions')
+    assert.ok(topbarActions, 'renderLoading: expected .actions placeholder group inside .topbar-inner')
+    assert.equal(topbarActions.getAttribute('aria-hidden'), 'true')
+    const actionPlaceholders = topbarActions.querySelectorAll('.topbar-action-placeholder')
+    assert.equal(actionPlaceholders.length, 4, 'renderLoading: expected 4 topbar action placeholders matching final header')
+    for (const ph of actionPlaceholders) {
+      assert.equal(ph.style.height, '32px', 'topbar placeholder height should match 32px .btn height')
+    }
     assert.equal(root.querySelector('.spec-mode-tag'), null, 'must not render removed .spec-mode-tag')
     assert.equal(root.textContent.includes('FP-AUDIT-V2'), false, 'must not render FP-AUDIT-V2')
     assert.ok(root.querySelector('.verdict-band'), 'expected .verdict-band')
@@ -1099,4 +1164,163 @@ test('styles.css uses widened 1240px separated bands, clean section headers with
     '@media print must force-display collapsed .deduction-row entries',
   )
   assert.ok(printBlock.includes('.score-tier-badge'), '@media print must keep .score-tier-badge border visible on white paper')
+})
+
+test('patchReport incrementally updates Phase 2 backfill without replacing DOM tree, preserving unchanged rows and toggling rerun spinner', () => {
+  withMockDocument((root) => {
+    const phase1Input = makeSampleInput()
+    phase1Input.network = {
+      attempted: false,
+      skippedOffline: false,
+      echoAvailable: false,
+      source: 'none',
+      ip: '',
+      country: '',
+      region: '',
+      city: '',
+      timezone: '',
+      asn: '',
+      asOrganization: '',
+      httpProtocol: '',
+      tlsVersion: '',
+      tlsCipher: '',
+      colo: '',
+      headers: {},
+      errors: [],
+    }
+    phase1Input.webrtc = {
+      attempted: false,
+      skippedOffline: false,
+      supported: true,
+      rawHostIPs: [],
+      mdnsHosts: [],
+      srflxIPs: [],
+      relayIPs: [],
+      gatherState: 'new',
+      durationMs: 0,
+      timedOut: false,
+    }
+    phase1Input.rendering.webgpuPending = true
+    phase1Input.probing = { network: true, webrtc: true, webgpu: true }
+
+    const phase1Report = buildReport(phase1Input)
+    const collapsed = computeInitialCollapsedLayers(phase1Report)
+    const rerunCalls: string[] = []
+
+    renderReport(
+      root as unknown as HTMLElement,
+      phase1Report,
+      'en',
+      { probingNetwork: true, collapsedLayers: collapsed, activeFilter: 'all' as FilterKey },
+      noopHandlers({ onRerun: () => rerunCalls.push('phase1') }),
+    )
+
+    const shellBefore = root.querySelector('.page-shell')
+    const footerBefore = root.querySelector('.site-footer')
+    const rerunBtnBefore = root.querySelector('.btn-rerun')
+    const isoCellBefore = root.querySelectorAll('.telemetry-matrix .telemetry-cell')[2]
+    const canvasRowBefore = root.querySelector('#item-ren-canvas')
+    const ttsRowBefore = root.querySelector('#item-iso-tts')
+    const webgpuRowBefore = root.querySelector('#item-ren-webgpu')
+
+    assert.ok(shellBefore && footerBefore && rerunBtnBefore && isoCellBefore && canvasRowBefore && ttsRowBefore && webgpuRowBefore)
+    assert.equal(rerunBtnBefore.disabled, true, 'online probingNetwork=true should disable rerun button')
+    assert.equal(rerunBtnBefore.querySelector('svg')?.classList.contains('is-spinning'), true, 'online probingNetwork=true should spin rerun icon')
+
+    // Phase 2 backfill completes with WebGPU mismatch (-15 pts) and Network/WebRTC resolved.
+    const phase2Input = makeSampleInput()
+    phase2Input.rendering.webgpuVendor = 'nvidia'
+    phase2Input.probing = { network: false, webrtc: false, webgpu: false }
+    const phase2Report = buildReport(phase2Input)
+    syncSmartCollapsedLayers(phase2Report, collapsed, new Set(), false)
+
+    const patched = patchReport(
+      root as unknown as HTMLElement,
+      phase2Report,
+      'en',
+      { probingNetwork: false, collapsedLayers: collapsed, activeFilter: 'all' as FilterKey, previousScore: phase1Report.score },
+      noopHandlers({ onRerun: () => rerunCalls.push('phase2') }),
+    )
+
+    assert.equal(patched, true, 'patchReport should succeed in-place when lang/mode/filter match')
+    assert.equal(root.querySelector('.page-shell'), shellBefore, '.page-shell DOM node must be preserved')
+    assert.equal(root.querySelector('.site-footer'), footerBefore, '.site-footer DOM node must be preserved')
+    assert.equal(root.querySelector('#item-ren-canvas'), canvasRowBefore, 'unchanged canvas row must keep exact DOM node identity')
+    assert.equal(root.querySelector('#item-iso-tts'), ttsRowBefore, 'unchanged TTS row must keep exact DOM node identity')
+    assert.equal(root.querySelector('#item-ren-webgpu'), webgpuRowBefore, 'updated WebGPU row should patch cells in-place on same <tr>')
+    assert.ok(webgpuRowBefore.classList.contains('row-fail'), 'patched WebGPU row should reflect fail status')
+    assert.equal(root.querySelector('.btn-rerun'), rerunBtnBefore, '.btn-rerun DOM node must be preserved')
+    assert.equal(rerunBtnBefore.disabled, false, 'probingNetwork=false should re-enable rerun button')
+    assert.equal(rerunBtnBefore.querySelector('svg')?.classList.contains('is-spinning'), false, 'probingNetwork=false should stop spinning rerun icon')
+    rerunBtnBefore.click()
+    assert.deepEqual(rerunCalls, ['phase2'], 'patched handlers must take effect on preserved buttons')
+
+    const netCellAfter = root.querySelectorAll('.telemetry-matrix .telemetry-cell')[0]
+    assert.ok(netCellAfter?.textContent.includes('2a07:e00:abc:def0:1234:5678:9abc:def1'), 'NET-01 cell should backfill resolved IP')
+    assert.ok(root.querySelector('.verdict-band .deduction-table'), 'verdict band should update to show Phase 2 deductions')
+    assert.equal(root.querySelector('.score-number')?.textContent, String(phase2Report.score), 'score number should update to Phase 2 score')
+
+    // Language or filter mismatch returns false so caller performs full renderReport.
+    assert.equal(
+      patchReport(
+        root as unknown as HTMLElement,
+        phase2Report,
+        'zh',
+        { probingNetwork: false, collapsedLayers: collapsed, activeFilter: 'all' as FilterKey },
+        noopHandlers(),
+      ),
+      false,
+      'patchReport should return false when language changes',
+    )
+    assert.equal(
+      patchReport(
+        root as unknown as HTMLElement,
+        phase2Report,
+        'en',
+        { probingNetwork: false, collapsedLayers: collapsed, activeFilter: 'issues' as FilterKey },
+        noopHandlers(),
+      ),
+      false,
+      'patchReport should return false when activeFilter changes',
+    )
+  })
+})
+
+test('patchReport handles filtered issues view transitioning from empty-state to newly detected issues', () => {
+  withMockDocument((root) => {
+    const cleanInput = makeSampleInput()
+    cleanInput.probing = { network: false, webrtc: false, webgpu: true }
+    cleanInput.rendering.webgpuPending = true
+    const cleanReport = buildReport(cleanInput)
+    const collapsed = computeInitialCollapsedLayers(cleanReport)
+
+    renderReport(
+      root as unknown as HTMLElement,
+      cleanReport,
+      'en',
+      { probingNetwork: false, collapsedLayers: collapsed, activeFilter: 'issues' as FilterKey },
+      noopHandlers(),
+    )
+    assert.ok(root.querySelector('.empty-state'), 'expected .empty-state initially when 0 issues')
+    assert.equal(root.querySelectorAll('.layer-card').length, 0)
+
+    const issueInput = makeSampleInput()
+    issueInput.rendering.webgpuVendor = 'nvidia'
+    const issueReport = buildReport(issueInput)
+    syncSmartCollapsedLayers(issueReport, collapsed, new Set(), false)
+
+    const patched = patchReport(
+      root as unknown as HTMLElement,
+      issueReport,
+      'en',
+      { probingNetwork: false, collapsedLayers: collapsed, activeFilter: 'issues' as FilterKey },
+      noopHandlers(),
+    )
+    assert.equal(patched, true)
+    assert.equal(root.querySelector('.empty-state'), null, '.empty-state must be removed when issues appear')
+    assert.equal(root.querySelectorAll('.layer-card').length, 1, 'expected rendering layer card to be inserted')
+    assert.ok(root.querySelector('#item-ren-webgpu'), 'expected #item-ren-webgpu in inserted layer')
+    const collapseBtn = root.querySelector('.collapse-all-btn')
+    assert.equal(collapseBtn?.disabled, false, '.collapse-all-btn should be enabled once matching layer appears')
+  })
 })

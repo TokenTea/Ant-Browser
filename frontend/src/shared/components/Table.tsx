@@ -2,6 +2,7 @@ import { ReactNode, Ref, useRef } from 'react'
 import { cn } from '../utils/cn'
 import { ArrowUp, ArrowDown, Inbox } from 'lucide-react'
 import { OverlayScrollArea } from './OverlayScrollArea'
+import { Skeleton } from './Loading'
 
 export type SortOrder = 'asc' | 'desc' | undefined
 
@@ -67,16 +68,8 @@ export function Table<T extends Record<string, any>>({
     return record[rowKey] ?? index.toString()
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8" style={{ maxHeight }}>
-        <div className="flex items-center gap-2 text-[13px] text-[var(--color-text-muted)]">
-          <div className="w-4 h-4 border-2 border-[var(--color-border-default)] border-t-[var(--color-accent)] rounded-full animate-spin" />
-          <span>加载中...</span>
-        </div>
-      </div>
-    )
-  }
+  const SKELETON_ROW_COUNT = 5
+  const SKELETON_WIDTH_CLASSES = ['w-3/4', 'w-2/3', 'w-1/2', 'w-4/5', 'w-3/5']
 
   const handleSortClick = (column: TableColumn<T>) => {
     if (!column.sortable || !onSort) return
@@ -112,9 +105,15 @@ export function Table<T extends Record<string, any>>({
 
   const isAutoHeight = maxHeight === 'none'
   const showTrailingBorder = trailingBorder ?? maxHeight === '100%'
+  const showSkeletonRows = loading && data.length === 0
+  const isRefreshing = loading && data.length > 0
 
   const tableElement = (
-    <table className="w-full border-collapse" style={{ minWidth: data.length > 0 ? tableMinWidth : undefined, tableLayout }}>
+    <table
+      className="w-full border-collapse"
+      style={{ minWidth: data.length > 0 || loading ? tableMinWidth : undefined, tableLayout }}
+      aria-busy={loading || undefined}
+    >
       <thead ref={theadRef} className={cn(stickyHeader && !isAutoHeight && 'sticky top-0 z-10')}>
         <tr>
           {columns.map((col) => (
@@ -140,8 +139,46 @@ export function Table<T extends Record<string, any>>({
           ))}
         </tr>
       </thead>
-      <tbody className="divide-y divide-[var(--color-border-muted)] bg-[var(--color-bg-surface)]">
-        {data.length === 0 ? (
+      <tbody
+        className={cn(
+          'divide-y divide-[var(--color-border-muted)] bg-[var(--color-bg-surface)]',
+          isRefreshing && 'opacity-70 transition-opacity duration-150',
+        )}
+      >
+        {showSkeletonRows ? (
+          Array.from({ length: SKELETON_ROW_COUNT }).map((_, rowIndex) => (
+            <tr
+              key={`skeleton-${rowIndex}`}
+              className={cn(
+                showTrailingBorder && rowIndex === SKELETON_ROW_COUNT - 1 && 'border-b border-[var(--color-border-muted)]',
+              )}
+            >
+              {columns.map((col, colIndex) => {
+                const widthClass = SKELETON_WIDTH_CLASSES[(rowIndex + colIndex) % SKELETON_WIDTH_CLASSES.length]
+                return (
+                  <td
+                    key={col.key}
+                    className={cn(
+                      'text-[14px]',
+                      compact ? 'px-3 py-3 first:pl-4 last:pr-4' : 'px-4 py-3.5 first:pl-5 last:pr-5',
+                      col.align === 'center' && 'text-center',
+                      col.align === 'right' && 'text-right',
+                    )}
+                  >
+                    <Skeleton
+                      className={cn(
+                        'h-3.5',
+                        widthClass,
+                        col.align === 'center' && 'mx-auto',
+                        col.align === 'right' && 'ml-auto',
+                      )}
+                    />
+                  </td>
+                )
+              })}
+            </tr>
+          ))
+        ) : data.length === 0 ? (
           <tr>
             <td colSpan={columns.length} className="px-4 py-14 text-center">
               <div className="inline-flex flex-col items-center gap-2 text-[var(--color-text-muted)]">

@@ -316,7 +316,7 @@ export function ProxyPoolTableCard({
             {hasGroup && (
               <Tooltip content={String(value)} side="top">
                 <span className="inline-flex max-w-full self-start">
-                  <Badge variant="info" size="sm" className="max-w-full">
+                  <Badge variant="default" size="sm" className="max-w-full">
                     <span className="truncate">{value}</span>
                   </Badge>
                 </span>
@@ -346,7 +346,7 @@ export function ProxyPoolTableCard({
         return (
           <Tooltip content={<span className="whitespace-pre-line">{tooltipText}</span>} side="top">
             <span className="inline-flex">
-              <Badge variant={count > 0 ? 'info' : 'default'} size="sm">
+              <Badge variant="default" size="sm" className={count === 0 ? 'text-[#667085]' : undefined}>
                 {count > 0 ? `已绑 ${count}` : '空闲'}
               </Badge>
             </span>
@@ -388,7 +388,7 @@ export function ProxyPoolTableCard({
                 loading={latencyMap[record.proxyId] === -1}
                 disabled={isDirect}
               >
-                {latencyMap[record.proxyId] !== -1 && <HeartPulse className="w-4 h-4" />}
+                <HeartPulse className="w-4 h-4" />
               </Button>
             </Tooltip>
             <Tooltip content={isBuiltin ? '内置代理不可编辑' : '编辑代理'} side="top">
@@ -515,7 +515,7 @@ export function ProxyPoolTableCard({
               side="top"
             >
               <span className="inline-flex">
-                <Badge variant="info" size="sm">已启用全局自定义 DNS</Badge>
+                <Badge variant="default" size="sm">已启用全局自定义 DNS</Badge>
               </span>
             </Tooltip>
           )}

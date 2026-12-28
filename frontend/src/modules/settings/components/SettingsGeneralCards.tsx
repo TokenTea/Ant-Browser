@@ -16,7 +16,7 @@ export function SettingsRuntimeCard({ settings, onChange }: SettingsCardsProps) 
           <div className="min-w-0">
             <p className="text-[14px] font-medium text-[#101828]">保存通知历史</p>
             <p className="text-[13px] text-[#667085] mt-1">
-              控制运行事件与错误提示是否写入通知中心历史（不影响右上角即时提示）
+              控制运行事件与错误提示是否写入通知中心历史（不影响右下角即时提示）
             </p>
           </div>
           <Switch
@@ -32,7 +32,7 @@ export function SettingsRuntimeCard({ settings, onChange }: SettingsCardsProps) 
           <div className="min-w-0">
             <p className="text-[14px] font-medium text-[#101828]">日志级别</p>
             <p className="text-[13px] text-[#667085] mt-1">
-              控制应用运行日志的记录详细程度（修改后需点击「保存」按钮生效）
+              控制应用运行日志的记录详细程度（点击右上角「保存」后立即生效，无需重启）
             </p>
           </div>
           <Select

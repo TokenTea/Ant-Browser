@@ -174,7 +174,7 @@ export function ProxySourcePanel({
         return (
           <div>
             <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <Badge variant="success" size="sm">每 {formatMinutes(intervalM)}</Badge>
+              <Badge variant="default" size="sm">每 {formatMinutes(intervalM)}</Badge>
             </div>
             <div className="mt-0.5 text-xs text-[#667085] whitespace-nowrap">{nextText}</div>
           </div>
@@ -271,9 +271,9 @@ export function ProxySourcePanel({
               size="sm"
               variant="secondary"
               loading={cleaningMissing}
+              icon={<Trash2 className="h-3.5 w-3.5" />}
               onClick={onCleanupMissing}
             >
-              <Trash2 className="h-3.5 w-3.5" />
               清理异常 ({missingCount})
             </Button>
           )}
@@ -281,10 +281,10 @@ export function ProxySourcePanel({
             size="sm"
             variant="secondary"
             loading={refreshingAll}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
             disabled={rows.length === 0}
             onClick={onRefreshAll}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
             全部刷新
           </Button>
         </div>

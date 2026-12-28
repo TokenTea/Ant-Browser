@@ -31,9 +31,9 @@ import type { CoreDisplayInfo, CoreDownloadForm, CoreDownloadProgress, CoreDownl
 function engineBadgeConfig(engineType: string): { label: string; variant: 'default' | 'success' | 'warning' | 'info' } {
   switch (engineType) {
     case 'aliasmode-chromium':
-      return { label: 'Aliasmode 主力', variant: 'success' }
+      return { label: 'Aliasmode 主力', variant: 'default' }
     case 'vanilla-chromium':
-      return { label: 'Vanilla 原生', variant: 'info' }
+      return { label: 'Vanilla 原生', variant: 'default' }
     default:
       return { label: 'Fingerprint', variant: 'default' }
   }
@@ -53,6 +53,7 @@ export function CoreManagementPage() {
   const [cores, setCores] = useState<BrowserCore[]>([])
   const [displayList, setDisplayList] = useState<CoreDisplayInfo[]>([])
   const [loading, setLoading] = useState(true)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [importing, setImporting] = useState(false)
   const [importingSystem, setImportingSystem] = useState(false)
@@ -167,6 +168,7 @@ export function CoreManagementPage() {
       ])
 
       setSettings(settingsData)
+      setSettingsLoaded(true)
       setCores(coreList)
 
       // 创建扩展信息映射
@@ -688,8 +690,11 @@ export function CoreManagementPage() {
           <>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="secondary" loading={importing || importingSystem}>
-                  {!(importing || importingSystem) && <ArrowDownToLine className="w-4 h-4" />}
+                <Button
+                  variant="secondary"
+                  loading={importing || importingSystem}
+                  icon={<ArrowDownToLine className="w-4 h-4" />}
+                >
                   导入本地
                   <ChevronDown className="w-4 h-4" />
                 </Button>
@@ -740,7 +745,7 @@ export function CoreManagementPage() {
         </div>
       )}
 
-      <CoreSettingsCard settings={settings} onEdit={() => { void handleEditSettings() }} />
+      <CoreSettingsCard settings={settings} loading={loading && !settingsLoaded} onEdit={() => { void handleEditSettings() }} />
 
       {/* 内核列表卡片 */}
       <Card padding="none" title="内核列表">
@@ -794,7 +799,7 @@ export function CoreManagementPage() {
         open={deleteConfirmOpen}
         onClose={() => setDeleteConfirmOpen(false)}
         onConfirm={handleDeleteConfirm}
-        title="确认删除"
+        title="删除内核"
         content={`确定要删除内核"${deletingCore?.coreName}"吗？此操作不可恢复。`}
         confirmText="删除"
         danger

@@ -1,26 +1,27 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronUp, Edit2 } from 'lucide-react'
-import { Badge, Button, Card, Tooltip } from '../../../../shared/components'
+import { Badge, Button, Card, Skeleton, Tooltip } from '../../../../shared/components'
 import type { BrowserSettings } from '../../types'
 
 interface CoreSettingsCardProps {
   settings: BrowserSettings
+  loading?: boolean
   onEdit: () => void
 }
 
-export function CoreSettingsCard({ settings, onEdit }: CoreSettingsCardProps) {
+export function CoreSettingsCard({ settings, loading = false, onEdit }: CoreSettingsCardProps) {
   const [detailsOpen, setDetailsOpen] = useState(false)
   const customDns = settings.bridgeCustomDns.trim()
   const startCount = settings.defaultStartUrls.length
   const fpCount = settings.defaultFingerprintArgs.length
   const launchCount = settings.defaultLaunchArgs.length
-  const hasAnyList = startCount > 0 || fpCount > 0 || launchCount > 0
+  const hasAnyList = !loading && (startCount > 0 || fpCount > 0 || launchCount > 0)
 
   return (
     <Card
       title="全局设置"
       actions={(
-        <Button size="sm" variant="secondary" onClick={onEdit}>
+        <Button size="sm" variant="secondary" onClick={onEdit} disabled={loading}>
           <Edit2 className="w-4 h-4" />
           编辑
         </Button>
@@ -29,42 +30,66 @@ export function CoreSettingsCard({ settings, onEdit }: CoreSettingsCardProps) {
       <div className="space-y-3">
         <dl className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EC] rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB]">
           <MetricCell label="恢复历史标签">
-            <Badge variant={settings.restoreLastSession ? 'success' : 'stopped'} size="sm" dot>
-              {settings.restoreLastSession ? '开启' : '关闭'}
-            </Badge>
+            {loading ? (
+              <Skeleton className="h-5 w-12" />
+            ) : (
+              <Badge variant={settings.restoreLastSession ? 'default' : 'stopped'} size="sm" dot>
+                {settings.restoreLastSession ? '开启' : '关闭'}
+              </Badge>
+            )}
           </MetricCell>
           <MetricCell label="高分屏自适应缩放">
-            <Badge variant={settings.autoSyncDisplayScale ? 'success' : 'stopped'} size="sm" dot>
-              {settings.autoSyncDisplayScale ? '开启' : '关闭'}
-            </Badge>
+            {loading ? (
+              <Skeleton className="h-5 w-12" />
+            ) : (
+              <Badge variant={settings.autoSyncDisplayScale ? 'default' : 'stopped'} size="sm" dot>
+                {settings.autoSyncDisplayScale ? '开启' : '关闭'}
+              </Badge>
+            )}
           </MetricCell>
           <MetricCell label="桥接 DNS">
-            <Badge variant={customDns ? 'info' : 'default'} size="sm">
-              {customDns ? '自定义' : '跟随订阅'}
-            </Badge>
+            {loading ? (
+              <Skeleton className="h-5 w-16" />
+            ) : (
+              <Badge variant="default" size="sm">
+                {customDns ? '自定义' : '跟随订阅'}
+              </Badge>
+            )}
           </MetricCell>
           <MetricCell label="同时运行上限">
-            <span className="font-mono-data text-[13px] font-semibold text-[#101828]">
-              {settings.maxConcurrentInstances > 0 ? `${settings.maxConcurrentInstances} 个` : '不限制'}
-            </span>
+            {loading ? (
+              <Skeleton className="h-5 w-14" />
+            ) : (
+              <span className="font-mono-data text-[13px] font-semibold text-[#101828]">
+                {settings.maxConcurrentInstances > 0 ? `${settings.maxConcurrentInstances} 个` : '不限制'}
+              </span>
+            )}
           </MetricCell>
         </dl>
 
         <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
           <div className="flex min-w-0 items-center gap-2 rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2">
             <span className="shrink-0 text-[12px] font-medium text-[#667085] whitespace-nowrap">用户数据根目录</span>
-            <Tooltip content={settings.userDataRoot || '-'} side="top" className="max-w-[420px] break-all">
-              <span className="min-w-0 flex-1 truncate font-mono-data text-[12.5px] text-[#101828]">
-                {settings.userDataRoot || '-'}
-              </span>
-            </Tooltip>
+            {loading ? (
+              <Skeleton className="h-4 flex-1" />
+            ) : (
+              <Tooltip content={settings.userDataRoot || '-'} side="top" className="max-w-[420px] break-all">
+                <span className="min-w-0 flex-1 truncate font-mono-data text-[12.5px] text-[#101828]">
+                  {settings.userDataRoot || '-'}
+                </span>
+              </Tooltip>
+            )}
           </div>
           <div className="flex min-w-0 items-center justify-between gap-2 rounded-[8px] border border-[#E4E7EC] bg-[#F9FAFB] px-3 py-2">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <span className="shrink-0 text-[12px] font-medium text-[#667085] whitespace-nowrap">默认参数</span>
-              <span className="min-w-0 truncate font-mono-data text-[12px] text-[#475467]">
-                {`启动页 ${startCount} · 指纹 ${fpCount} · 启动参数 ${launchCount}`}
-              </span>
+              {loading ? (
+                <Skeleton className="h-4 w-44" />
+              ) : (
+                <span className="min-w-0 truncate font-mono-data text-[12px] text-[#475467]">
+                  {`启动页 ${startCount} · 指纹 ${fpCount} · 启动参数 ${launchCount}`}
+                </span>
+              )}
             </div>
             {hasAnyList && (
               <Button

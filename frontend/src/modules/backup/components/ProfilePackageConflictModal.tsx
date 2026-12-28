@@ -145,7 +145,7 @@ export function ProfilePackageConflictModal({
     <Modal
       open={preview !== null}
       onClose={busy ? () => undefined : onClose}
-      title="确认还原实例"
+      title="还原实例"
       width="980px"
       height="min(600px, 84vh)"
       bodyClassName="flex flex-col overflow-hidden"
@@ -153,7 +153,7 @@ export function ProfilePackageConflictModal({
       footer={(
         <>
           <Button variant="secondary" onClick={onClose} disabled={busy}>取消</Button>
-          <Button onClick={handleConfirm} loading={busy}>确认还原</Button>
+          <Button onClick={handleConfirm} loading={busy}>还原实例</Button>
         </>
       )}
     >
